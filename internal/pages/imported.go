@@ -107,9 +107,8 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 		if err != nil {
 			return err
 		}
-		// A bundle proves who made it, not that its board is where a board belongs.
-		if (kind == KindWhiteboard) != document.IsBoardDocument(doc) || (kind != KindWhiteboard && document.HasBoard(doc)) {
-			return apperr.Invalid("Only a whiteboard holds a board, and it holds nothing else.")
+		if err := checkImportedBoard(ctx, tx, kind, doc); err != nil {
+			return err
 		}
 		if v.Number == last.Number {
 			if err := tasks.AssignIDs(ctx, tx, in.ID, &doc); err != nil {
@@ -152,6 +151,25 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 	}
 	// A date that has passed is history here, not a reminder for a person (spec 119, D27).
 	return tasks.SettleOverdue(ctx, tx, in.ID)
+}
+
+// checkImportedBoard holds a version from a bundle to what its kind may hold: a bundle proves who
+// made it, not that its board is where a board belongs. It keeps out a picture inside a drawing
+// while new files wait for the virus scanner, because nothing would hold back what is no file
+// (spec 111, D21).
+func checkImportedBoard(ctx context.Context, tx pgx.Tx, kind string, doc document.Node) error {
+	if (kind == KindWhiteboard) != document.IsBoardDocument(doc) || (kind != KindWhiteboard && document.HasBoard(doc)) {
+		return apperr.Invalid("Only a whiteboard holds a board, and it holds nothing else.")
+	}
+	if !document.HasPictureInside(doc) {
+		return nil
+	}
+	scans, err := attachments.ScansNewFiles(ctx, tx)
+	if err != nil || !scans {
+		return err
+	}
+	return apperr.Conflict("board_pictures_not_scanned", "This whiteboard has pictures in its drawing or in an older version of it, and an import cannot have those checked for viruses. "+
+		"Where the bundle was made, move the whiteboard to another space or to the trash, and make the bundle again.")
 }
 
 func isKnownKind(kind string) bool {

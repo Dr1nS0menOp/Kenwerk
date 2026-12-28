@@ -161,6 +161,12 @@ Turning the part off lets every file that still waits open, and logs each in the
 - Pictures of people, logos, fonts and icons of spaces. They are checked as images, and are
   never offered as downloads.
 
+An import of a space bundle that has a whiteboard with pictures inside its drawing, in any
+version, is refused while the part is on, because those pictures are no files the scanner sees.
+Where the bundle was made, move that whiteboard to another space or to the trash and make the
+bundle again. Turning the part off for the import is no way around it: every file that waits
+opens then.
+
 ## Events
 
 Uploads send their events as before, when the file is stored. A webhook consumer that fetches a

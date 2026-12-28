@@ -92,6 +92,8 @@ type ImportResult struct {
 	// EndorsedBy is the fingerprint of the old Ed25519 key that vouched for the signer.
 	EndorsedBy string `json:"endorsed_by,omitempty"`
 	Reason     string `json:"reason,omitempty"`
+	// ReasonCode is the code of the error behind Reason, for a program.
+	ReasonCode string `json:"reason_code,omitempty"`
 	// Done and Total say how far a long import is, in pages (spec 119).
 	Done  int `json:"done,omitempty"`
 	Total int `json:"total,omitempty"`
@@ -586,12 +588,12 @@ func (s *Service) saveItems(ctx context.Context, runID uuid.UUID, items *itemLog
 	})
 }
 
-// recordReason puts the words of an error into the report of a run that ends in a state that needs
-// them. A run that is ready again after a count that failed has nothing to explain: its report is
+// recordReason puts the words and the code of an error into the report of a run that ends in a state
+// that needs them. A run that is ready again after a count that failed has nothing to explain: its report is
 // the earlier one, and the failure is a warning on it.
 func recordReason(result *ImportResult, state string, cause error) {
 	if a, ok := apperr.As(cause); ok && state != importReady {
-		result.Reason = a.Message
+		result.Reason, result.ReasonCode = a.Message, a.Code
 	}
 }
 
