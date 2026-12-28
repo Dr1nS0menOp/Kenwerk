@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,6 +48,17 @@ func TestSearchCostOnGeneratedPages(t *testing.T) {
 			WHERE title LIKE 'Generated%' AND (body LIKE '%coördinatie%') = ($1 = 'coördinatie') ORDER BY page_id LIMIT 500)`, kind)
 		t.Logf("writing an entry with %-12s %v", kind, (time.Since(began) / 500).Round(10*time.Microsecond))
 	}
+	for name, path := range map[string]string{
+		"comments": "/api/v1/search?kind=comment&q=coordinatie", "tasks": "/api/v1/search?kind=task&q=coordinatie", "people": "/api/v1/people?q=naam7",
+	} {
+		t.Logf("%-22s %8v", name, medianOf(viewer, "GET", path, nil).Round(100*time.Microsecond))
+	}
+	for _, index := range strings.Fields(e.scalar(`SELECT COALESCE(string_agg(c.relname, ' ' ORDER BY c.relname), '') FROM pg_class c
+		WHERE c.relkind = 'i' AND c.relname ~ '(_words_idx|_trgm_idx|tsv_idx)$'`)) {
+		began := time.Now()
+		e.sql("REINDEX INDEX " + index)
+		t.Logf("index %-36s %10s, built in %v", index, e.scalar("SELECT pg_size_pretty(pg_relation_size($1::regclass))", index), time.Since(began).Round(time.Millisecond))
+	}
 	t.Logf("search_documents %s, search_pages %s", e.scalar("SELECT pg_size_pretty(pg_total_relation_size('search_documents'))"),
 		e.scalar("SELECT pg_size_pretty(pg_total_relation_size('search_pages'))"))
 }
@@ -66,5 +78,20 @@ func generatePages(e *env, model string, count int) {
 			|| CASE WHEN p.position::int % 50 = 0 THEN '明日は東京タワーに行きました。会議の資料を確認してください。' ELSE '' END
 			|| (SELECT string_agg('woord' || (20000 * power(random(), 3))::int, ' ') FROM generate_series(1, 300) i WHERE p.id IS NOT NULL)
 		FROM pages p WHERE p.title LIKE 'Generated %'`)
+	// One file, one comment and one task for each page, one in five with an accent, and 5,000 people.
+	const about = `CASE WHEN p.position::int % 5 = 0 THEN 'coördinatie ' ELSE 'planning ' END || p.position::int`
+	e.sql(`INSERT INTO attachments (id, origin_instance_id, space_id, page_id, filename, status, created_by)
+		SELECT gen_random_uuid(), p.origin_instance_id, p.space_id, p.id, ` + about + ` || '.txt', 'active', p.created_by
+		FROM pages p WHERE p.title LIKE 'Generated %'`)
+	e.sql(`INSERT INTO comments (id, origin_instance_id, space_id, page_id, author_id, body)
+		SELECT gen_random_uuid(), p.origin_instance_id, p.space_id, p.id, p.created_by, jsonb_build_object('type', 'doc', 'content',
+			jsonb_build_array(jsonb_build_object('type', 'paragraph', 'content', jsonb_build_array(jsonb_build_object('type', 'text', 'text',
+			'please look at the ' || ` + about + ` || ' before the meeting of next week and tell the others')))))
+		FROM pages p WHERE p.title LIKE 'Generated %'`)
+	e.sql(`INSERT INTO page_tasks (id, page_id, space_id, text, creator_id, position)
+		SELECT gen_random_uuid(), p.id, p.space_id, 'finish the ' || ` + about + `, p.created_by, 0 FROM pages p WHERE p.title LIKE 'Generated %'`)
+	e.sql(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
+		SELECT gen_random_uuid(), (SELECT origin_instance_id FROM users LIMIT 1), 'member', 'active', 'cost' || n || '@example.com', 'Jörg Naam' || n
+		FROM generate_series(1, 5000) n`)
 	e.sql("ANALYZE")
 }
