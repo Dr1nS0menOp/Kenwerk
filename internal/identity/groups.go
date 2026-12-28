@@ -302,8 +302,18 @@ func (s *Service) GroupMembers(ctx context.Context, id uuid.UUID) ([]GroupMember
 	if _, err := s.GetGroup(ctx, s.pool, id); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT u.id, u.email, u.display_name FROM group_members m
+	return s.peopleOfGroup(ctx, `SELECT u.id, u.email, u.display_name FROM group_members m
 		JOIN users u ON u.id = m.user_id WHERE m.group_id = $1 ORDER BY lower(u.display_name)`, id)
+}
+
+// GroupOwners lists who may manage a group's members. The route requires administrator.
+func (s *Service) GroupOwners(ctx context.Context, id uuid.UUID) ([]GroupMember, error) {
+	return s.peopleOfGroup(ctx, `SELECT u.id, u.email, u.display_name FROM group_owners o
+		JOIN users u ON u.id = o.user_id WHERE o.group_id = $1 ORDER BY lower(u.display_name)`, id)
+}
+
+func (s *Service) peopleOfGroup(ctx context.Context, query string, id uuid.UUID) ([]GroupMember, error) {
+	rows, err := s.pool.Query(ctx, query, id)
 	if err != nil {
 		return nil, err
 	}
