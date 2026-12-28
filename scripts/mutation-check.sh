@@ -10224,6 +10224,8 @@ mutate_web "a replaced draft says it holds the shared text before it does" src/c
   's.replace("  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();\n  noteTaken(together.doc, from.shared);", "  noteTaken(together.doc, from.shared);\n  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();")' src/components/editor/replace-shared.test.ts
 mutate_web "the approval page counts a proposal twice" src/views/pending-model.ts \
   's.replace("new Set(list).size", "list.length")' src/views/pending-model.test.ts
+mutate_web "the approval page shows no reason as an empty one" src/views/pending-model.ts \
+  's.replace(" \x26\x26 error.message !== \x27\x27", "")' src/views/pending-model.test.ts
 mutate_web "the approval page counts none for a request it cannot read" src/views/pending-model.ts \
   's.replace("if (!Array.isArray(list)) return null;", "if (!Array.isArray(list)) continue;")' src/views/pending-model.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
