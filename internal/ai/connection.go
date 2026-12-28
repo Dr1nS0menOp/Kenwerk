@@ -28,7 +28,8 @@ const (
 	maxModelRunes = 200
 	maxGroups     = 100
 	maxDailyLimit = 1000
-	maxAtOnce     = 20
+	// MaxAtOnce is the most requests an installation can have at once.
+	MaxAtOnce = 20
 )
 
 // Connection is the AI connection as the administration shows it. It never holds the key, its sealed
@@ -124,8 +125,13 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 }
 
 // key is the key in force: the environment's when it locks it, and none when the model needs none.
+// Every call to a provider asks for it here, so a connection that was stored before the operator set
+// the key, or by another node, does not get it either (D86).
 func (s *Service) key(c Connection) (string, error) {
 	if s.o.KeyLock != nil {
+		if !outward.SameServer(s.o.EnvironmentAddress, c.Address) {
+			return "", errOtherServer
+		}
 		return s.o.EnvironmentKey, nil
 	}
 	if c.sealedKey == nil {
@@ -182,24 +188,28 @@ func cleanUse(ch Change) (Change, error) {
 	if ch.DailyLimit < 1 || ch.DailyLimit > maxDailyLimit {
 		return ch, apperr.Invalid("The limit per person is 1 to 1000 requests a day.")
 	}
-	if ch.AtOnce < 1 || ch.AtOnce > maxAtOnce {
+	if ch.AtOnce < 1 || ch.AtOnce > MaxAtOnce {
 		return ch, apperr.Invalid("The number of requests at once is 1 to 20.")
 	}
 	return ch, nil
 }
 
-// errMovedUnderLock refuses a move while the operator's setting holds the key: that key belongs to
-// the current address, and would go to the new server with the first request (D86).
-var errMovedUnderLock = apperr.Invalid("The key comes from KENWERK_AI_KEY, which belongs to the current address. To move the " +
-	"connection, the operator first removes that setting; then enter the new address with its key here.")
+// errOtherServer refuses to use or store a connection with another server than the one the operator's
+// key belongs to (D86).
+var errOtherServer = apperr.Conflict("ai_key_other_server", "The key comes from KENWERK_AI_KEY and only goes to the server of "+
+	"KENWERK_AI_ADDRESS, which is another one than this connection's. Nothing was sent. An administrator sets both to the same server.")
 
 // nextKey is the sealed key after a change. No key, stored or set by the operator, is ever sent to
 // another server than the one it was given for (D86).
 func (s *Service) nextKey(before, after Connection, change settings.SecretChange) ([]byte, error) {
 	moved := before.Address != "" && !outward.SameServer(before.Address, after.Address)
 	if s.o.KeyLock != nil {
+		if !outward.SameServer(s.o.EnvironmentAddress, after.Address) {
+			return nil, errOtherServer
+		}
 		if moved {
-			return nil, errMovedUnderLock
+			// The stored key is of the server before; it would come into force again without the lock.
+			return nil, nil
 		}
 		return before.sealedKey, nil
 	}

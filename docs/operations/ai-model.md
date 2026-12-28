@@ -27,12 +27,18 @@ streamed answer), which many providers and most programs that serve a local mode
 
 ```
 KENWERK_AI_KEY=the key of the provider
+KENWERK_AI_ADDRESS=https://ai.example.com/v1
 ```
 
-`KENWERK_AI_KEY_FILE` names a file that holds it. The form then shows that the environment sets the
-key and stores none. While it is set, the connection cannot move to another server: that key belongs
-to the current one. To move it, remove the setting first and enter the new address with its key. The
-Helm chart reads it from the key `ai-key` of the release's Secret.
+`KENWERK_AI_KEY_FILE` names a file that holds the key. `KENWERK_AI_ADDRESS` is the address the key
+belongs to, and Kenwerk does not start with a key and no address. The form then shows that the
+environment sets the key, and stores none.
+
+The key only ever goes to that server: the same scheme, host and port. The form refuses a connection
+to another one, and a connection that was already there with another address sends nothing, so
+**Check** and writing say so instead. To move to another server, change both settings, restart
+Kenwerk, and then enter the new address in the form. The Helm chart reads them from the keys `ai-key`
+and `ai-address` of the release's Secret.
 
 A key in the database is sealed. No screen, route or log shows it.
 
@@ -74,8 +80,12 @@ too long makes no page.
 | Requests of one person | One at a time, and as many in 24 hours as you set (50 at first, at most 1,000) |
 | Requests at once, for everyone | As you set (4 at first, at most 20) |
 
-A request that was stopped or failed after it was sent still counts. The limits hold for all nodes
-together. If Kenwerk stops in the middle of a request, its place is free after three minutes.
+A request that was stopped or failed after it was sent still counts; one that was never sent does
+not. The limits hold for all nodes together. If Kenwerk stops in the middle of a request, its place is
+free after three minutes. While the AI writes, a request takes no place of the people who read and
+save: it has places of its own, 20 on each node.
+
+An answer that could not be stored as a page stays on the screen, so the person can copy it.
 
 A proxy before Kenwerk must not gather the answer before it passes it on, and must allow an answer of
 two minutes. Kenwerk sends a sign of life every 15 seconds.
@@ -83,7 +93,8 @@ two minutes. Kenwerk sends a sign of life every 15 seconds.
 ## The audit log
 
 `ai.request_started` and `ai.request` hold the person, the host, the ids of the pages, the numbers of
-characters, the time and the outcome. They never hold the request, the answer or the text of a page.
+characters, the time and the outcome. `ai.notice_accepted` says who accepted the notice, for which
+host. They never hold the request, the answer or the text of a page.
 `ai_connection.changed`, `.switched`, `.checked` and `.removed` tell what an administrator did.
 
 ## Turn it off or remove it

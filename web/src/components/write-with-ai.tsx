@@ -8,11 +8,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { pagePath } from '../addresses';
 import { writeWithAI, type AIRequest } from '../ai-stream';
 import { api, isCancelled, type Space } from '../api';
-import { navigate } from '../router';
+import { navigate, useHoldBack } from '../router';
 import { LoadingBox } from './loading-box';
 import { Notice } from './notice';
 import { PagePicker } from './picker';
-import { Dialog, ErrorNote, Field, Loading } from './ui';
+import { ConfirmDialog, Dialog, ErrorNote, Field, Loading } from './ui';
 
 /** The limits of the server (internal/ai/text.go), so the form does not offer what it refuses. */
 const MAX_REQUEST_CHARACTERS = 4000;
@@ -30,12 +30,15 @@ interface AIStatus {
   daily_limit: number;
 }
 
-/** Where the writing is. A request that ended without a page keeps the form as it was. */
+/**
+ * Where the writing is. A request that ended without a page keeps the form as it was, and one that
+ * failed also keeps what the AI wrote, because that may be a whole answer that could not be stored.
+ */
 type Phase =
   | { at: 'asking' }
   | { at: 'writing'; text: string; cutPages: string[] }
   | { at: 'stopped' }
-  | { at: 'failed'; error: unknown };
+  | { at: 'failed'; error: unknown; text: string };
 
 /** The title of a page someone chose; the picker keeps the same answer. */
 function PageName({ id }: { id: string }) {
@@ -93,7 +96,33 @@ function BasedOn({
   );
 }
 
-/** The answer while it comes in, always as plain text (D92). */
+/** What the AI wrote, always as plain text (D92). */
+function Answer({ text }: { text: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="ai-answer" tabIndex={0} role="region" aria-label={t('writeAI.answer')}>
+      {text}
+    </div>
+  );
+}
+
+/** Why there is no page, with the text that came before that was known. */
+function Failed({ phase }: { phase: Extract<Phase, { at: 'failed' }> }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ErrorNote error={phase.error} />
+      {phase.text !== '' && (
+        <div className="loading-box">
+          <strong>{t('writeAI.kept')}</strong>
+          <Answer text={phase.text} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The answer while it comes in. */
 function Writing({
   name,
   phase,
@@ -112,9 +141,7 @@ function Writing({
         <div className="loading-box">
           {/* Only this sentence is announced: reading out each piece would never end. */}
           <strong role="status">{t('writeAI.writing', { name })}</strong>
-          <div className="ai-answer" tabIndex={0} role="region" aria-label={t('writeAI.answer')}>
-            {phase.text}
-          </div>
+          <Answer text={phase.text} />
         </div>
       )}
       {phase.cutPages.length > 0 && (
@@ -169,7 +196,11 @@ function useWriting(space: Space, onClose: () => void) {
       onClose();
       navigate(pagePath(page.page_id, { screen: 'edit' }));
     } catch (error) {
-      setPhase(isCancelled(error) ? { at: 'stopped' } : { at: 'failed', error });
+      setPhase((now) =>
+        isCancelled(error)
+          ? { at: 'stopped' }
+          : { at: 'failed', error, text: now.at === 'writing' ? now.text : '' },
+      );
       // The address may have changed, or the AI may be off: ask again what holds now.
       void client.invalidateQueries({ queryKey: AI_KEY });
     } finally {
@@ -183,18 +214,23 @@ function WriteForm({
   status,
   space,
   parent,
-  onClose,
+  request,
+  onRequest,
+  onDone,
+  onCancel,
 }: {
   status: AIStatus;
   space: Space;
   parent: string | null;
-  onClose: () => void;
+  request: string;
+  onRequest: (request: string) => void;
+  onDone: () => void;
+  onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [request, setRequest] = useState('');
   const [pages, setPages] = useState<string[]>([]);
   const [below, setBelow] = useState(parent ?? '');
-  const { phase, write, stop } = useWriting(space, onClose);
+  const { phase, write, stop } = useWriting(space, onDone);
   if (phase.at === 'writing') return <Writing name={status.name} phase={phase} onStop={stop} />;
   const isEmpty = request.trim() === '';
   return (
@@ -204,14 +240,14 @@ function WriteForm({
         void write(status, { space_id: space.id, parent_id: below || null, request, pages });
       }}
     >
-      {phase.at === 'failed' && <ErrorNote error={phase.error} />}
+      {phase.at === 'failed' && <Failed phase={phase} />}
       {phase.at === 'stopped' && <Notice kind="info">{t('writeAI.stopped')}</Notice>}
       <Field label={t('writeAI.request', { name: status.name })}>
         <textarea
           rows={5}
           value={request}
           maxLength={MAX_REQUEST_CHARACTERS}
-          onChange={(e) => setRequest(e.target.value)}
+          onChange={(e) => onRequest(e.target.value)}
           autoFocus
         />
       </Field>
@@ -234,7 +270,7 @@ function WriteForm({
             {t('writeAI.empty')}
           </span>
         )}
-        <button type="button" className="quiet" onClick={onClose}>
+        <button type="button" className="quiet" onClick={onCancel}>
           {t('common.cancel')}
         </button>
         <button
@@ -261,15 +297,52 @@ export function WriteWithAIDialog({
 }) {
   const { t } = useTranslation();
   const status = useQuery({ queryKey: AI_KEY, queryFn: () => api.get<AIStatus>('/ai') });
-  const name = status.data?.name ?? '';
+  // The last offer stays under a typed request: an AI that is turned off meanwhile must not take the
+  // form, and an answer that could not be stored, off the screen.
+  const [offer, setOffer] = useState<AIStatus | null>(null);
+  if (status.data?.usable && status.data !== offer) setOffer(status.data);
+  const name = offer?.name ?? '';
+  const [request, setRequest] = useState('');
+  const [asking, setAsking] = useState<'close' | 'back' | null>(null);
+  const isTyped = request.trim() !== '';
+  const leave = () => (isTyped ? setAsking('close') : onClose());
+  useHoldBack(isTyped, () => setAsking('back'));
+  // The question stands beside the dialog, not inside it: React passes the close of a dialog on to
+  // the dialogs around it, which would close this one as well.
   return (
-    <Dialog title={name ? t('createMenu.writeAI', { name }) : t('writeAI.title')} onClose={onClose}>
-      <ErrorNote error={status.error} />
-      {status.isPending && <Loading />}
-      {status.data?.usable === false && <Notice kind="info">{t('writeAI.gone')}</Notice>}
-      {status.data?.usable && (
-        <WriteForm status={status.data} space={space} parent={parent} onClose={onClose} />
+    <>
+      <Dialog
+        title={name ? t('createMenu.writeAI', { name }) : t('writeAI.title')}
+        onClose={leave}
+        onEscape={leave}
+      >
+        <ErrorNote error={status.error} />
+        {status.isPending && <Loading />}
+        {status.data?.usable === false && <Notice kind="info">{t('writeAI.gone')}</Notice>}
+        {offer && (status.data?.usable || isTyped) && (
+          <WriteForm
+            status={offer}
+            space={space}
+            parent={parent}
+            request={request}
+            onRequest={setRequest}
+            onDone={onClose}
+            onCancel={leave}
+          />
+        )}
+      </Dialog>
+      {asking && (
+        <ConfirmDialog
+          title={t('writeAI.closeTitle')}
+          message={t('writeAI.closeMessage')}
+          confirmLabel={t('writeAI.closeConfirm')}
+          onConfirm={() => {
+            onClose();
+            if (asking === 'back') window.history.back();
+          }}
+          onClose={() => setAsking(null)}
+        />
       )}
-    </Dialog>
+    </>
   );
 }

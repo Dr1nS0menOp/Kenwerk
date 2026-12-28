@@ -104,6 +104,9 @@ func pageOf(text, request string) (string, document.Node, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", document.Node{}, FailEmpty
 	}
+	if document.NestsTooDeep(text) {
+		return "", document.Node{}, FailAnswer
+	}
 	imported, _ := document.FromMarkdown([]byte(text), nil)
 	raw, err := document.Marshal(imported)
 	if err != nil {

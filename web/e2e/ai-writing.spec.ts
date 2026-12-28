@@ -66,6 +66,117 @@ test('with no AI, only a system administrator is asked to connect one, and is to
   await context.close();
 });
 
+/** Answers for the server that an AI named Scribe is offered, until the test says it is not. */
+async function offerScribe(page: Page) {
+  const status = {
+    usable: true,
+    name: 'Scribe',
+    host: 'ai.example.com',
+    notice_id: '0190a000-0000-7000-8000-000000000001',
+    accepted: true,
+    daily_limit: 50,
+  };
+  await page.route('**/api/v1/me', async (route) => {
+    const response = await route.fetch();
+    const ai = { state: 'write', name: 'Scribe' };
+    await route.fulfill({ response, json: { ...(await response.json()), ai } });
+  });
+  await page.route('**/api/v1/ai', (route) => route.fulfill({ json: status }));
+  return {
+    takeAway: () => {
+      status.usable = false;
+      status.name = '';
+    },
+  };
+}
+
+/** Opens Write with Scribe in a new space and types a request. */
+async function typedRequest(page: Page) {
+  const space = await newSpace(page, 'Typed');
+  const title = unique('Start');
+  await publishedPage(page, space.id, title, 'Text');
+  await page.goto(`/spaces/${space.key}`);
+  // Within Kenwerk, so Back is a step of its own router and not another load.
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: title }).click();
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+  const address = page.url();
+  await openCreateMenu(page);
+  await page.getByRole('menuitem', { name: 'Write with Scribe', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Write with Scribe' });
+  const field = dialog.getByLabel('What should Scribe write?');
+  return { address, dialog, field };
+}
+
+test('a typed request is only lost after a question, however the dialog is left', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  await offerScribe(page);
+  const { address, dialog, field } = await typedRequest(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  await openCreateMenu(page);
+  await page.getByRole('menuitem', { name: 'Write with Scribe', exact: true }).click();
+  await field.fill('Write a release plan');
+  const question = page.getByRole('dialog', { name: 'Close without a page' });
+  const stay = async () => {
+    await expect(question).toBeVisible();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toHaveCount(0);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue('Write a release plan');
+  };
+  // Twice in a row: the browser lets a dialog hold the first Escape only.
+  for (const press of [1, 2]) {
+    await test.step(`Escape ${press}`, async () => {
+      await page.keyboard.press('Escape');
+      await expect(question).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(question).toHaveCount(0);
+      await expect(field).toHaveValue('Write a release plan');
+    });
+  }
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await checkAccessibility(page);
+  await stay();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await stay();
+  await page.evaluate(() => window.history.back());
+  await stay();
+  expect(page.url()).toBe(address);
+
+  await page.evaluate(() => window.history.back());
+  await question.getByRole('button', { name: 'Close and lose the text' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).not.toHaveURL(address);
+});
+
+test('an answer that cannot be stored stays on the screen, also when the AI is gone meanwhile', async ({
+  page,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const offer = await offerScribe(page);
+  const { dialog, field } = await typedRequest(page);
+  await page.route('**/api/v1/ai/write', (route) => {
+    offer.takeAway();
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body:
+        'event: started\ndata: {"cut_pages":[]}\n\n' +
+        'event: text\ndata: {"text":"First we test.\\n\\nThen we ship."}\n\n' +
+        'event: error\ndata: {"code":"internal","message":"Something went wrong. No page was made."}\n\n',
+    });
+  });
+  await field.fill('Write a release plan');
+  await dialog.getByRole('button', { name: 'Write', exact: true }).click();
+  await expect(dialog.getByText('Something went wrong. No page was made.')).toBeVisible();
+  await expect(dialog.getByText('No AI is offered to you now.', { exact: false })).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'The text so far' })).toHaveText(
+    /First we test\.\s+Then we ship\./,
+  );
+  await expect(field).toHaveValue('Write a release plan');
+  await checkAccessibility(page);
+});
+
 test.describe('with the fake AI', () => {
   test.describe.configure({ mode: 'serial' });
   test.skip(!process.env.E2E_AI, 'needs E2E_AI=1');

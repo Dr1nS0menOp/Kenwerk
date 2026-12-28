@@ -50,7 +50,7 @@ func TestTheFormRefusesWhatDoesNotFit(t *testing.T) {
 		"no requests":          func(c *Change) { c.DailyLimit = 0 },
 		"too many requests":    func(c *Change) { c.DailyLimit = maxDailyLimit + 1 },
 		"no places":            func(c *Change) { c.AtOnce = 0 },
-		"too many places":      func(c *Change) { c.AtOnce = maxAtOnce + 1 },
+		"too many places":      func(c *Change) { c.AtOnce = MaxAtOnce + 1 },
 	} {
 		ch := w.change()
 		spoil(&ch)
@@ -95,12 +95,18 @@ func TestAnotherServerNeverGetsTheStoredKey(t *testing.T) {
 	}
 }
 
+// operatorKey has the operator set a key that belongs to the server of address.
+func (w *world) operatorKey(address string) string {
+	key := randomKey()
+	w.o.EnvironmentKey, w.o.EnvironmentAddress, w.o.KeyLock = key, address, &settings.Lock{}
+	w.svc = NewService(w.pool.Pool, w.o)
+	return key
+}
+
 func TestAKeyOfTheOperatorIsLockedAndNeverMoves(t *testing.T) {
 	w := newWorld(t)
 	stored := w.key
-	operator := randomKey()
-	w.o.EnvironmentKey, w.o.KeyLock = operator, &settings.Lock{}
-	w.svc = NewService(w.pool.Pool, w.o)
+	operator := w.operatorKey(w.fake.srv.URL)
 	w.connected(kept(w.change()), w.ann)
 	if _, err := w.ask(w.ann, "Write a plan"); err != nil {
 		t.Fatal(err)
@@ -110,10 +116,41 @@ func TestAKeyOfTheOperatorIsLockedAndNeverMoves(t *testing.T) {
 	}
 	moved := w.change()
 	moved.Address, moved.Key.Value = "https://ai.example.org/v1", stored
-	if _, err := w.svc.Save(w.ctx, w.admin, moved); err == nil {
-		t.Fatal("the connection moved while the operator holds the key")
-	}
+	_, err := w.svc.Save(w.ctx, w.admin, moved)
+	w.refused("a move while the operator holds the key", err, "ai_key_other_server")
 	w.showsNowhere("the operator's key", operator)
+	// Removing the connection first is no way round it.
+	if err := w.svc.Remove(w.ctx, w.admin); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.svc.Save(w.ctx, w.admin, kept(moved))
+	w.refused("a new connection to another server", err, "ai_key_other_server")
+}
+
+func TestAConnectionToAnotherServerNeverGetsTheKeyOfTheOperator(t *testing.T) {
+	w := newWorld(t)
+	w.connected(w.change(), w.ann)
+	w.operatorKey("https://ai.example.org/v1")
+	_, err := w.svc.Check(w.ctx, w.admin)
+	w.refused("a check", err, "ai_key_other_server")
+	_, err = w.ask(w.ann, "Write a plan")
+	w.refused("a request", err, "ai_key_other_server")
+	w.nothingSent("a connection to another server than the key's")
+	if n := w.count("SELECT count(*) FROM ai_requests"); n != 0 {
+		t.Errorf("%d request(s) were counted", n)
+	}
+}
+
+func TestAStoredKeyDoesNotOutliveAMoveUnderTheKeyOfTheOperator(t *testing.T) {
+	w := newWorld(t)
+	w.save(w.change())
+	w.operatorKey("https://ai.example.org/v1")
+	moved := kept(w.change())
+	moved.Address = "https://ai.example.org/v1"
+	w.save(moved)
+	if n := w.count("SELECT count(*) FROM ai_connections WHERE key_sealed IS NOT NULL"); n != 0 {
+		t.Error("the key of the server before is still stored with the new one")
+	}
 }
 
 func TestOnlyChosenGroupsMayUseTheAIWhenThatIsSet(t *testing.T) {

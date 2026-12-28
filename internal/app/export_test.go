@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,12 @@ import (
 	"github.com/kenwerk/kenwerk/internal/sharing"
 	"github.com/kenwerk/kenwerk/internal/worktask"
 )
+
+// HTTPServerForTest is the server people reach, with its time limits.
+func (a *App) HTTPServerForTest() *http.Server { return a.httpServer() }
+
+// MarkdownPlacesForTest are the places of the texts that are converted.
+func (a *App) MarkdownPlacesForTest() chan struct{} { return a.markdownPlaces }
 
 // AddMigrationForTest makes this binary know one more migration.
 func (a *App) AddMigrationForTest(m db.Migration) { a.migrations = append(a.migrations, m) }

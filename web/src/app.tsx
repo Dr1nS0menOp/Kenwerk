@@ -7,7 +7,7 @@ import { api, ApiError, type Me } from './api';
 import { appearanceQuery, useAccent, useImportedFont } from './appearance';
 import { usePulseKeeper } from './pulse';
 import { useCapabilities } from './capabilities';
-import { topBarGroups, type CreateEntry } from './create-catalogue';
+import { aiMenuOf, topBarGroups, type CreateEntry } from './create-catalogue';
 import { keepSettingsTyping } from './kept-fields';
 import { forgetPersonalData, PersonProvider } from './personal';
 import { Link, match, navigate, useLocation } from './router';
@@ -117,9 +117,10 @@ function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => 
   const can = target?.space.can;
   const blog = target?.space.features?.blog ?? true;
   const capabilities = useCapabilities();
+  const ai = aiMenuOf(me);
   // The same entries as the plus of the Content heading, then Blog post and New space (SPC-164).
   const groups = topBarGroups(
-    { can, databasesOn: capabilities.databases, ai: me.ai.state },
+    { can, databasesOn: capabilities.databases, ai: ai.state },
     { blog, canCreateSpace },
   );
   const main = mainCreation(groups.flat());
@@ -139,11 +140,7 @@ function CreateButton({ me, onCreate }: { me: Me; onCreate: (what: Creating) => 
           className="primary top-create-more"
           trigger={<IconChevronDown size={16} />}
         >
-          <CreateEntries
-            groups={groups}
-            onChoose={onCreate}
-            aiName={me.ai.state === 'write' ? me.ai.name : ''}
-          />
+          <CreateEntries groups={groups} onChoose={onCreate} aiName={ai.state === 'write' ? ai.name : ''} />
         </Menu>
       )}
     </span>
