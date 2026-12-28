@@ -238,8 +238,18 @@ func openBelowLimit(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('pending_actions:' || $1::text, 0))", userID); err != nil {
 		return err
 	}
+	return belowLimit(ctx, tx, userID)
+}
+
+// RoomFor refuses a person who has as many requests waiting as they may, before anything is read for one
+// more. Create counts again under a lock.
+func (s *Service) RoomFor(ctx context.Context, userID uuid.UUID) error {
+	return belowLimit(ctx, s.pool, userID)
+}
+
+func belowLimit(ctx context.Context, q db.Querier, userID uuid.UUID) error {
 	var open int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM pending_actions WHERE user_id = $1 AND status = 'pending' AND ends_at > now()",
+	if err := q.QueryRow(ctx, "SELECT count(*) FROM pending_actions WHERE user_id = $1 AND status = 'pending' AND ends_at > now()",
 		userID).Scan(&open); err != nil {
 		return err
 	}
