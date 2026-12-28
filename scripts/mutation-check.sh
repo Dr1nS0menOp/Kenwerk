@@ -533,7 +533,7 @@ mutate "a header can be a file from another page" internal/attachments/attachmen
 mutate "anyone can undo a delete" internal/trash/trash.go \
   's.replace("AND deleted_by = $2", "AND $2::uuid IS NOT NULL")' $app -run TestUndoOfADelete
 mutate "undo never runs out" internal/trash/trash.go \
-  's.replace("AND deleted_at > now() - make_interval(secs => $3) FOR UPDATE", "AND $3::float8 > 0 FOR UPDATE")' $app -run TestUndoOfADelete
+  's.replace("AND deleted_at > now() - make_interval(secs => $3)", "AND $3::float8 > 0")' $app -run TestUndoOfADelete
 mutate "any theme is accepted" internal/identity/preferences.go \
   's.replace("case !slices.Contains(themes, p.Theme):", "case len(p.Theme) < 0:")' $app -run TestPreferences
 mutate "any name is an entry of the sidebar" internal/identity/preferences.go \
@@ -9851,6 +9851,15 @@ mutate "a purge takes a page below that is in use" internal/pages/tree.go \
   's.replace("\tif err := refuseInUse(ctx, tx, tree); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPurgeLeavesAPageThatIsInUse$/^a_page_below_it'
 mutate "a restore sets the status of a page that is in use" internal/pages/tree.go \
   's.replace("CASE WHEN status = \x27trashed\x27 THEN pre_trash_status ELSE status END", "pre_trash_status")' $app -run '^TestAPurgeLeavesAPageThatIsInUse$/^the_page_itself'
+# The tree before the items of the trash.
+mutate "a restore does not hold the tree" internal/pages/tree.go \
+  's.replace("\t\terr = lockTree(ctx, tx, before.SpaceID)\n\t}\n\tvar p Page", "\t\terr = nil\n\t}\n\tvar p Page")' $app -run '^TestAMoveAndTheTrashOfItsPageInUseBothEnd$'
+mutate "a restore takes its item before the tree" internal/trash/trash.go \
+  's.replace("seen, err := read(\"\")", "seen, err := read(\" FOR UPDATE\")")' $app -run '^TestAMoveAndTheTrashOfItsPageInUseBothEnd$'
+mutate "a purge when its time ends does not hold the tree" internal/trash/trash.go \
+  's.replace("\t\t\tif err := s.holdTree(ctx, tx, it); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n", "")' $app -run '^TestAMoveAndTheTrashOfItsPageInUseBothEnd$/^expiry$'
+mutate "a restore waits before it checks the rights" internal/trash/trash.go \
+  's.replace("\t\treturn it, may(it)\n", "\t\tif lock == \"\" {\n\t\t\treturn it, nil\n\t\t}\n\t\treturn it, may(it)\n")' $app -run '^TestARestoreWithoutTheRightDoesNotWait$'
 
 # Wave FX42: the names in the search after a change of a file that waited for another.
 mutate "a change that waited writes the names from before the wait" internal/search/search.go \
