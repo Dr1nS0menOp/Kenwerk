@@ -151,7 +151,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	s.setSessionCookie(w, token)
+	if err := s.startSession(w, r, token); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
 }
 
@@ -168,16 +171,36 @@ func identityKey(email string) string {
 	return string(b)
 }
 
-func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+// endSession ends the session a request came with, and what rests on it.
+func (s *Server) endSession(r *http.Request, p identity.Principal) error {
 	// A round trip through Nextcloud that the person left open ends with the session, so no one who
 	// signs in next on this browser finishes it (spec 127, D54).
 	if s.deps.Nextcloud != nil {
-		if err := s.deps.Nextcloud.EndRoundTrips(r.Context(), PrincipalFrom(r.Context()).User.ID); err != nil {
-			s.internalError(w, r, err)
-			return
+		if err := s.deps.Nextcloud.EndRoundTrips(r.Context(), p.User.ID); err != nil {
+			return err
 		}
 	}
-	if err := s.deps.Identity.Logout(r.Context(), *PrincipalFrom(r.Context()), metaFrom(r)); err != nil {
+	return s.deps.Identity.Logout(r.Context(), p, metaFrom(r))
+}
+
+// startSession hands the browser the session of a sign-in that succeeded, and ends the one its
+// cookie held until now: the browser forgets that cookie, so nobody could end the session any more.
+// The browser gets no new session when the old one could not be ended, and the person tries again.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, token string) error {
+	if p := PrincipalFrom(r.Context()); p != nil && fromCookie(p) {
+		if err := s.endSession(r, *p); err != nil {
+			return err
+		}
+	}
+	s.setSessionCookie(w, token)
+	return nil
+}
+
+// fromCookie says that a request came with the session cookie of a browser, not with a token.
+func fromCookie(p *identity.Principal) bool { return p.SessionID != uuid.Nil && !p.ViaToken }
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if err := s.endSession(r, *PrincipalFrom(r.Context())); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
