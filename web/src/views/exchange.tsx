@@ -847,8 +847,7 @@ export function ExportTab() {
   const form: ExportPolicy = { ...stored, ...changes };
   const set = (change: Partial<ExportPolicy>) => setChanges((now) => ({ ...now, ...change }));
   const limits = form.limits;
-  const setLimits = (next: Partial<ExportPolicy['limits']>) =>
-    set({ limits: { ...limits, ...next } });
+  const setLimits = (next: Partial<ExportPolicy['limits']>) => set({ limits: { ...limits, ...next } });
   return (
     <>
       <section className="settings-unit">

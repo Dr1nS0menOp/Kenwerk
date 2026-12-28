@@ -36,7 +36,7 @@ async function holdSaves(
       const body = route.request().postDataJSON() as Record<string, unknown>;
       sent.push(body);
       await held;
-      stored = after(body);
+      stored = { ...stored, ...after(body) };
     }
     const real = route.request().method() === 'GET' ? await route.fetch() : null;
     const base = real?.ok() ? ((await real.json()) as object) : {};
@@ -55,7 +55,12 @@ async function turnOn(page: Page, part: string) {
 }
 
 /** Saves `first`, types `second` while that save is on its way, and looks what stays. */
-async function typeWhileSaving(form: Locator, save: HeldSave, saved: () => Promise<void>, second: () => Promise<void>) {
+async function typeWhileSaving(
+  form: Locator,
+  save: HeldSave,
+  saved: () => Promise<void>,
+  second: () => Promise<void>,
+) {
   const button = form.getByRole('button', { name: 'Save', exact: true });
   await button.click();
   await expect.poll(() => save.sent.length).toBe(1);
@@ -207,7 +212,12 @@ const storedAI = (body: Record<string, unknown>) => ({
 
 test('the form that connects an AI keeps what is typed while it is connected', async ({ page }) => {
   await turnOn(page, 'ai');
-  const save = await holdSaves(page, '/admin/ai-connection', { connection: null, key_locked: null }, storedAI);
+  const save = await holdSaves(
+    page,
+    '/admin/ai-connection',
+    { connection: null, key_locked: null },
+    storedAI,
+  );
   await page.goto('/admin/ai-model');
   await page.getByRole('button', { name: 'Connect an AI' }).click();
   const form = page.locator('form').filter({ has: page.getByLabel(/^Model/) });
@@ -219,13 +229,15 @@ test('the form that connects an AI keeps what is typed while it is connected', a
   await expect.poll(() => save.sent.length).toBe(1);
   await form.getByLabel(/^Model/).fill('example-large');
   save.store();
-  await expect(page.getByRole('heading', { name: 'The AI model', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The AI model', level: 2, exact: true })).toBeVisible();
   await expect(form.getByLabel(/^Model/)).toHaveValue('example-large');
   await expect(form.getByLabel(/^Name/)).toHaveValue('Helper');
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 });
 
-test('the form of the tool connections keeps what is typed while the connection is added', async ({ page }) => {
+test('the form of the tool connections keeps what is typed while the connection is added', async ({
+  page,
+}) => {
   await turnOn(page, 'nextcloud');
   let connections: object[] = [];
   let store = () => {};
@@ -268,7 +280,9 @@ test('the form of the tool connections keeps what is typed while the connection 
   await expect(form.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 });
 
-test('the form of connections shows the answer of a save and keeps what is typed during it', async ({ page }) => {
+test('the form of connections shows the answer of a save and keeps what is typed during it', async ({
+  page,
+}) => {
   // This form takes over the answer of the save and does not ask again.
   const part = { source: 'none', locked: null };
   const connections = {
@@ -300,10 +314,14 @@ test('the form of connections shows the answer of a save and keeps what is typed
     sent += 1;
     await held;
     // The server stores the address without the slash at its end.
-    return route.fulfill({ json: { ...connections, pdf: { url: 'http://pdf:3000', password_set: true, ...part } } });
+    return route.fulfill({
+      json: { ...connections, pdf: { url: 'http://pdf:3000', password_set: true, ...part } },
+    });
   });
   await page.goto('/admin/settings');
-  const form = page.locator('section').filter({ has: page.getByRole('heading', { name: 'PDF helper', level: 2 }) });
+  const form = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'PDF helper', level: 2 }) });
   const address = form.getByLabel(/^Address/);
   await address.fill('http://pdf:3000/');
   await form.getByLabel(/^Code from/).fill('123456');
