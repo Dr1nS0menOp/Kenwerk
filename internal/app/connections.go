@@ -26,7 +26,7 @@ func (a *App) useConnections(ctx context.Context) {
 	cfg := a.cfg
 	a.connections = connections.NewService(a.pools, connections.Options{Sealer: a.keyring,
 		Outward: a.outwardOptions(), PublicURL: cfg.PublicURL,
-		Environment: cfg, Locks: connectionLocks(cfg, a.startedWith), Apply: a.applyConnections})
+		Environment: cfg, Locks: connectionLocks(cfg, a.startedWith), Apply: a.applyConnections, Log: a.log})
 	if err := a.connections.Reload(ctx); err != nil {
 		a.log.Warn("reading the connections of the administration failed; the stored ones wait", "error", err)
 	}

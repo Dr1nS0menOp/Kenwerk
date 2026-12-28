@@ -47,6 +47,8 @@ type OfficeEditor struct {
 type OfficeEditorView struct {
 	OfficeEditor
 	Origin
+	// Problem says why the stored editor is not used; empty when it is.
+	Problem string `json:"problem"`
 }
 
 // OfficeEditorChange is what a system administrator saves for the office editor.
@@ -77,7 +79,9 @@ func (s *Service) officeEditorView(r row) OfficeEditorView {
 	if s.locked(PartOfficeEditor) != nil {
 		return OfficeEditorView{OfficeEditor: editorOfEnvironment(s.o.Environment), Origin: s.origin(PartOfficeEditor, true)}
 	}
-	return OfficeEditorView{OfficeEditor: r.officeEditor.withAddress(), Origin: s.origin(PartOfficeEditor, r.officeEditor.Engine != "")}
+	_, err := s.storedOfficeEditor(r)
+	return OfficeEditorView{OfficeEditor: r.officeEditor.withAddress(), Origin: s.origin(PartOfficeEditor, r.officeEditor.Engine != ""),
+		Problem: problemOf(err)}
 }
 
 func (s *Service) mergeOfficeEditor(v *Values, r row) {
@@ -85,35 +89,69 @@ func (s *Service) mergeOfficeEditor(v *Values, r row) {
 		v.OfficeEditor = editorOfEnvironment(s.o.Environment)
 		return
 	}
-	v.OfficeEditor = r.officeEditor.withAddress()
-	v.OfficeEditorTyped = r.officeEditor.Placement == PlacementServer
+	editor, err := s.storedOfficeEditor(r)
+	if err != nil {
+		s.warnNotUsed(PartOfficeEditor)
+		return
+	}
+	v.OfficeEditor = editor
+	v.OfficeEditorTyped = editor.Placement == PlacementServer
 }
 
-// checkOfficeEditor refuses an editor that breaks a rule and returns it cleaned. Without an engine
-// the part is off, and nothing else of the change is kept.
-func (s *Service) checkOfficeEditor(ch OfficeEditorChange) (OfficeEditor, error) {
-	if ch.Engine == "" {
+// storedOfficeEditor is the editor of the row, with the address people use checked again: that rule
+// depends on PUBLIC_URL, which can have changed since the editor was saved. The address of the
+// engine is held to the rules of outgoing calls each time the server connects.
+func (s *Service) storedOfficeEditor(r row) (OfficeEditor, error) {
+	editor := r.officeEditor.withAddress()
+	if editor.Engine == "" {
 		return OfficeEditor{}, nil
+	}
+	public, err := s.checkEditorPublicURL(editor.PublicURL)
+	if err != nil {
+		return OfficeEditor{}, err
+	}
+	editor.PublicURL = public
+	return editor, nil
+}
+
+// checkOfficeEditor refuses an editor that breaks a rule and returns it cleaned. Without any field
+// the part is off; other fields without an engine are a mistake, not a wish to turn it off.
+func (s *Service) checkOfficeEditor(ch OfficeEditorChange) (OfficeEditor, error) {
+	if ch == (OfficeEditorChange{}) {
+		return OfficeEditor{}, nil
+	}
+	if ch.Engine == "" {
+		return OfficeEditor{}, apperr.Invalid("Name the engine of the office editor, or leave every field empty to turn it off.")
 	}
 	if ch.Engine != EngineCollabora {
 		return OfficeEditor{}, apperr.Invalid("The office editor is collabora.")
 	}
-	public, err := config.ParseOfficeEditorAddress(strings.TrimSpace(ch.PublicURL), s.o.PublicURL)
+	public, err := s.checkEditorPublicURL(ch.PublicURL)
 	if err != nil {
-		return OfficeEditor{}, apperr.Invalid("The address people use for the editor " + err.Error() + ".")
+		return OfficeEditor{}, err
 	}
 	address, err := s.checkEngineAddress(ch.Placement, strings.TrimSpace(ch.URL))
 	if err != nil {
 		return OfficeEditor{}, err
 	}
-	return OfficeEditor{Engine: ch.Engine, Placement: ch.Placement, URL: address, PublicURL: public.String()}, nil
+	return OfficeEditor{Engine: ch.Engine, Placement: ch.Placement, URL: address, PublicURL: public}, nil
 }
 
-// checkEngineAddress checks where the engine runs, and returns the address to store.
+// checkEditorPublicURL checks the address people use for the editor, and returns it cleaned.
+func (s *Service) checkEditorPublicURL(raw string) (string, error) {
+	public, err := config.ParseOfficeEditorAddress(strings.TrimSpace(raw), s.o.PublicURL)
+	if err != nil {
+		return "", apperr.Invalid("The address people use for the editor " + err.Error() + ".")
+	}
+	return public.String(), nil
+}
+
+// checkEngineAddress checks where the engine runs, and returns the address to store. For Compose
+// the administration shows its fixed address, so that one may come back.
 func (s *Service) checkEngineAddress(placement, address string) (string, error) {
 	switch placement {
 	case PlacementCompose:
-		if address != "" {
+		if address != "" && address != composeEditorURL {
 			return "", apperr.Invalid("The office editor in this Compose project has a fixed address: leave it empty.")
 		}
 		return "", nil
@@ -122,10 +160,11 @@ func (s *Service) checkEngineAddress(placement, address string) (string, error) 
 		if err != nil {
 			return "", err
 		}
-		if u, err := url.Parse(clean); err != nil || u.Host == "" || u.Path != "" {
+		u, err := url.Parse(clean)
+		if err != nil || u.Host == "" || u.Path != "" {
 			return "", apperr.Invalid("The address of the office editor looks like https://engine.example.com, without a path.")
 		}
-		return clean, nil
+		return u.Scheme + "://" + config.WithoutUsualPort(u.Scheme, u.Host), nil
 	}
 	return "", apperr.Invalid("The office editor runs in compose or on a server.")
 }

@@ -6,7 +6,8 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Changed: one check for the addresses of framed services (wave OF3)
 - The address of the drawing service is read as `https://draw.example.com`: a host name or an IPv4 address, with a port if it needs one. The office editor, which comes later, gets the same check
-- Upgrade impact: small. When `KENWERK_DRAWING_URL` holds an international name, write it in its `xn--` form; an IPv6 address needs a host name. The app names the setting when it does not start for this
+- An address of the drawing service saved in the administration is checked when it is put in use too. One that does not meet the rules is not used; Admin, under the drawing service, then says why
+- Upgrade impact: small. When `KENWERK_DRAWING_URL` holds an international name, write it in its `xn--` form; an IPv6 address needs a host name. The app names the setting when it does not start for this. An address saved in the administration that does not meet the rules turns drawings off until you save a right one; the log names the part. Migration 0146 adds empty columns for the office editor to one small table
 
 ### New: a setting for the image of the service for editing together
 - `KENWERK_COLLAB_IMAGE` in `.env` names the image that `--profile collab` runs, as `KENWERK_IMAGE` does for the server, so it can be pulled too. Unset, it is built from the sources as before, and is now called `kenwerk-collab:local`

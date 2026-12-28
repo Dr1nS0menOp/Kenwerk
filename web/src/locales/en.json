@@ -6659,6 +6659,7 @@
     "drawingTitle": "Drawing service",
     "drawingIntro": "The draw.io service that the editor opens for drawings. The browser opens it, not the server.",
     "drawingHelp": "Such as https://draw.example.com, on another address than this wiki. Leave it empty to turn drawings off.",
+    "drawingNotUsedTitle": "The saved address is not used",
     "drawingRedirectsTitle": "This address does not work",
     "drawingRedirects": "Addresses on diagrams.net send the browser on to another host, which this wiki does not let a page show. Set the address of a draw.io you host yourself.",
     "metricsTitle": "Metrics",

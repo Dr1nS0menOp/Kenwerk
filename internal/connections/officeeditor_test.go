@@ -44,6 +44,8 @@ func TestAnInvalidOfficeEditorIsRefused(t *testing.T) {
 		"a path in the address for people":    editorInCompose("https://office.example.com/edit"),
 		"a password in the address":           editorInCompose("https://user:pw@office.example.com"),
 		"what is no host name":                editorInCompose("https://office!.example.com"),
+		"an address without an engine":        {Placement: PlacementServer, URL: "https://engine.example.com", PublicURL: public},
+		"a placement without an engine":       {Placement: PlacementCompose},
 	} {
 		if got, err := checker(false).checkOfficeEditor(ch); err == nil {
 			t.Errorf("%s was accepted: %+v", name, got)
@@ -60,7 +62,12 @@ func TestAValidOfficeEditorIsCleaned(t *testing.T) {
 			OfficeEditor{Engine: EngineCollabora, Placement: PlacementCompose, PublicURL: "https://office.example.com"}},
 		"on a server": {editorOnServer("https://engine.example.com:9980/", "https://office.example.com:443"),
 			OfficeEditor{Engine: EngineCollabora, Placement: PlacementServer, URL: "https://engine.example.com:9980", PublicURL: "https://office.example.com"}},
-		"off, whatever else is sent": {OfficeEditorChange{Placement: PlacementServer, URL: "nonsense", PublicURL: "nonsense"}, OfficeEditor{}},
+		"in Compose, as the administration shows it": {
+			OfficeEditorChange{Engine: EngineCollabora, Placement: PlacementCompose, URL: composeEditorURL, PublicURL: "https://office.example.com"},
+			OfficeEditor{Engine: EngineCollabora, Placement: PlacementCompose, PublicURL: "https://office.example.com"}},
+		"on a server, written as in the environment": {editorOnServer("HTTPS://Engine.Example.com:443", "https://office.example.com"),
+			OfficeEditor{Engine: EngineCollabora, Placement: PlacementServer, URL: "https://engine.example.com", PublicURL: "https://office.example.com"}},
+		"off": {OfficeEditorChange{}, OfficeEditor{}},
 	} {
 		if got, err := checker(false).checkOfficeEditor(c.change); err != nil || got != c.want {
 			t.Errorf("%s: %+v %v", name, got, err)

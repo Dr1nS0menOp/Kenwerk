@@ -5,6 +5,7 @@ package app_test
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/config"
@@ -74,6 +75,45 @@ func TestAnotherPartSavedLeavesTheOfficeEditorAsItIs(t *testing.T) {
 	e.sql("UPDATE connections SET drawing_url = '', updated_at = now() WHERE id")
 	reread(t, e.app)
 	if got := e.app.Connections().InForce(); got.OfficeEditor.PublicURL != "https://edit.example.com" || got.DrawingOrigin != "" {
+		t.Fatalf("in force: %+v", got)
+	}
+}
+
+// After a move or a restore the row can hold an address that no longer goes with PUBLIC_URL.
+func TestAStoredAddressIsCheckedAgainWhenItIsPutInForce(t *testing.T) {
+	e := newEnv(t)
+	root := admin(e)
+	_, recovery := root.enrolTOTP()
+	root.ok("PUT", editorRoute, editorChange(connections.PlacementCompose, "", "https://edit.example.com", recovery[0]))
+	root.ok("PUT", drawingRoute, addressChange("https://draw.example.com", recovery[1]))
+	e.sql(`UPDATE connections SET drawing_url = 'https://draw.example.com/path', office_editor_public_url = 'https://localhost:9999',
+		pdf_url = 'https://pdf.example.com', updated_at = now() WHERE id`)
+	reread(t, e.app)
+	if got := e.app.Connections().InForce(); got != (connections.Values{PDFURL: "https://pdf.example.com", PDFStored: true}) {
+		t.Fatalf("want only the PDF helper in force, got %+v", got)
+	}
+	page, _ := e.do(e.client(), http.MethodGet, "/", "")
+	if policy := page.Header.Get("Content-Security-Policy"); policy == "" || strings.Contains(policy, "draw.example.com") {
+		t.Fatalf("the policy of the page: %q", policy)
+	}
+	for _, part := range []string{connections.PartDrawing, connections.PartOfficeEditor} {
+		if shown := partOf(t, root, part); shown["problem"] == "" || shown["source"] != connections.SourceDatabase {
+			t.Errorf("the administration shows for %s: %v", part, shown)
+		}
+	}
+	root.ok("PUT", drawingRoute, addressChange("https://draw.example.com", recovery[2]))
+	if got := e.app.Connections().InForce().DrawingOrigin; got != "https://draw.example.com" {
+		t.Fatalf("after a right address was saved: %q", got)
+	}
+}
+
+func TestANodeAtTheAddressOfTheOfficeEditorHasNoEditor(t *testing.T) {
+	e, cfg := privateEnv(t)
+	root := admin(e)
+	_, recovery := root.enrolTOTP()
+	root.ok("PUT", editorRoute, editorChange(connections.PlacementCompose, "", "https://edit.example.com", recovery[0]))
+	cfg.PublicURL = &url.URL{Scheme: "https", Host: "edit.example.com"}
+	if got := otherNode(t, cfg).Connections().InForce().OfficeEditor; got != (connections.OfficeEditor{}) {
 		t.Fatalf("in force: %+v", got)
 	}
 }
