@@ -8969,7 +8969,9 @@ mutate "an API write goes over one of the same person that waits" internal/pages
 mutate "an API write goes over the writes of another person" internal/pages/whiteboard_save.go \
   's.replace("OR latest_saved_by \x3c\x3e $2)", "OR $2::uuid IS NULL)")' $app -run '^TestAWriteByAnotherPersonFirstMakesAVersion$'
 mutate "an API write goes over a save that waits for a picture" internal/pages/whiteboard_save.go \
-  's.replace("if len(waits) \x3e 0 {", "if len(waits) \x3e 0 \x26\x26 false {")' $app -run '^TestASaveThatWaitsForAPictureIsNeverReplacedUnseen$'
+  's.replace("\tif len(waits) == 0 {", "\tif len(waits) \x3e= 0 {")' $app -run '^TestASaveThatWaitsForAPictureIsNeverReplacedUnseen$'
+mutate "a picture that waits is called rejected" internal/pages/whiteboard_save.go \
+  's.replace("w.State == attachments.QuarantineRejected", "w.State != \"\"")' $app -run '^TestASaveThatWaitsForAPictureIsNeverReplacedUnseen$'
 mutate "a restore goes over a save that waits for a picture" internal/pages/whiteboard_version.go \
   's.replace("if err := refuseWaitingSave(ctx, tx, p.ID); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestASaveThatWaitsForAPictureIsNeverReplacedUnseen$'
 mutate "an older save of a session replaces a newer one" internal/pages/whiteboard_save.go \
