@@ -255,7 +255,7 @@ func refuseConfluenceExport(entries []entry) error {
 // listed, so it can never be read (SEC: path traversal).
 func filesOf(zr *zip.Reader, maxEntries int) (map[string]*zip.File, error) {
 	if len(zr.File) > maxEntries {
-		return nil, apperr.TooLarge("This export has more files than an import takes.")
+		return nil, apperr.TooLarge(tooManyFilesInConfluence)
 	}
 	out := make(map[string]*zip.File, len(zr.File))
 	for _, f := range zr.File {

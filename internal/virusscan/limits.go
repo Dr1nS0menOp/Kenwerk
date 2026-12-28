@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // ErrTooLarge means the file, or a file inside it, is past what the scanner scans. Such a file
@@ -27,6 +29,9 @@ var ErrCannotInspect = errors.New("virusscan: an archive in the file cannot be r
 const (
 	maxDepth   = 16
 	maxMembers = 10000
+	// maxListed bounds the list of a zip before it is in memory. The list names folders as well, which
+	// are no members, so it may be longer.
+	maxListed = 4 * maxMembers
 )
 
 // TempPrefix starts the name of every temporary file of a check, for the sweep of the folder.
@@ -137,7 +142,10 @@ func (w *walk) content(r io.ReaderAt, size int64, depth int) error {
 // asZip reads the file through as a zip if it is one. A zip is found by its directory at the
 // end, so a zip behind other bytes, as in a self-extracting program, is found too.
 func (w *walk) asZip(r io.ReaderAt, size int64, head []byte, depth int) error {
-	zr, zipErr := zip.NewReader(r, size)
+	zr, zipErr := ziplist.NewReader(r, size, maxListed)
+	if errors.Is(zipErr, ziplist.ErrTooMany) {
+		return fmt.Errorf("virusscan: a zip that lists more than %d entries: %w", maxListed, ErrTooLarge)
+	}
 	if zipErr == nil || errors.Is(zipErr, zip.ErrInsecurePath) {
 		return w.zip(zr, depth)
 	}

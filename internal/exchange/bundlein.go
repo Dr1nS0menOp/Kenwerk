@@ -31,6 +31,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/storage"
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // ImportMapping is what a person decides after reading a report.
@@ -211,7 +212,7 @@ func readZipFile(f *zip.File, limit int64) ([]byte, error) {
 func verifyBundle(zr *zip.Reader) (openedBundle, error) {
 	out := openedBundle{files: map[string]*zip.File{}}
 	if len(zr.File) > maxPartEntries {
-		return out, apperr.TooLarge("This bundle has too many files.")
+		return out, apperr.TooLarge(tooManyFilesInBundle)
 	}
 	for _, f := range zr.File {
 		out.files[f.Name] = f
@@ -360,10 +361,10 @@ func (s *Service) openBundle(ctx context.Context, run ImportRun) (openedBundle, 
 		done()
 		return openedBundle{}, func() {}, err
 	}
-	zr, err := zip.NewReader(tmp, size)
+	zr, err := ziplist.NewReader(tmp, size, maxPartEntries)
 	if err != nil {
 		done()
-		return openedBundle{}, func() {}, apperr.Invalid("This file is not a signed bundle.")
+		return openedBundle{}, func() {}, zipRefusal(err, tooManyFilesInBundle, "This file is not a signed bundle.")
 	}
 	b, err := verifyBundle(zr)
 	if err != nil {

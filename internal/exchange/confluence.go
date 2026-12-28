@@ -28,6 +28,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/plaintext"
 	"github.com/kenwerk/kenwerk/internal/spaces"
 	"github.com/kenwerk/kenwerk/internal/storage"
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // KindConfluence is an import of a space backup from Confluence (spec 119).
@@ -157,10 +158,10 @@ func (s *Service) openConfluence(ctx context.Context, run ImportRun) (map[string
 		done()
 		return nil, "", func() {}, err
 	}
-	zr, err := zip.NewReader(tmp, size)
+	zr, err := ziplist.NewReader(tmp, size, maxConfluenceEntries)
 	if err != nil {
 		done()
-		return nil, "", func() {}, apperr.Invalid("The file is not a valid zip archive.")
+		return nil, "", func() {}, zipRefusal(err, tooManyFilesInConfluence, notAZip)
 	}
 	files, err := filesOf(zr, maxConfluenceEntries)
 	if err != nil {

@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a zip with a very long list of files (wave FX43)
+- A zip lists the files it holds, and Kenwerk read that whole list into memory before it checked how many files there are. An import, a Word file and a file for the virus scanner are now refused while the list is read, so a zip with millions of empty names no longer takes up the memory of the server. The numbers of files that are taken stay the same. The virus scanner also stops at a zip that lists more than 40,000 files and folders together
+- Upgrade impact: none
+
 ### Fixed: what a walk through the screens found (wave FX41)
 - **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer
 - **Moving several pages** to another space no longer keeps a parent chosen in the first space, which made every move fail

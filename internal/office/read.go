@@ -14,6 +14,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // Limits on a Word file, which is always hostile until proven otherwise.
@@ -196,12 +197,12 @@ func ReadDOCX(data []byte, attach Attach) (ReadResult, error) {
 	if looksLikeOldWord(data) {
 		return ReadResult{}, apperr.Invalid("This is an old Word file, or one with a password. Save it as .docx without a password first.")
 	}
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	zr, err := ziplist.NewReader(bytes.NewReader(data), int64(len(data)), maxWordEntries)
+	if errors.Is(err, ziplist.ErrTooMany) {
+		return ReadResult{}, apperr.TooLarge("This Word file has too many parts.")
+	}
 	if err != nil {
 		return ReadResult{}, apperr.Invalid("This file is not a Word document.")
-	}
-	if len(zr.File) > maxWordEntries {
-		return ReadResult{}, apperr.TooLarge("This Word file has too many parts.")
 	}
 	r := &wordReader{files: map[string]*zip.File{}, attach: attach, warnings: map[string]bool{},
 		outlines: map[string]int{}, numbering: map[string]string{}}

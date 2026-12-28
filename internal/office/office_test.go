@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -234,6 +235,22 @@ func TestReadDOCXDropsMacrosAndKeepsSayingSo(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(got.Warnings, " "), "Macros") {
 		t.Fatalf("warnings %v", got.Warnings)
+	}
+}
+
+func TestReadDOCXRefusesTooManyPartsAndSaysSo(t *testing.T) {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for i := range maxWordEntries + 1 {
+		if _, err := zw.Create(fmt.Sprintf("word/%d.xml", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDOCX(b.Bytes(), nil); err == nil || !strings.Contains(err.Error(), "too many parts") {
+		t.Fatalf("got %v", err)
 	}
 }
 

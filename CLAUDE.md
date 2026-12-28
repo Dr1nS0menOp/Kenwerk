@@ -75,6 +75,7 @@ internal/scim/         SCIM 2.0 server
 internal/httpapi/      router with access rules, middleware, handlers
 internal/webui/        serves the built frontend from the binary
 internal/ids/          UUIDv7 helper
+internal/ziplist/      opens a zip and stops while its list of entries is read
 internal/testutil/     helpers for integration tests (fresh database per test)
 web/                   frontend: React, TipTap, i18next; e2e/ holds the browser tests
 web/src/design/        the design system: tokens and all styles (docs/design/README.md)
