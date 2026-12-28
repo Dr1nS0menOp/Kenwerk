@@ -10202,8 +10202,16 @@ mutate "an approval holds for the same words in another sentence" internal/propo
   's.replace("h.Write([]byte(surroundings[id]))", "_ = surroundings")' $app -run '^TestAProposalThatMovedToAnotherSentenceIsNotDecided$'
 mutate "an approval holds for the same words in another row" internal/document/wordings.go \
   's.replace("places.read(n, cell{})", "_ = places")' $app -run '^TestAProposalThatMovedToAnotherRowIsNotDecided$'
-mutate "the start of a row does not tell where a proposal stands" internal/document/places.go \
-  's.replace("c.before, c.empty = start, 0 //", "_ = start //").replace("\"row\": at.row, ", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStands$'
+mutate "typing in the cell beside a proposal ends an approval" internal/document/places.go \
+  's.replace("c.before, c.empty = start, 0 //", "_ = start //")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStandsInATable$'
+mutate "the row a proposal stands in may start with other words" internal/document/places.go \
+  's.replace("\"row\": at.row, ", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStandsInATable$'
+mutate "the column a proposal stands in may start with other words" internal/document/places.go \
+  's.replace("\"column\": at.column, ", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStandsInATable$'
+mutate "the heading above a proposal may change" internal/document/places.go \
+  's.replace("\"heading\": c.heading,", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStands$'
+mutate "two lines with the same words are one place" internal/document/places.go \
+  's.replace("\"seen\": c.seen[near], ", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStands$'
 mutate "a block that moves between two first places stays where it was" internal/document/places.go \
   's.replace("near, empty = c.before, c.empty", "near, empty = \"\", 0")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStands$'
 mutate "the text the service left has no unpublished words" internal/pages/share_proposals.go \
