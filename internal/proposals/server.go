@@ -101,9 +101,9 @@ func (d Decisions) Resolve(text document.Node) document.Node {
 	return document.Decide(text, func(id string) document.Outcome { return outcomes[id] })
 }
 
-// Fingerprint says in which words a text holds the named proposals. It is the same for the same words,
-// whatever else of the text changed, and tells nothing of them. The working gate writes a text one way
-// first: the editing service keeps it as the browsers wrote it.
+// Fingerprint says in which words a text holds the named proposals, and in which block. It is the same
+// for the same words in the same block, whatever else of the text changed, and tells nothing of them.
+// The working gate writes a text one way first: the editing service keeps it as the browsers wrote it.
 func Fingerprint(text document.Node, ids []uuid.UUID) ([]byte, error) {
 	raw, err := document.Marshal(text)
 	if err != nil {
@@ -117,18 +117,24 @@ func Fingerprint(text document.Node, ids []uuid.UUID) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	surroundings, err := document.Surroundings(checked)
+	if err != nil {
+		return nil, err
+	}
 	h := sha256.New()
 	for _, id := range ids {
 		h.Write(id[:])
 		h.Write([]byte(wordings[id])) // nothing for a proposal the text does not hold
+		h.Write([]byte(surroundings[id]))
 		h.Write([]byte{0})
 	}
 	return h.Sum(nil), nil
 }
 
-// ChangedSinceAsked answers an approved request about proposals whose words changed since it was asked.
+// ChangedSinceAsked answers an approved request about proposals whose words, or the block around them,
+// changed since it was asked.
 func ChangedSinceAsked() error {
-	return apperr.Conflict("proposals_changed", "The words of a proposal changed since this was asked, so nothing changed. Read the proposals again, then ask again.")
+	return apperr.Conflict("proposals_changed", "The words of a proposal, or the text around it, changed since this was asked, so nothing changed. Read the proposals again, then ask again.")
 }
 
 // requireSeen refuses a request that a person approved for other words than the text holds now.

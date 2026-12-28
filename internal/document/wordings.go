@@ -16,6 +16,11 @@ import (
 func Wordings(n Node) (map[uuid.UUID]string, error) {
 	c := wordingCollector{parts: map[string][]byte{}}
 	Walk(n, c.visit)
+	return c.fingerprints()
+}
+
+// fingerprints gives one sum for each proposal.
+func (c *wordingCollector) fingerprints() (map[uuid.UUID]string, error) {
 	if c.err != nil {
 		return nil, c.err
 	}
@@ -67,4 +72,44 @@ func (c *wordingCollector) add(id string, part Node) {
 		return
 	}
 	c.parts[id] = append(c.parts[id], raw...)
+}
+
+// Surroundings gives, for each proposal of a text, a fingerprint of the blocks around it: the block
+// that holds its words, and for a block that itself comes, goes or changes, that block and the one
+// before it. The same words in another sentence have another one. A first block that comes or goes has
+// none before it, so moving it to another first place is not seen.
+func Surroundings(n Node) (map[uuid.UUID]string, error) {
+	c := surroundingCollector{wordingCollector{parts: map[string][]byte{}}}
+	Walk(n, c.visit)
+	return c.fingerprints()
+}
+
+// surroundingCollector adds up the blocks around each proposal, in the order of the text.
+type surroundingCollector struct{ wordingCollector }
+
+func (c *surroundingCollector) visit(parent Node) {
+	inWords := map[string]bool{}
+	for i, child := range parent.Content {
+		if _, id, ok := nodeProposal(child); ok {
+			c.add(id, Node{Content: parent.Content[max(i-1, 0) : i+1]})
+		}
+		for _, m := range child.Marks {
+			if id, ok := m.Attrs["id"].(string); ok && hasProposalMark([]Mark{m}) {
+				inWords[id] = true
+			}
+		}
+	}
+	if len(inWords) == 0 {
+		return
+	}
+	// The sum stands for the block: a block with many proposals would be written out for each.
+	raw, err := json.Marshal(parent)
+	if err != nil {
+		c.err = err
+		return
+	}
+	sum := sha256.Sum256(raw)
+	for id := range inWords {
+		c.parts[id] = append(c.parts[id], sum[:]...)
+	}
 }
