@@ -488,14 +488,8 @@ type PageWorkflowInput struct {
 func (s *Service) SetPageWorkflow(ctx context.Context, c identity.Caller, id uuid.UUID, in PageWorkflowInput) (Landing, error) {
 	var land Landing
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageWorkflow, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := load(ctx, tx, id)
+		p, err := s.holdInTree(ctx, tx, c, id, permissions.PageWorkflow)
 		if err != nil {
-			return err
-		}
-		if err := lockTree(ctx, tx, p.SpaceID); err != nil {
 			return err
 		}
 		var spaceWorkflow, aboveBranch bool
