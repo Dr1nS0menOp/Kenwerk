@@ -74,13 +74,14 @@ func (c *wordingCollector) add(id string, part Node) {
 	c.parts[id] = append(c.parts[id], raw...)
 }
 
-// Surroundings gives, for each proposal of a text, a fingerprint of the blocks around it: the block
-// that holds its words, and for a block that itself comes, goes or changes, that block and the one
-// before it. The same words in another sentence have another one. A first block that comes or goes has
-// none before it, so moving it to another first place is not seen.
+// Surroundings gives, for each proposal of a text, a fingerprint of the blocks around it and of its
+// place: the block that holds its words, and for a block that itself comes, goes or changes, that block
+// and the one before it. The same words in another sentence, or in another place, have another one.
 func Surroundings(n Node) (map[uuid.UUID]string, error) {
 	c := surroundingCollector{wordingCollector{parts: map[string][]byte{}}}
 	Walk(n, c.visit)
+	places := placeCollector{wordingCollector: &c.wordingCollector, seen: map[string]int{}}
+	places.read(n, cell{})
 	return c.fingerprints()
 }
 
@@ -93,10 +94,8 @@ func (c *surroundingCollector) visit(parent Node) {
 		if _, id, ok := nodeProposal(child); ok {
 			c.add(id, Node{Content: parent.Content[max(i-1, 0) : i+1]})
 		}
-		for _, m := range child.Marks {
-			if id, ok := m.Attrs["id"].(string); ok && hasProposalMark([]Mark{m}) {
-				inWords[id] = true
-			}
+		for _, id := range proposalsOn(child) {
+			inWords[id] = true
 		}
 	}
 	if len(inWords) == 0 {
