@@ -7,6 +7,11 @@
 
 ALTER TABLE public_links ADD COLUMN IF NOT EXISTS files jsonb;
 
+-- The same moment as withdrawn_at when the rule for what is public took the site down, and not a
+-- person. Only then may a build that nobody asked for bring it back. The previous release leaves it
+-- as it is, so a site that it withdraws counts as withdrawn by a person.
+ALTER TABLE public_sites ADD COLUMN IF NOT EXISTS rule_withdrawn_at timestamptz;
+
 -- Which folders in the folder for public sites this installation made, so that a clean-up leaves
 -- those of another one alone. mark is the end of the name of a site's folder, which is the end of
 -- its id, or the SHA-256 of the address of a link. No row refers to a site, a space or a page:

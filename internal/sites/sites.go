@@ -69,6 +69,8 @@ type Site struct {
 	LiveBuild     int        `json:"live_build"`
 	WithdrawnAt   *time.Time `json:"withdrawn_at"`
 	CreatedAt     time.Time  `json:"created_at"`
+
+	byRule bool // the rule withdrew it, and not a person
 }
 
 // Options are the parts of the service that are not other modules.
@@ -97,12 +99,13 @@ func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, att
 	return s
 }
 
-const siteColumns = `id, space_id, name, address, target, language, accent, show_names, search_engines, update_mode, live_build, withdrawn_at, created_at`
+const siteColumns = `id, space_id, name, address, target, language, accent, show_names, search_engines, update_mode, live_build, withdrawn_at, created_at,
+	COALESCE(rule_withdrawn_at = withdrawn_at, false)`
 
 func scan(row pgx.Row) (Site, error) {
 	var v Site
 	err := row.Scan(&v.ID, &v.SpaceID, &v.Name, &v.Address, &v.Target, &v.Language, &v.Accent, &v.ShowNames, &v.SearchEngines,
-		&v.UpdateMode, &v.LiveBuild, &v.WithdrawnAt, &v.CreatedAt)
+		&v.UpdateMode, &v.LiveBuild, &v.WithdrawnAt, &v.CreatedAt, &v.byRule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, apperr.NotFound()
 	}
