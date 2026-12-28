@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/keys"
@@ -44,6 +45,23 @@ func (a *App) InstallationKeysForTest() audit.SwitchKeys {
 // internet, which no test reaches.
 func (a *App) PreviewsFromForTest(outside linkpreview.Outside) {
 	*a.linkPreviews = *linkpreview.NewService(a.pools, outside, a.log)
+}
+
+// FetchAppDetailsWithForTest has a running server fetch the published details of the apps of assistants with client,
+// which trusts the certificate of a test. Everything else is as newAssistants makes it.
+func (a *App) FetchAppDetailsWithForTest(client *http.Client) error {
+	options, err := a.assistantOptions(a.cfg, a.log)
+	if err != nil {
+		return err
+	}
+	options.MetadataClient = client
+	s, err := assistants.NewService(options)
+	if err != nil {
+		return err
+	}
+	s.RestWith(a.identity.TokenRests)
+	*a.assistants = *s
+	return nil
 }
 
 // RunAlertsForTest runs the rules of the alerts once, as the periodic task does (spec 113).
