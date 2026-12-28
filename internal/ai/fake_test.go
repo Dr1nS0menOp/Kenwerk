@@ -24,8 +24,8 @@ func randomKey() string {
 
 // seen is one call the fake provider got.
 type seen struct {
-	path, authorization, userAgent string
-	body                           struct {
+	path, authorization, userAgent, contentType string
+	body                                        struct {
 		Model    string              `json:"model"`
 		Stream   bool                `json:"stream"`
 		Messages []map[string]string `json:"messages"`
@@ -57,7 +57,7 @@ func newFake(t *testing.T) *fakeProvider {
 func (f *fakeProvider) serve(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	call := seen{path: r.Method + " " + r.URL.Path, authorization: r.Header.Get("Authorization"),
-		userAgent: r.Header.Get("User-Agent"), raw: string(raw)}
+		userAgent: r.Header.Get("User-Agent"), contentType: r.Header.Get("Content-Type"), raw: string(raw)}
 	_ = json.Unmarshal(raw, &call.body)
 	f.mu.Lock()
 	f.calls = append(f.calls, call)

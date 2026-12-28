@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,9 @@ func TestTheCallGoesToThePathOfTheProtocolWithTheKey(t *testing.T) {
 	if c.path != "POST /v1/chat/completions" || c.authorization != "Bearer "+key || c.userAgent != "Kenwerk" {
 		t.Errorf("the call was %q with user agent %q", c.path, c.userAgent)
 	}
+	if c.contentType != "application/json" {
+		t.Errorf("the body was sent as %q", c.contentType)
+	}
 }
 
 func TestTheCallHoldsThePromptAndOffersNoTools(t *testing.T) {
@@ -91,6 +95,7 @@ func TestEveryFormOfAWholeStreamIsRead(t *testing.T) {
 		"only the end line": {piece("Text"), doneLine},
 		"a tool call":       {toolCall, piece("Text"), chunk(map[string]any{}, "stop"), doneLine},
 		"two data lines":    {"data: {\"choices\":[{\"index\":0,\ndata: \"delta\":{\"content\":\"Text\"}}]}\n\n", doneLine},
+		"a second choice":   {`data: {"choices":[{"index":1,"delta":{"content":"Other"},"finish_reason":"length"},{"index":0,"delta":{"content":"Text"}}]}` + "\n\n", doneLine},
 		"a null error":      {`data: {"error":null,"choices":[{"index":0,"delta":{"content":"Text"}}]}` + "\n\n", doneLine},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -156,7 +161,7 @@ func TestEveryRefusalHasFixedWords(t *testing.T) {
 		http.StatusUnauthorized: FailKey, http.StatusForbidden: FailKey, http.StatusTooManyRequests: FailLimit,
 		http.StatusPaymentRequired: FailLimit, http.StatusNotFound: FailUnknown, http.StatusBadRequest: FailRefused,
 		http.StatusInternalServerError: FailUnreachable, http.StatusServiceUnavailable: FailUnreachable,
-		http.StatusGatewayTimeout: FailTimeout, http.StatusFound: FailAnswer,
+		http.StatusGatewayTimeout: FailTimeout, http.StatusRequestTimeout: FailTimeout, http.StatusFound: FailAnswer,
 	} {
 		f := newFake(t)
 		key := randomKey()
@@ -200,6 +205,47 @@ func TestAProviderThatIsGoneIsNotReachable(t *testing.T) {
 	f := newFake(t)
 	f.srv.Close()
 	if _, _, err := ask(context.Background(), f, ""); !errors.Is(err, FailUnreachable) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// roundTrip answers a call without a network.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestANetworkThatTakesTooLongIsATimeout(t *testing.T) {
+	slow := roundTrip(func(*http.Request) (*http.Response, error) { return nil, os.ErrDeadlineExceeded })
+	p := openAICompatible{client: &http.Client{Transport: slow}, base: "http://ai.example.com", model: "m"}
+	_, err := p.Write(context.Background(), Prompt{Text: "A plan"}, func(string) error { return nil })
+	if !errors.Is(err, FailTimeout) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// The name of the model comes from the provider and is shown in the administration.
+func TestTheNameOfTheModelIsMadeSafeToShow(t *testing.T) {
+	for sent, want := range map[string]string{
+		`line\nbreak \u202eturned\u0007`: "linebreak turned",
+		strings.Repeat("é", 300):         strings.Repeat("é", maxModelRunes),
+	} {
+		f := newFake(t)
+		f.answers(streamOf(`data: {"model":"`+sent+`","choices":[]}`+"\n\n", piece("Text"), doneLine))
+		if _, model, err := ask(context.Background(), f, ""); err != nil || model != want {
+			t.Errorf("the model is %q: %v", model, err)
+		}
+	}
+}
+
+func TestStopIsTheReasonWhenAPieceIsRefusedAfterIt(t *testing.T) {
+	f := newFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	p := openAICompatible{client: f.srv.Client(), base: f.srv.URL, model: "m"}
+	_, err := p.Write(ctx, Prompt{Text: "A plan"}, func(string) error {
+		cancel()
+		return FailTooLong
+	})
+	if !errors.Is(err, FailStopped) {
 		t.Fatalf("got %v", err)
 	}
 }
