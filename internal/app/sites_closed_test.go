@@ -249,3 +249,31 @@ func TestASiteIsNotTakenDownBecauseTheProcessStops(t *testing.T) {
 		t.Fatal("the next try did not build the site again")
 	}
 }
+
+func TestTheBuildOnRecordIsTheOneThatIsShownAndJudged(t *testing.T) {
+	s := siteSetup(t)
+	other := s.owner.page(s.space, nil, "Other", "other words")
+	s.choose(other)
+	s.publish()
+	s.choose(other, s.home)
+	s.publish()
+	s.sql(`UPDATE public_site_builds SET state = 'live' WHERE site_id = $1`, s.site)
+	s.sql(`UPDATE public_sites SET live_build = 1 WHERE id = $1`, s.site)
+	s.owner.restrict(s.home, "view", s.owner.id)
+	s.deliver()
+	if strings.Contains(s.live("welcome.html"), "welcome words") {
+		t.Fatal("the build on record was judged, and another one is shown")
+	}
+}
+
+func TestALiveBuildThatIsNotOnRecordDoesNotStay(t *testing.T) {
+	s := siteSetup(t)
+	s.choose(s.home)
+	s.publish()
+	s.sql(`DELETE FROM public_site_builds WHERE site_id = $1`, s.site)
+	s.owner.restrict(s.home, "view", s.owner.id)
+	s.deliver()
+	if strings.Contains(s.live("welcome.html"), "welcome words") {
+		t.Fatal("a build without a record counts as fit")
+	}
+}

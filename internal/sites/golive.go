@@ -102,9 +102,13 @@ func (s *Service) judgeLive(ctx context.Context, q db.Querier, v Site) (fitness,
 	if v.LiveBuild == noBuild {
 		return fits, nil
 	}
-	report, err := liveReport(ctx, q, v)
+	report, onRecord, err := liveReport(ctx, q, v)
 	if err != nil {
 		return "", err
+	}
+	// Without its record nobody can say what the address shows, so it does not fit.
+	if !onRecord {
+		return pagesClosed, nil
 	}
 	return s.judge(ctx, q, v, report.Versions)
 }
@@ -144,7 +148,7 @@ func (s *Service) changeSite(ctx context.Context, id uuid.UUID, change func(tx p
 func (s *Service) goLive(ctx context.Context, c identity.Caller, id uuid.UUID, number int, report *Report) (fitness, error) {
 	var verdict fitness
 	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
-		current, err := stillCurrent(ctx, tx, id, number)
+		current, err := stillCurrent(ctx, tx, v, number)
 		if err != nil {
 			return err
 		}
@@ -168,11 +172,11 @@ func (s *Service) goLive(ctx context.Context, c identity.Caller, id uuid.UUID, n
 
 // stillCurrent says whether nothing newer than a build is live. A withdrawal removes the
 // record of every other build, so a build that began before it has none.
-func stillCurrent(ctx context.Context, tx pgx.Tx, id uuid.UUID, number int) (bool, error) {
-	var current bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public_site_builds WHERE site_id = $1 AND number = $2 AND state = 'building')
-		AND NOT EXISTS (SELECT 1 FROM public_site_builds WHERE site_id = $1 AND number > $2 AND state = 'live')`, id, number).Scan(&current)
-	return current, err
+func stillCurrent(ctx context.Context, tx pgx.Tx, v Site, number int) (bool, error) {
+	var building bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public_site_builds WHERE site_id = $1 AND number = $2 AND state = 'building')`,
+		v.ID, number).Scan(&building)
+	return building && number > v.LiveBuild, err
 }
 
 // settle holds what is live now to the rule, without changing it, and removes the builds that
@@ -260,8 +264,8 @@ func (s *Service) putFilesRight(ctx context.Context, tx pgx.Tx, v Site) (Site, e
 	if err != nil {
 		return v, err
 	}
-	var recorded int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(max(number), 0) FROM public_site_builds WHERE site_id = $1 AND state = 'live'`, v.ID).Scan(&recorded); err != nil {
+	recorded, err := recordedBuild(ctx, tx, v)
+	if err != nil {
 		return v, err
 	}
 	// An address that shows nothing stays closed until the next build.
@@ -280,6 +284,18 @@ func (s *Service) putFilesRight(ctx context.Context, tx pgx.Tx, v Site) (Site, e
 		return lockSite(ctx, tx, v.ID)
 	}
 	return v, s.showRecorded(ctx, tx, v, recorded)
+}
+
+// recordedBuild is what the address of a site has to show: its live build, or the page that says
+// that it was withdrawn. The states in the list of builds only tell a person about them.
+func recordedBuild(ctx context.Context, q db.Querier, v Site) (int, error) {
+	if v.LiveBuild != noBuild {
+		return v.LiveBuild, nil
+	}
+	var withdrawn int
+	err := q.QueryRow(ctx, `SELECT COALESCE(max(number), 0) FROM public_site_builds
+		WHERE site_id = $1 AND state = 'live' AND report ->> 'withdrawn' = 'true'`, v.ID).Scan(&withdrawn)
+	return withdrawn, err
 }
 
 // showRecorded points the address of a site back at the build on record and asks for a new
