@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { answerReauthWith, api, lastRequestTime } from '../api';
 import { idleState, needsPing, type IdleState } from '../idle';
 import { provePasskey } from '../passkey';
-import { navigate } from '../router';
+import { goToLogin } from '../router';
 import { Dialog, ErrorNote, Field } from './ui';
 
 const TICK_MS = 1000;
@@ -148,7 +148,7 @@ export function IdleWarning({ minutes }: { minutes: number }) {
     if (!ended) return;
     const here = window.location.pathname + window.location.search;
     client.clear();
-    navigate(`/login?next=${encodeURIComponent(here)}`, true);
+    goToLogin(here);
   }, [ended, client]);
   if (state.kind !== 'warning') return null;
   const stay = () => {
