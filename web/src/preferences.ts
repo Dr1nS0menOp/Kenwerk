@@ -36,6 +36,12 @@ export function applyTheme(theme: string): void {
   localStorage.setItem(THEME_KEY, theme);
 }
 
+/** Whether the screen is dark now, by the person's choice or that of their system. */
+export function showsDark(): boolean {
+  const { theme } = document.documentElement.dataset;
+  return theme ? theme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 export function applyStoredTheme(): void {
   applyTheme(localStorage.getItem(THEME_KEY) ?? SYSTEM_THEME);
 }
