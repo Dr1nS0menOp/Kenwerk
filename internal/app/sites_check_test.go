@@ -44,3 +44,20 @@ func TestALinkThatCannotBeWithdrawnDoesNotKeepTheOthersOpen(t *testing.T) {
 		t.Errorf("the next check left links open: %d on record, %d folders", live, folders)
 	}
 }
+
+func TestTheRegularCheckClosesWhatNoEventClosed(t *testing.T) {
+	s := siteSetup(t)
+	s.choose(s.home)
+	s.publish()
+	s.owner.ok("PUT", "/api/v1/pages/"+s.home+"/public-link", map[string]any{})
+	s.deliver()
+	s.owner.restrict(s.home, "view", s.owner.id)
+	s.sql(`DELETE FROM outbox_events`)
+	s.runTask("check-public-sites")
+	if s.live("welcome.html") != "" {
+		t.Error("the page is still on the site")
+	}
+	if live, folders := s.openLinks(); live != 0 || folders != 0 {
+		t.Errorf("its public link is open: %d on record, %d folders", live, folders)
+	}
+}

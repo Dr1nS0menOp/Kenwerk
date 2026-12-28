@@ -5912,6 +5912,8 @@ mutate "files of a site without a live build are not looked at" internal/sites/r
   's.replace("OR v.target = ANY($1)", "OR v.target = ANY($1) AND false")' $app -run '^TestTheNextCheckPutsFilesRightThatWereSwitchedButNotStored$'
 mutate "a link that fails keeps the others open" internal/sites/links.go \
   's.replace("failed = append(failed, err)", "if failed = append(failed, err); err != nil {\n\t\t\tbreak\n\t\t}")' $app -run '^TestALinkThatCannotBeWithdrawnDoesNotKeepTheOthersOpen$'
+mutate "nothing closes a page whose event was given up" internal/sites/rule.go \
+  's.replace("defer cancel()\n\treturn s.Enforce(ctx)", "defer cancel()\n\treturn nil")' $app -run '^TestTheRegularCheckClosesWhatNoEventClosed$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
