@@ -8,6 +8,8 @@ import { createContext, useContext } from 'react';
 import type { Json } from './api';
 
 const PERSONAL_PREFIX = 'kenwerk.person.';
+// Whose this tab is. It goes with the tab, like all else in sessionStorage.
+const TAB_PERSON_KEY = 'kenwerk.tab-person';
 const DRAFT_PART = '.draft.';
 const UNSAVED_PART = '.unsaved.';
 const SHARED_PART = '.shared.';
@@ -44,6 +46,35 @@ export function forgetPersonalData(): void {
     .filter((key) => key.startsWith(PERSONAL_PREFIX) && !key.includes(UNSAVED_PART))
     .forEach((key) => localStorage.removeItem(key));
   sessionStorage.clear();
+}
+
+const isWork = (key: string) => key.includes(DRAFT_PART) || key.includes(UNSAVED_PART);
+
+/**
+ * Removes what this browser holds for anyone once a session ended without a Log out. Nobody chose
+ * that end, so drafts stay as well, under the id of the person who wrote them.
+ */
+export function forgetEndedSession(): void {
+  storedKeys()
+    .filter((key) => key.startsWith(PERSONAL_PREFIX) && !isWork(key))
+    .forEach((key) => localStorage.removeItem(key));
+  sessionStorage.clear();
+}
+
+/**
+ * Makes this tab the person's. What the browser holds for others goes, except their drafts; what
+ * the tab holds goes when it was someone else's, and only then the answer is true.
+ */
+export function takeOverBrowser(person: string): boolean {
+  const before = sessionStorage.getItem(TAB_PERSON_KEY);
+  if (before === person) return false;
+  const own = personalKey(person, '');
+  storedKeys()
+    .filter((key) => key.startsWith(PERSONAL_PREFIX) && !key.startsWith(own) && !isWork(key))
+    .forEach((key) => localStorage.removeItem(key));
+  if (before !== null) sessionStorage.clear();
+  sessionStorage.setItem(TAB_PERSON_KEY, person);
+  return before !== null;
 }
 
 /**

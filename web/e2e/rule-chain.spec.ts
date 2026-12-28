@@ -13,6 +13,7 @@ import {
   newSpace,
   PASSWORD,
   publishedPage,
+  refuseSession,
   shortSession,
   signInAgainAndMove,
   test,
@@ -333,12 +334,7 @@ test.describe('rules as a chain of cards', () => {
       await page.getByRole('menuitem', { name: 'Log out' }).click();
     },
     'the end from idleness': idleOut,
-    'a refusal of the server': async (page: Page) => {
-      // The account menu asks again who the person is, once the last answer is old.
-      await page.clock.fastForward(10_000);
-      await page.context().clearCookies();
-      await page.getByRole('button', { name: 'Account' }).click();
-    },
+    'a refusal of the server': refuseSession,
   })) {
     test(`${end} goes to the login screen, also with changes that are not saved`, async ({ page }) => {
       await login(page, ADMIN.email, ADMIN.password);

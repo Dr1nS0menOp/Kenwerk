@@ -7,11 +7,14 @@ import {
   EDITOR,
   expect,
   grant,
+  idleOut,
   login,
   newSpace,
   PASSWORD,
   publishedPage,
   realFont,
+  refuseSession,
+  shortSession,
   test,
   totpCode,
   unique,
@@ -32,6 +35,67 @@ test('anyone logged out is sent to the login page', async ({ page }) => {
   await page.goto('/admin/users');
   await expect(page).toHaveURL(/\/login(\?next=%2Fadmin%2Fusers)?$/);
 });
+
+async function logOut(page: Page) {
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Log out' }).click();
+}
+
+/** Signs in on the login screen on show, without loading the app again. */
+async function signInHere(page: Page, email: string) {
+  await expect(page).toHaveURL(/\/login(\?|$)/);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+}
+
+/** Signs in from a second tab, and lets the first one ask who the person is. */
+async function signInFromAnotherTab(page: Page, email: string) {
+  const other = await page.context().newPage();
+  await login(other, email);
+  await other.close();
+  await page.clock.fastForward(10_000);
+  await page.getByRole('button', { name: 'Account' }).click();
+}
+
+for (const [end, next] of Object.entries({
+  'logging out': async (page: Page, email: string) => {
+    await logOut(page);
+    await signInHere(page, email);
+  },
+  'the end from idleness': async (page: Page, email: string) => {
+    await idleOut(page);
+    await signInHere(page, email);
+  },
+  'a refusal of the server': async (page: Page, email: string) => {
+    await refuseSession(page);
+    await signInHere(page, email);
+  },
+  'signing in from another tab': signInFromAnotherTab,
+})) {
+  test(`after ${end} the next person sees nothing of the one before`, async ({ page, browser }) => {
+    const email = `${unique('next')}@example.com`;
+    await createUser(browser, email);
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Handed over');
+    const title = unique('Quince');
+    const id = await publishedPage(page, space.id, title, 'only for the first person');
+    await shortSession(page);
+    await page.goto(`/pages/${id}`);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem('kenwerk.reopen', '["a box"]'));
+
+    // From here on the server says nothing about the page or its tree, so what shows was kept.
+    await page.route(`**/api/v1/pages/${id}**`, () => undefined);
+    await page.route('**/api/v1/spaces/**', () => undefined);
+    await next(page, email);
+    await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+    await expect(page.getByText(title)).toHaveCount(0);
+    await expect(page.getByText('only for the first person')).toHaveCount(0);
+    expect(await page.title()).not.toContain(title);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('kenwerk.reopen'))).toBeNull();
+  });
+}
 
 test('a guest cannot find a restricted page by any route', async ({ page, browser }) => {
   await login(page, ADMIN.email, ADMIN.password);
