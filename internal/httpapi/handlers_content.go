@@ -261,8 +261,12 @@ func (s *Server) handleSpaceByKey(w http.ResponseWriter, r *http.Request) {
 // made there (spec 127, D79). It is not a permission: the menus read it beside page.create.
 const canMakeLive = "page.live"
 
-// writeSpace answers with a space. Whether it takes live documents is added here, because the
-// pages service holds the workflows of a space.
+// canMakeWhiteboard is the same for a whiteboard, which a space under document control never
+// holds (spec 128, 6.6).
+const canMakeWhiteboard = "page.whiteboard"
+
+// writeSpace answers with a space. Whether it takes live documents and whiteboards is added here,
+// because the pages service holds the workflows of a space.
 func (s *Server) writeSpace(w http.ResponseWriter, r *http.Request, sp spaces.Space) {
 	if sp.Can[permissions.PageCreate] {
 		offered, err := s.deps.Pages.LiveOffered(r.Context(), sp.ID)
@@ -271,6 +275,11 @@ func (s *Server) writeSpace(w http.ResponseWriter, r *http.Request, sp spaces.Sp
 			return
 		}
 		sp.Can[canMakeLive] = offered
+		if offered, err = s.deps.Pages.WhiteboardOffered(r.Context(), sp.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		sp.Can[canMakeWhiteboard] = offered
 	}
 	writeJSON(w, http.StatusOK, sp)
 }

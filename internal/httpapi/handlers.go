@@ -309,6 +309,9 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		// Whether the part is on. Suggesting needs a text several people share, so in wave SG3 the
 		// editor offers it only where the editing service runs as well (spec 105, D61).
 		"suggest_mode": slices.Contains(experimental.On, features.ExperimentalSuggestMode),
+		// The part alone: "drawing" says whether the service is there. Boards made before the service went
+		// away keep their name and icon (spec 128).
+		"whiteboards": slices.Contains(experimental.On, features.ExperimentalWhiteboards),
 	})
 }
 

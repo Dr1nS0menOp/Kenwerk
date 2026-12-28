@@ -385,17 +385,19 @@ type boardState struct {
 type latestOfBoard struct {
 	drawing string
 	state   boardState
+	// savedAt is the time of the latest save, which stays when a version is made of it.
+	savedAt *time.Time
 }
 
 func latestBoard(ctx context.Context, q db.Querier, id uuid.UUID) (latestOfBoard, error) {
 	var out latestOfBoard
 	var saved *string
 	var raw []byte
-	err := q.QueryRow(ctx, `SELECT p.current_version, COALESCE(w.save_number, 0), CASE WHEN w.changed THEN w.latest_drawing END,
+	err := q.QueryRow(ctx, `SELECT p.current_version, COALESCE(w.save_number, 0), w.latest_saved_at, CASE WHEN w.changed THEN w.latest_drawing END,
 			CASE WHEN w.changed THEN NULL ELSE v.document END
 		FROM pages p JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version
 		LEFT JOIN whiteboard_working w ON w.page_id = p.id WHERE p.id = $1`, id).
-		Scan(&out.state.version, &out.state.saveNumber, &saved, &raw)
+		Scan(&out.state.version, &out.state.saveNumber, &out.savedAt, &saved, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, apperr.NotFound()
 	}
