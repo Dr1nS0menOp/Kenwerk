@@ -282,7 +282,7 @@ func (w *aiWorld) eventually(what string, is func() bool) {
 }
 
 func TestAPageThePersonMayNotReadIsNeverSent(t *testing.T) {
-	w := newAIWorld(t)
+	w := newAIWorldWith(t, withDrawingService)
 	owner := w.e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
 	secretSpace, _ := owner.space("SEC")
 	elsewhere := owner.page(secretSpace, nil, "Merger", "Classified")
@@ -293,10 +293,12 @@ func TestAPageThePersonMayNotReadIsNeverSent(t *testing.T) {
 	trashed := w.ann.page(w.space, nil, "Old", "Classified")
 	w.ann.ok("DELETE", "/api/v1/pages/"+trashed, nil)
 	unpublished := w.ann.ok("POST", "/api/v1/pages", map[string]any{"space_id": w.space, "title": "Classified draft"})["id"].(string)
+	// Ann may read her whiteboard, but it is no text to write from.
+	board := w.ann.ok("POST", "/api/v1/pages", whiteboardBody(w.space))["id"].(string)
 	fine := w.ann.page(w.space, nil, "Budget", "Numbers")
 
 	for name, id := range map[string]string{"another space": elsewhere, "restricted": restricted, "in the trash": trashed,
-		"not published": unpublished, "unknown": "0190a000-0000-7000-8000-000000000001"} {
+		"not published": unpublished, "a whiteboard": board, "unknown": "0190a000-0000-7000-8000-000000000001"} {
 		out := w.ann.want(http.StatusNotFound, "POST", aiWriteRoute, w.request(fine, id))
 		if strings.Contains(out, "Merger") || strings.Contains(out, "Salaries") || strings.Contains(out, "Classified") {
 			t.Errorf("%s: the refusal tells of the page: %s", name, out)
@@ -310,6 +312,32 @@ func TestAPageThePersonMayNotReadIsNeverSent(t *testing.T) {
 	owner.restrict(open, "view", owner.id)
 	w.ann.want(http.StatusNotFound, "POST", aiWriteRoute, w.request(open))
 	w.sentIs("a page restricted since", 1)
+}
+
+// The rule on reading passes first and the text is read after it; here the page goes to the trash in between.
+func TestAPagePutInTheTrashWhileItIsReadIsNeverSent(t *testing.T) {
+	w := newAIWorld(t)
+	page := w.ann.page(w.space, nil, "Old", "Classified")
+	body, err := json.Marshal(w.request(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, _ := w.e.holder()
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE page_versions IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	status := inBackground(func() int { return w.e.statusOf(w.ann, "POST", aiWriteRoute, string(body)) })
+	w.e.waitForLockWaits(1)
+	if _, err := tx.Exec(t.Context(), "UPDATE pages SET status = 'trashed' WHERE id = $1", page); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-status; got != http.StatusNotFound {
+		t.Errorf("a page put in the trash meanwhile: %d, want 404", got)
+	}
+	w.sentIs("a page put in the trash meanwhile", 0)
 }
 
 func TestNothingLeavesWithoutTheNoticeAPlaceToWriteOrThePart(t *testing.T) {

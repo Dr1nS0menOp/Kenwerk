@@ -9311,6 +9311,11 @@ mutate "a page the person may not read is sent to the AI" internal/pages/written
   's.replace("if err := s.requireReadable(ctx, c, id); err != nil {", "if err := s.requireReadable(ctx, c, id); err != nil && false {")' ./internal/app/ -run '^TestAPageThePersonMayNotReadIsNeverSent$'
 mutate "a page in the trash or unpublished is sent to the AI" internal/pages/written.go \
   's.replace("AND p.status = \x27published\x27 AND p.kind IN (\x27page\x27, \x27post\x27)", "")' ./internal/app/ -run '^TestAPageThePersonMayNotReadIsNeverSent$'
+# The rule on reading refuses the trash too, so the status alone decides only when the page goes there in between.
+mutate "a page put in the trash while it is read is sent to the AI" internal/pages/written.go \
+  's.replace("p.status = \x27published\x27 AND ", "")' ./internal/app/ -run '^TestAPagePutInTheTrashWhileItIsReadIsNeverSent$'
+mutate "a whiteboard is sent to the AI as a page" internal/pages/written.go \
+  's.replace(" AND p.kind IN (\x27page\x27, \x27post\x27)", "")' ./internal/app/ -run '^TestAPageThePersonMayNotReadIsNeverSent$'
 mutate "one page that cannot be read is left out in silence" internal/ai/write.go \
   's.replace("\t\tif err != nil {\n\t\t\treturn Prompt{}, nil, err\n\t\t}\n\t\tchosen", "\t\tif err != nil {\n\t\t\tcontinue\n\t\t}\n\t\tchosen")' ./internal/ai/ -run '^TestOnePageThatCannotBeReadRefusesTheWholeRequest$'
 mutate "the AI is asked for a place the person may not write in" internal/ai/write.go \
