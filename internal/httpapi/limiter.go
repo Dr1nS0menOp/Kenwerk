@@ -74,6 +74,15 @@ func (l *limiter) forgetEnded(now time.Time) {
 	}
 }
 
+// spent reports whether key used its whole limit, without counting an attempt. It is for what counts
+// only the attempts that went wrong.
+func (l *limiter) spent(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	c, ok := l.hits[key]
+	return ok && l.now().Sub(c.start) < l.window && c.n >= l.max
+}
+
 // giveBack returns one attempt, for an attempt that turned out to be fine.
 func (l *limiter) giveBack(key string) {
 	l.mu.Lock()

@@ -26,8 +26,8 @@ const (
 	refetchEvery = 30 * time.Second
 )
 
-// relayPaths are the paths wave OF0 measured a browser to need (D27).
-var relayPaths = regexp.MustCompile(`^` + engineRoot + `/(browser/[0-9a-f]+/[A-Za-z0-9_./-]+|cool/ws|cool/clipboard|cool/.+/download/[^/]+)$`)
+// editorPage is the only page of the engine that the relay lets a browser open.
+var editorPage = regexp.MustCompile(`^` + engineRoot + `/browser/[0-9a-f]+/cool\.html$`)
 
 // WOPI is the adapter of an engine that speaks WOPI, such as Collabora Online.
 type WOPI struct {
@@ -107,8 +107,10 @@ func (w *WOPI) OpenToken(raw string, expires time.Time) map[string]string {
 	return map[string]string{"access_token": raw, "access_token_ttl": strconv.FormatInt(expires.UnixMilli(), 10)}
 }
 
-// RelayPaths implements Engine.
-func (w *WOPI) RelayPaths() *regexp.Regexp { return relayPaths }
+// Upstream implements Engine.
+func (w *WOPI) Upstream() Upstream {
+	return Upstream{Address: w.engineAddress, FilesAddress: w.hostAddress + FilesPath, Transport: w.client.Transport}
+}
 
 // Incoming implements Engine: it checks the signature of the call. When the known keys do not fit it
 // asks the engine for its keys once, because the engine may have a new one (D23).
