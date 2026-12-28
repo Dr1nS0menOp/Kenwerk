@@ -178,7 +178,7 @@ The API seals the decision with the installation's key (`keys.Keyring.Seal`) and
 
 **A store may never commit after the service gave up.** The service would let browsers in again with the old text. So the transaction also runs under a deadline, set from the time the database says is left, which stops a statement that waits for a lock, and the service waits 4 seconds longer than the decision is valid. PostgreSQL 16 has no limit on a whole transaction, hence the last statement. What remains is the time of the commit itself, which those 4 seconds cover.
 
-The decision itself needs no table or column; a request that waits for approval keeps a fingerprint in `pending_actions.words` (D122, migration 0144). No lock is held while the API waits for the service: otherwise the store would wait for a lock of the request that waits for it.
+The decision itself needs no table or column; a request that waits for approval keeps a fingerprint in `pending_actions.words` (D122, migration 0145). No lock is held while the API waits for the service: otherwise the store would wait for a lock of the request that waits for it.
 
 ### 4.4 A tab that returns with a decided proposal
 
