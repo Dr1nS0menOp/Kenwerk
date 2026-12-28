@@ -22,8 +22,9 @@ const LETTERS_PER_STEP = 100;
  * What one replace may ask of the service, which does nothing else meanwhile. `parts` is how many
  * blocks and pieces of text the old and the new page may have together. `work` counts the letters
  * and settings of both at every level of blocks they lie in, every piece looked at with the letters
- * compared, and for every change the new parts and all that the document keeps: one change makes Yjs move the parts that
- * lie after it, also those of a text that is long gone. What is left goes once over the page.
+ * compared, and for every change the new parts and all that the document keeps: one change makes Yjs
+ * move the parts that lie after it, also those of a text that is long gone. What is left goes once over
+ * the page.
  * A page holds at most 2,000 proposals: 2,000 changes in 50,000 parts leave a tenth for the letters.
  */
 export const LIMITS = { parts: 50_000, work: 110_000_000 };
