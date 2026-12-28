@@ -8939,9 +8939,9 @@ mutate "who may only view takes a whiteboard" internal/pages/whiteboard_lock.go 
 mutate "a call about a whiteboard is read before the right is asked" internal/httpapi/handlers_whiteboards.go \
   's.replace("if err := s.deps.Pages.MayChangeWhiteboard(r.Context(), s.caller(r), id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^(TestTheWriteRoutesOfAWhiteboardAskForTheRightBeforeTheBody|TestEveryObjectRouteIsProtected)$'
 mutate "a held whiteboard lets anyone past the first check" internal/pages/whiteboard_lock.go \
-  's.replace("if isHeld \x26\x26 held.Holder.ID == c.UserID {", "if isHeld {")' $app -run '^TestTheWriteRoutesOfAWhiteboardAskForTheRightBeforeTheBody$'
+  's.replace("if isHeld \x26\x26 held.Holder.ID == c.UserID {", "if isHeld \x26\x26 held.Holder.ID != uuid.Nil {")' $app -run '^TestTheWriteRoutesOfAWhiteboardAskForTheRightBeforeTheBody$'
 mutate "who lost the right cannot let go of a whiteboard" internal/pages/whiteboard_lock.go \
-  's.replace("if isHeld \x26\x26 held.Holder.ID == c.UserID {", "if isHeld \x26\x26 false {")' $app -run '^(TestWhoLostTheRightToEditMayStillRelease|TestWhoLosesTheRightToEditLosesTheLock)$'
+  's.replace("if isHeld \x26\x26 held.Holder.ID == c.UserID {", "if isHeld \x26\x26 held.Holder.ID == uuid.Nil {")' $app -run '^(TestWhoLostTheRightToEditMayStillRelease|TestWhoLosesTheRightToEditLosesTheLock)$'
 mutate "a whiteboard has two holders" internal/pages/whiteboard_lock.go \
   's.replace("if isHeld \x26\x26 mode == takeWhenFree {", "if isHeld \x26\x26 mode < takeWhenFree {")' $app -run '^(TestOnePersonAtATimeHoldsAWhiteboard|TestOfTwoPeopleOnTwoNodesOneGetsTheLock)$'
 mutate "the token of a whiteboard is stored as it is" internal/pages/whiteboard_lock.go \
