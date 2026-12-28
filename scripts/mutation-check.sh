@@ -5879,7 +5879,7 @@ mutate "a page released below a restriction stays public" internal/sites/rule.go
 mutate "another build is judged than the one that is shown" internal/sites/golive.go \
   's.replace("if v.LiveBuild != noBuild {\n\t\treturn v.LiveBuild, nil\n\t}\n\tvar withdrawn", "var withdrawn").replace(" AND report ->> \x27withdrawn\x27 = \x27true\x27", "")' $app -run '^TestTheBuildOnRecordIsTheOneThatIsShownAndJudged$'
 mutate "a live build without a record counts as fit" internal/sites/golive.go \
-  's.replace("if !onRecord {", "if false {")' $app -run '^TestALiveBuildThatIsNotOnRecordDoesNotStay$'
+  's.replace("if !onRecord {", "if !onRecord \x26\x26 false {")' $app -run '^TestALiveBuildThatIsNotOnRecordDoesNotStay$'
 mutate "a file that went stays on a site" internal/sites/rule.go \
   's.replace("gone, err = filesGone(ctx, q, shown.files, list)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a file that went stays under a link" internal/sites/rule.go \
