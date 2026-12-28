@@ -44,7 +44,7 @@ type Service struct {
 	pages    *pages.Service
 	settings *settings.Service
 	log      *slog.Logger
-	inForce  atomic.Pointer[Engine]
+	inForce  atomic.Pointer[engineInForce]
 	refusals *refusalBudget
 }
 
@@ -60,7 +60,7 @@ func (s *Service) UseEngine(e Engine) {
 		s.inForce.Store(nil)
 		return
 	}
-	s.inForce.Store(&e)
+	s.inForce.Store(&engineInForce{engine: e})
 }
 
 // HasEngine says whether an engine is in force. Without one the listener answers "not found" to
@@ -72,7 +72,7 @@ func (s *Service) engine() (Engine, bool) {
 	if e == nil {
 		return nil, false
 	}
-	return *e, true
+	return e.engine, true
 }
 
 // mayEdit says whether a person may change a file on a page now. Saving changes the item and adds a

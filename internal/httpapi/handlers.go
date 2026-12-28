@@ -289,6 +289,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"pdf_export":        s.deps.Exchange.PDFAvailable() && !down["pdf"],
 		"office_preview":    s.deps.Exchange.OfficeAvailable() && !down["office"],
 		"drawing":           s.drawingOrigin() != "",
+		"office_documents":  slices.Contains(experimental.On, features.ExperimentalOfficeDocuments) && !down["office_editor"],
 		"collaboration":     s.deps.Config.CollabURL != "" && !down["collaboration"],
 		"automation":        slices.Contains(experimental.On, features.ExperimentalAutomation),
 		"databases":         slices.Contains(experimental.On, features.ExperimentalDatabases),

@@ -62,6 +62,17 @@ func TestACallSignedByTheEngineIsProved(t *testing.T) {
 	}
 }
 
+func TestACallIsJudgedByTheKnownKeysWithoutAskingTheEngine(t *testing.T) {
+	engine, w := newKnownAdapter(t)
+	if !w.Proved(signedNow(engine)) {
+		t.Fatal("a call signed by the engine is not proved")
+	}
+	engine.ReplaceKey()
+	if w.Proved(signedNow(engine)) || engine.Asked() != 1 {
+		t.Fatalf("a call with an unknown key was believed, or made Kenwerk ask the engine (%d times)", engine.Asked())
+	}
+}
+
 func TestACallSignedForSomethingElseIsNotProved(t *testing.T) {
 	engine, w := newKnownAdapter(t)
 	for name, h := range map[string]http.Header{
