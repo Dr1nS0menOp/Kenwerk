@@ -5129,7 +5129,7 @@ mutate "a person on an older generation is not told" internal/pages/share_propos
 mutate "a choice about one shared text counts for the next" internal/pages/share_proposals.go \
   's.replace("h.Over != nil \x26\x26 *h.Over == h.shared.Generation", "h.Over != nil")' $app -run '^TestAPersonOnAnOlderGenerationIsToldWhoseProposalsWouldGo$'
 mutate "a decision made since is not told" internal/pages/share_proposals.go \
-  's.replace("if len(authors) == 0 \x26\x26 settled == 0 \x26\x26 !unpublished {", "if len(authors) == 0 {")' $app -run '^TestADecisionAgainstOneMadeSinceIsTold$'
+  's.replace("if len(authors) == 0 \x26\x26 settled == 0 \x26\x26 !unpublished {", "if len(authors) == 0 \x26\x26 !unpublished {")' $app -run '^TestADecisionAgainstOneMadeSinceIsTold$'
 mutate "publishing anyway brings decided proposals back" internal/pages/share_proposals.go \
   's.replace("if h.replaces() {\n\t\tif err := h.settleMine()", "if false {\n\t\tif err := h.settleMine()")' $app -run '^TestPublishingAnywayKeepsWhatWasDecidedSince$'
 mutate "a publish changes the page for someone told it would not" internal/pages/share_proposals.go \
