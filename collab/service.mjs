@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { Server } from '@hocuspocus/server';
 import * as Y from 'yjs';
-import { createAccess, isPageId, isTheAPI, ticketFrom } from './access.mjs';
+import { createAccess, isTheAPI, ticketFrom } from './access.mjs';
 import { MAX_MESSAGE_BYTES } from './document.mjs';
 import { createDoor } from './door.mjs';
 import { TIMES, createDrafts } from './drafts.mjs';
@@ -80,7 +80,6 @@ export function createService({ apiURL, token, port, times = TIMES, save = SAVE,
     },
 
     async onAuthenticate({ documentName, requestHeaders, connectionConfig }) {
-      if (!isPageId(documentName)) throw new Error('not the id of a page');
       const ticket = ticketFrom(requestHeaders);
       const isOpen = (id) => openSockets.has(id);
       const answer = await door.admit(documentName, socketOf(requestHeaders), ticket, authorize, isOpen);
