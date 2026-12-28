@@ -193,11 +193,17 @@ function askedBeforeSwitchingOn(err: ApiError): boolean {
 /** What the header says about saving (PLT-130). */
 type SaveState = 'saved' | 'new' | 'changed' | 'savedOff';
 
+/** Where a person was going, and whether that takes the place of the rule in the history, as after Back. */
+interface WayOut {
+  to: string;
+  replace: boolean;
+}
+
 /** Asks before leaving with changes. The tabs of a saved rule are not leaving: the draft belongs to the screen. */
-function useAskToLeave(dirty: boolean, ruleId: string | null, onBlocked: (to: string) => void) {
-  return useLeaveGuard(dirty, (to) => {
+function useAskToLeave(dirty: boolean, ruleId: string | null, onBlocked: (way: WayOut) => void) {
+  return useLeaveGuard(dirty, (to, replace) => {
     if (ruleId && staysOnRule(to, ruleId)) return true;
-    onBlocked(to);
+    onBlocked({ to, replace });
     return false;
   });
 }
@@ -266,7 +272,7 @@ function RuleEditor({
   // A new rule opens with its trigger placeholder selected (PLT-136).
   const [selected, setSelected] = useState<number | null>(saved ? null : 0);
   const [said, setSaid] = useState('');
-  const [leaving, setLeaving] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<WayOut | null>(null);
   const [asking, setAsking] = useState<'takeOver' | 'managerChange' | 'delete' | 'test' | null>(null);
   // The saved rule that waits for its holder to try its dangerous steps and confirm (PLT-178).
   const [switching, setSwitching] = useState<Rule | null>(null);
@@ -581,7 +587,7 @@ function RuleEditor({
           confirmLabel={t('ruleChain.leave')}
           onConfirm={() => {
             letGo();
-            navigate(leaving);
+            navigate(leaving.to, leaving.replace);
           }}
           onClose={() => setLeaving(null)}
         />
