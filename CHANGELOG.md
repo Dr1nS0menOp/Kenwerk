@@ -143,7 +143,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - An assistant always asks first. Its person sees how many proposals it wants to accept and reject, with a link to the proposals of the page, and approves that in Kenwerk. If the words of one of them changed since the assistant asked, nothing is decided and the assistant has to ask again
 - New: `GET /api/v1/pages/{id}/proposals/text` gives the text with, without, or with all proposals accepted, and `DELETE /api/v1/pages/{id}/proposals/{proposal}` withdraws a proposal of your own
 - If you typed offline inside a proposal that was decided meanwhile, your words stay in the text and lose the mark of the proposal. Words you typed in an added paragraph that was rejected go with it
-- Without the editing service, accepted words wait in the shared text until someone publishes, also when the page got another version meanwhile. Whoever publishes an older text is asked first. If you install the editing service later, the editor offers those words to whoever opens the page
+- Without the editing service, accepted words wait in the shared text until someone publishes, also when the page got another version meanwhile, and the version that publishes them names who wrote them. Whoever publishes an older text is asked first. If you install the editing service later, the editor offers those words to whoever opens the page
 - Upgrade impact: migration 0144 adds one empty column. A request to decide that an assistant made before the upgrade has to be made again. The parts that change a shared draft need the editing service of this release; an older one makes the answer `editing_service_unreachable`
 
 ### Added: the editing service can put a decided text in a shared draft (wave SG6, part A)
