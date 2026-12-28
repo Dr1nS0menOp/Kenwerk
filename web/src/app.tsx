@@ -10,7 +10,7 @@ import { useCapabilities } from './capabilities';
 import { aiMenuOf, topBarGroups, type CreateEntry } from './create-catalogue';
 import { keepSettingsTyping } from './kept-fields';
 import { PersonProvider } from './personal';
-import { forgetPerson } from './person-cache';
+import { forgetPerson, sessionOf } from './person-cache';
 import { usePersonChanged } from './request-person';
 import { goToLogin, Link, match, useLocation } from './router';
 import { applyTheme } from './preferences';
@@ -485,11 +485,12 @@ function Routes({ me }: { me: Me }) {
 
 export function App() {
   const { pathname } = useLocation();
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') });
+  const asked = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') });
+  const session = sessionOf(asked);
   const personChanged = usePersonChanged();
   useImportedFont();
   useAccent();
-  const theme = me.data?.preferences.theme;
+  const theme = asked.data?.preferences.theme;
   useEffect(() => {
     if (theme) applyTheme(theme);
   }, [theme]);
@@ -500,21 +501,20 @@ export function App() {
   const unsubscribe = match('/unsubscribe/:token', pathname);
   if (unsubscribe) return <UnsubscribeView token={unsubscribe.token ?? ''} />;
   const pendingAction = match(`${PENDING_PATH}/:id`, pathname);
-  if (me.isPending) return <Loading />;
-  if (me.error) {
-    if (me.error instanceof ApiError && me.error.status === 401) {
-      goToLogin(pathname === '/' ? '/' : pathname + window.location.search);
-      return null;
-    }
-    return <ErrorNote error={me.error} />;
+  if (session.is === 'loading') return <Loading />;
+  if (session.is === 'over') {
+    goToLogin(pathname === '/' ? '/' : pathname + window.location.search);
+    return null;
   }
+  if (session.is === 'unknown') return <ErrorNote error={session.error} />;
+  const { me } = session;
   // In the place of every screen: what they hold is not for the next person to see.
-  if (personChanged) return <PersonChanged me={me.data} />;
+  if (personChanged) return <PersonChanged me={me} />;
   return (
     <ToastProvider>
       <ReauthProvider>
-        {me.data.needs_second_factor ? (
-          <SecondFactorAccount me={me.data} />
+        {me.needs_second_factor ? (
+          <SecondFactorAccount me={me} />
         ) : pathname === CONSENT_PATH ? (
           <ConsentView />
         ) : pathname === PENDING_PATH ? (
@@ -522,11 +522,11 @@ export function App() {
         ) : pendingAction ? (
           <PendingView id={pendingAction.id ?? ''} />
         ) : (
-          <ShortcutsProvider enabled={me.data.preferences.shortcuts}>
-            <PersonProvider value={me.data.user.id}>
-              <Shell me={me.data}>
+          <ShortcutsProvider enabled={me.preferences.shortcuts}>
+            <PersonProvider value={me.user.id}>
+              <Shell me={me}>
                 <ScreenTitle />
-                <Routes me={me.data} />
+                <Routes me={me} />
               </Shell>
             </PersonProvider>
           </ShortcutsProvider>

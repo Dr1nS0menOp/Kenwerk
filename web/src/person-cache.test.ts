@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { QueryClient } from '@tanstack/react-query';
-import { ApiError } from './api';
+import { ApiError, type Me } from './api';
 import { appearanceQuery } from './appearance';
-import { acceptSignIn, askWhenShown, createPersonClient, forgetSession } from './person-cache';
+import { acceptSignIn, askWhenShown, createPersonClient, forgetSession, sessionOf } from './person-cache';
 import { endPerson, requestPerson } from './request-person';
 
 class FakeStorage {
@@ -160,4 +160,13 @@ it('leaves the screen alone when the same person comes back, or the server canno
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(tab.isAskedAgain()).toBe(false);
   }
+});
+
+it('keeps the person on a failure that is no refusal, and ends the session on a refusal', () => {
+  const me = { user: { id: 'anna' } } as Me;
+  const failure = new TypeError('Failed to fetch');
+  expect(sessionOf({ data: undefined, error: null })).toEqual({ is: 'loading' });
+  expect(sessionOf({ data: undefined, error: failure })).toEqual({ is: 'unknown', error: failure });
+  expect(sessionOf({ data: me, error: failure })).toEqual({ is: 'open', me });
+  expect(sessionOf({ data: me, error: refusal })).toEqual({ is: 'over' });
 });
