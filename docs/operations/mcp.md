@@ -124,6 +124,12 @@ claude mcp add kenwerk --env KENWERK_URL=https://kenwerk.example.org \
 
 The assistant is offered only the tools its token can use. Each tool says whether it only reads, and whether it deletes or reaches outside (`readOnlyHint`, `destructiveHint`), so a client can ask the person before such a call.
 
+## What Markdown cannot hold
+
+- **Merged table cells:** `{merged left}` and `{merged up}` stand in the places a merged cell covers; its value is to the left or above. A text that keeps these marks keeps the merges.
+- **`not_in_markdown`** in `get_page` and `get_page_version` counts what the page holds and the Markdown does not, such as charts, mentions and live blocks.
+- **`warnings`** in `create_page`, `update_page` and `add_comment` say what was kept in another form or left out. `update_page` also says what the page has fewer of than before, and which version still has it. Ask the assistant to tell you, or look in the page history.
+
 ## What an assistant does not do
 
 - **Waits for your approval.** Sharing a page, guests, public links, page restrictions, a space's access, roles and owners, published sites, webhooks, deleting a space, emptying the trash, deleting a version of a file, accepting and rejecting proposals, exports, and every change in the Administration. The assistant asks; Kenwerk keeps the request and gives it an address, which your client shows you (or the assistant passes on). Open it in your browser, signed in: the page says in Kenwerk's words what is asked, shows what it sends and, as the assistant's words, why. Approve it within ten minutes, confirming who you are if you did not just now and, for the Administration, with your authenticator app or passkey; or Refuse. It runs once, as you, and the assistant learns the answer. A new secret (a webhook's, a SCIM token) shows on the page only. Several waiting requests of one app can be approved at once. Everything that waits for you is listed at `/pending`.

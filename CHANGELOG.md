@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: Markdown keeps values in their column and says what it cannot hold (wave FX56)
+- In a table with merged cells, an assistant and an export saw values under the wrong column. Each value now stays in its own place, and `{merged left}` or `{merged up}` marks the places a merged cell covers. Markdown with these marks gives the merged cells back
+- A footnote of one word or one address lost its text when Markdown was read. The text of every footnote is now kept, as a paragraph after its mark
+- An assistant is told what a page holds that Markdown cannot show, and what a change of the page took away. A pasted text and a comment say what could not be kept
+- A line break, a list or code in a table cell no longer breaks the row, and backslashes and `&amp;` in Markdown no longer end up in the text
+- Upgrade impact: none. Files exported before are read as before
+
 ### Public sites and links are checked again when they are stored (wave FX47)
 - A public site changes in one step: what its build holds is checked, shown and recorded together. A page that closes while a build is made is not in it, a site that is withdrawn or deleted meanwhile stays so, and only a newer build takes the place of the one that is live
 - A site that a person withdrew comes back only when somebody publishes it after that
