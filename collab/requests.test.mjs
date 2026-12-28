@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createServer, request as httpRequest } from 'node:http';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { createRequests } from './requests.mjs';
 
 const TOKEN = 'token-of-the-tests';
@@ -62,7 +63,7 @@ test('both requests answer their kind', async (t) => {
   assert.deepEqual(asked[1].slice(0, 3), ['replace', PAGE, REPLACE]);
 });
 
-test('a request without the token of the API is refused before its body is read', { timeout: 10_000 }, async (t) => {
+test('a request without the token of the API is refused before its body is read', async (t) => {
   const { url, asked } = await start(t);
   for (const headers of [{}, { Authorization: 'Bearer other' }]) {
     // Only the headers are sent. A service that waits for the body never answers this.
@@ -72,7 +73,8 @@ test('a request without the token of the API is refused before its body is read'
     });
     request.on('error', () => {});
     request.flushHeaders();
-    const status = await new Promise((resolve) => request.on('response', (res) => resolve(res.statusCode)));
+    const answer = new Promise((resolve) => request.on('response', (res) => resolve(res.statusCode)));
+    const status = await Promise.race([answer, wait(5_000, 'no answer', { ref: false })]);
     request.destroy();
     assert.equal(status, 401);
   }
