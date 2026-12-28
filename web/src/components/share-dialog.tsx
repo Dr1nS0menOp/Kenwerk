@@ -361,15 +361,16 @@ export function ShareDialog({
           notify,
         });
       }
+      // Whoever is done leaves the field at once, so that sending again after a failed
+      // invitation does not tell the others a second time.
+      setChosen((now) => ({ ...now, people: [] }));
       for (const email of chosen.emails) {
         await api.post(`/pages/${page.id}/invitation-requests`, { email, note: message });
+        setChosen((now) => ({ ...now, emails: now.emails.filter((x) => x !== email) }));
       }
       return { ...told, asked: chosen.people.length, invited: chosen.emails.length };
     },
-    onSuccess: () => {
-      setChosen({ people: [], emails: [] });
-      setMessage('');
-    },
+    onSuccess: () => setMessage(''),
   });
   const more = onRestrictions && (
     <Menu label={t('share.more')} trigger={<IconMore />}>

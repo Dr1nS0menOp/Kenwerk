@@ -578,6 +578,40 @@ test('sharing without a notification says that nobody was told', async ({ page, 
   await other.context().close();
 });
 
+test('after an invitation that failed, sending again does not tell the same people twice', async ({
+  page,
+  browser,
+}) => {
+  const { other, pageId, name } = await team(page, browser);
+  const invited = `${unique('invited')}@example.org`;
+  await page.route('**/invitation-requests', (route) =>
+    route.fulfill({
+      status: 409,
+      json: { error: { code: 'conflict', message: 'This address cannot be invited now.' } },
+    }),
+  );
+  await openPage(page, pageId);
+  await page.getByRole('button', { name: 'Share' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share this page' });
+  const field = dialog.getByRole('textbox', { name: /^Add people/ });
+  await field.fill(name);
+  await dialog.getByRole('button', { name: new RegExp(name) }).click();
+  await field.fill(invited);
+  await dialog.getByRole('button', { name: `Invite ${invited}` }).click();
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('This address cannot be invited now.');
+  // Who was told is done; the address that failed stays, for another try.
+  await expect(dialog.getByRole('button', { name: `Remove ${name}` })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: `Remove ${invited}` })).toBeVisible();
+
+  await page.unroute('**/invitation-requests');
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await expect(dialog.getByRole('status')).toContainText('waits for an administrator');
+  await waitForNotification(other, 'share', pageId);
+  expect((await notificationsOf(other, 'share')).map((n) => n.count)).toEqual([1]);
+  await other.context().close();
+});
+
 test('asking for access only exists where the space allows it', async ({ page, browser }) => {
   const { other, pageId, spaceId } = await team(page, browser, null);
   const hidden = await page.request.put(`/api/v1/spaces/${spaceId}/access-answer`, {
