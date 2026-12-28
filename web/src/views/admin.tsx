@@ -613,6 +613,9 @@ function UsersTab() {
       )}
       {q.isPending && <Loading />}
       {q.data && <UserTable users={q.data.users} picked={picked} onToggle={toggle} onOpen={setOpen} />}
+      {q.data && q.data.users.length < q.data.total && (
+        <p className="muted">{t('tokens.narrow', { shown: q.data.users.length })}</p>
+      )}
       {adding && <NewUserDialog onClose={() => setAdding(false)} />}
       {selected && <UserDialog user={selected} onClose={() => setOpen(null)} />}
     </>
@@ -780,7 +783,7 @@ function GroupsTab() {
   const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ['admin-groups'],
-    queryFn: () => api.get<{ groups: Group[] }>('/admin/groups'),
+    queryFn: () => api.get<{ groups: Group[]; total: number }>('/admin/groups'),
   });
   const create = useMutation({
     mutationFn: (name: string) => api.post('/admin/groups', { name }),
@@ -827,6 +830,9 @@ function GroupsTab() {
             </tbody>
           </table>
         </TableBox>
+      )}
+      {q.data && q.data.groups.length < q.data.total && (
+        <p className="muted">{t('admin.listCut', { shown: q.data.groups.length, total: q.data.total })}</p>
       )}
       {/* An empty table keeps its heading row, with the block of NAV-173 in place of its rows. */}
       {isEmpty && (

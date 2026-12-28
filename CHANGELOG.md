@@ -16,6 +16,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - A filter that nothing fits said that you have no favourites, drafts, recent or archived pages. It now says that no page fits the filter
 - An announcement disappeared at the start of the day chosen under Ends on. It now shows through that day, in the time zone of your device. An announcement that exists keeps its moment until you choose another day
 - Files, users, pages and favourites that were ticked and then hidden by a search stayed selected, so an action also changed or deleted what you did not see. What a filter hides now leaves the selection
+- Users, Groups and Service accounts show the first part of a long list, and now say so
 - Upgrade impact: none
 
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
