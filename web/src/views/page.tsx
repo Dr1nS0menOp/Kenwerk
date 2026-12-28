@@ -37,6 +37,7 @@ import { ExportDialog, PublicLinkDialog } from './exchange';
 import { CopyDialog, MoveDialog } from './move-dialogs';
 import { ArchiveDialog, isNewKind, KindDialog, SaveTemplateDialog } from './page-actions';
 import { usePresence, useViewCount } from '../components/presence';
+import { BoardReading } from '../components/whiteboard/board-reading';
 import { AttachmentsDialog, DeleteDialog, RenameDialog, RestrictionsDialog } from './page-dialogs';
 import { Byline, PageHeaderRow, useSpaceOf } from './page-head';
 import { PageMenu, usePageWatch, type PageDialog } from './page-menu';
@@ -45,6 +46,8 @@ import { pageTitle } from '../page-name';
 const JUMP_ATTEMPTS = 120;
 const ATTACHMENT_ADDRESS = /\/attachments\/([0-9a-f-]+)\//;
 const THREADS_CLOSED = { open: false, thread: null };
+/** Kinds whose content is no text: each has a view of its own, or none. */
+const KINDS_WITHOUT_TEXT = ['folder', 'link', 'database', 'whiteboard'];
 
 /** Hides the bars around a page, to read without distraction. */
 function useReaderMode(): [boolean, (on: boolean) => void] {
@@ -263,7 +266,7 @@ export function PageView({ pageId }: { pageId: string }) {
   useCloseWhenHelpOpens(closePagePanels);
   const inlineIds = useMemo(() => inline?.map((c) => c.id) ?? [], [inline]);
   useThreadInAddress(inlineIds, openComments);
-  const headings = useMemo(() => (page ? contentsOf(page.document) : []), [page]);
+  const headings = useMemo(() => (page && !KINDS_WITHOUT_TEXT.includes(page.kind) ? contentsOf(page.document) : []), [page]);
 
   useDocumentTitle(page ? `${page.emoji ? `${page.emoji} ` : ''}${pageTitle(t, page.title)}` : undefined);
   useJumpToAddress(pageId, !!page);
@@ -302,7 +305,7 @@ export function PageView({ pageId }: { pageId: string }) {
   const canComment =
     isPublished && page.can['comment.add'] && page.features.comments && !page.comments_closed;
   return (
-    <div className={`page-layout ${showContents ? 'with-contents' : ''} ${page.full_width ? 'full' : ''}`}>
+    <div className={`page-layout ${showContents ? 'with-contents' : ''} ${page.full_width || page.kind === 'whiteboard' ? 'full' : ''}`}>
       <PageHeaderRow
         page={page}
         space={pageSpace.data}
@@ -380,8 +383,9 @@ export function PageView({ pageId }: { pageId: string }) {
             canExport={page.can['space.export'] ?? false}
           />
         )}
+        {page.kind === 'whiteboard' && <BoardReading page={page} />}
         {hasNote && <InstanceNote place="above" />}
-        {page.kind !== 'folder' && page.kind !== 'link' && page.kind !== 'database' && (
+        {!KINDS_WITHOUT_TEXT.includes(page.kind) && (
           <DocumentView
             document={page.document}
             language={page.language || undefined}
@@ -515,7 +519,7 @@ function ReviewOnlyPage({ page }: { page: PageDetail }) {
           {t('review.onlyForReview')}
         </p>
         <ControlBand page={page} onReview={() => setReviewOpen(true)} />
-        {page.kind !== 'folder' && page.kind !== 'link' && page.kind !== 'database' && (
+        {!KINDS_WITHOUT_TEXT.includes(page.kind) && (
           <DocumentView document={page.document} language={page.language || undefined} pageId={page.id} />
         )}
       </article>
