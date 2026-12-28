@@ -10173,7 +10173,7 @@ mutate "a version made since hides accepted words" internal/pages/share_proposal
 mutate "proposals that wait count as accepted words" internal/pages/share_proposals.go \
   's.replace("return !same, err", "_ = same\n\treturn true, err")' $app -run '^TestOpenProposalsAreNoUnpublishedWords$'
 mutate "an editor does not hear of accepted words" internal/pages/share_proposals.go \
-  's.replace("if out.UnpublishedWords, err = HoldsUnpublished(ctx, s.pool, id, stored); err != nil {", "if _, err = HoldsUnpublished(ctx, s.pool, id, stored); err != nil {")' $app -run '^TestAcceptedWordsStayUntilTheSharedDraftTookThem$'
+  's.replace("if out.UnpublishedWords, err = HoldsUnpublished(ctx, s.pool, id, words); err != nil {", "if _, err = HoldsUnpublished(ctx, s.pool, id, words); err != nil {")' $app -run '^TestAcceptedWordsStayUntilTheSharedDraftTookThem$'
 mutate "a shared draft takes accepted words away that it never took" internal/proposals/texts.go \
   's.replace("if held == 0 {\n\t\treturn true, nil", "if held == 0 {\n\t\treturn false, nil")' $app -run '^TestAcceptedWordsStayUntilTheSharedDraftTookThem$'
 mutate "a shared text stays after the shared draft took it" internal/proposals/texts.go \
