@@ -88,6 +88,14 @@ func (c *Catalogue) ForParts(on []string) *Catalogue {
 	return &there
 }
 
+// PartsNamed are those of the parts in on that a tool belongs to, which is all a client needs to know
+// to leave the tools of the others out.
+func (c *Catalogue) PartsNamed(on []string) []string {
+	return slices.DeleteFunc(slices.Clone(on), func(part string) bool {
+		return !slices.ContainsFunc(c.tools, func(t builtTool) bool { return t.spec.part == part })
+	})
+}
+
 // scopesOf are the scopes of the routes, each once, the granular ones in the catalogue's order
 // and after them the mark of a route every credential reaches.
 func scopesOf(routes []string, routeScope func(pattern string) string) ([]string, error) {

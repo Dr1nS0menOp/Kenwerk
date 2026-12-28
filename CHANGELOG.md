@@ -6,7 +6,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Prepared: slides, documents and spreadsheets as items in a space (spec 126, wave OF2)
 - The server now knows office documents as items in the tree, with the permissions, trash, copy, move, search and versions of a page. Nothing of it can be seen or used yet: the part cannot be turned on until its screens and its editor are there, and every address of it answers "not found"
-- Assistants have four tools for these items: make one, read its words, list its versions and upload a version. They are offered only while the part is on, so not yet. For this, `GET /api/v1/me/credential` tells the token of an assistant which experimental parts are on
+- Assistants have four tools for these items: make one, read its words, list its versions and upload a version. They are offered only while the part is on, so not yet. For this, `GET /api/v1/me/credential` tells the token of an assistant which experimental parts with such tools are on
 - Upgrade impact: one new table for these items and one for their versions, and an index on the pages that is built while people keep working. The permission functions of the database are replaced in one step. A node of the version before keeps working during the upgrade
 
 ### New: a button in the text that runs a rule (spec 121, wave AU12)

@@ -8708,7 +8708,11 @@ mutate "a sitting lasts for ever" internal/officedocs/versions.go \
 mutate "the next sitting goes into the version of the one before" internal/officedocs/tokens.go \
   's.replace("[]string{dropLeftLockSQL, finishLeftSQL}", "[]string{dropLeftLockSQL}")' $app -run '^TestASittingEndsByItself$'
 mutate "a new session goes into the version of the one before" internal/officedocs/versions.go \
-  's.replace("AND number = $2 AND file_id = $3", "AND number = $2 AND $3::uuid IS NOT NULL")' $app -run '^TestASittingEndsByItself$'
+  's.replace("attachment_id = $1 AND file_id = $3 AND NOT finished", "attachment_id = $1 AND $3::uuid IS NOT NULL AND NOT finished")' $app -run '^TestASittingEndsByItself$'
+mutate "a verdict of the scanner announces the next save" internal/officedocs/versions.go \
+  's.replace("return attachments.PlaceSameWork, err", "return attachments.PlaceNew, err")' $app -run '^TestASittingIsAnnouncedOnceWhateverTheScannerSays$'
+mutate "a sitting with the scanner on never ends" internal/officedocs/versions.go \
+  's.replace("number = $2 - 1 AND ` + sittingGoesOnSQL", "number = $2 AND ` + sittingGoesOnSQL")' $app -run '^TestASittingIsAnnouncedOnceWhateverTheScannerSays$'
 mutate "a save hides what the scanner rejected" internal/attachments/office.go \
   's.replace("return state == QuarantinePending, err", "return true, err")' $app -run '^TestASittingEndsByItself$'
 mutate "a save replaces what the scanner passed" internal/attachments/office.go \
@@ -8725,6 +8729,10 @@ mutate "a version names who left before the version before it" internal/officedo
   's.replace("GREATEST((SELECT created_at FROM attachment_versions WHERE attachment_id = $1 AND number = $2 - 1),", "GREATEST(NULL::timestamptz,")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
 mutate "a version names who left before anyone came back" internal/officedocs/versions.go \
   's.replace("(SELECT min(created_at) FROM office_tokens", "(SELECT min(NULL::timestamptz) FROM office_tokens")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
+mutate "a version forgets who left while it was made" internal/officedocs/versions.go \
+  's.replace("AND expires_at > GREATEST(", "AND expires_at > now() AND expires_at > GREATEST(")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
+mutate "a save that replaces a version takes one query more" internal/attachments/office.go \
+  's.replace("\t_, err := tx.Exec(ctx, \"UPDATE attachments SET updated_at = now() WHERE id = $1\", newest.ID)", "\tif _, err := tx.Exec(ctx, \"SELECT 1\"); err != nil {\n\t\treturn err\n\t}\n\t_, err := tx.Exec(ctx, \"UPDATE attachments SET updated_at = now() WHERE id = $1\", newest.ID)")' $app -run '^TestASaveThatReplacesAVersionKeepsToItsNumberOfQueries$'
 mutate "a save that replaces a version keeps its time" internal/attachments/office.go \
   's.replace("created_at = GREATEST(now(), created_at + interval \x271 microsecond\x27)", "created_at = created_at")' $app -run '^TestASaveOfWhatASaveReplacedIsRefused$'
 mutate "a save that replaces a version has no limit" internal/attachments/office.go \
@@ -8747,7 +8755,9 @@ mutate "deleting many files takes the file of an office document" internal/attac
 mutate "assistants get the tools of a part that is off" internal/mcp/catalogue.go \
   's.replace("return t.spec.part != \"\" \x26\x26 !slices.Contains(on, t.spec.part)", "return false")' $app -run '^TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn$'
 mutate "kenwerk mcp is not told which parts are on" internal/httpapi/handlers_credential.go \
-  's.replace(", Parts: parts}", "}").replace("scopes, granular, parts = scopesInMode(scopes, rules.mode), scopesInMode(granular, rules.mode), rules.parts", "scopes, granular = scopesInMode(scopes, rules.mode), scopesInMode(granular, rules.mode)").replace("\tvar parts []string\n", "")' $app -run '^TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn$'
+  's.replace("s.catalogue.PartsNamed(rules.parts)", "s.catalogue.PartsNamed(nil)")' $app -run '^TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn$'
+mutate "a token is told of every part that is on" internal/httpapi/handlers_credential.go \
+  's.replace("s.catalogue.PartsNamed(rules.parts)", "rules.parts")' $app -run '^TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn$'
 mutate "kenwerk mcp offers the tools of a part that is off" cmd/kenwerk/mcp.go \
   's.replace("catalogue = catalogue.ForParts(credential.Parts)\n", "")' ./cmd/kenwerk/ -run '^TestKenwerkMCPOffersTheToolsOfAPartOnlyWhileItIsOn$'
 mutate "a reader counts as someone who worked on a version" internal/officedocs/versions.go \

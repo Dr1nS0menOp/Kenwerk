@@ -27,17 +27,22 @@ const (
 // finishesVersion says whether the version of a save stays as it is from then on.
 func (c SaveCause) finishesVersion() bool { return c != SaveAutomatic }
 
-// sittingLasts is how long the saves of one session go into one version.
+// sittingLasts is how long the saves of one session belong to one sitting, which is announced once.
 const sittingLasts = 30 * time.Minute
 
 const (
-	unfinishedSQL = `SELECT EXISTS (SELECT 1 FROM office_versions WHERE attachment_id = $1 AND number = $2 AND file_id = $3
-		AND NOT finished AND opened_at > now() - make_interval(secs => $4))`
+	// sittingGoesOnSQL is about the row of a version in office_versions: the next save of the same
+	// session belongs to the same sitting.
+	sittingGoesOnSQL = `attachment_id = $1 AND file_id = $3 AND NOT finished AND opened_at > now() - make_interval(secs => $4)`
+	unfinishedSQL    = `SELECT EXISTS (SELECT 1 FROM office_versions WHERE number = $2 AND ` + sittingGoesOnSQL + `)`
 	// noteVersionSQL keeps everyone who had the file open to edit while the version was made, because the
 	// author of a version is only the person of its last save. Tokens outlive their end, so it leaves
-	// out who had left before the version before this one, or before those who edit now came.
-	noteVersionSQL = `INSERT INTO office_versions (attachment_id, number, file_id, finished, contributors)
-		VALUES ($1, $2, $3, $4, ARRAY(SELECT DISTINCT user_id FROM office_tokens
+	// out who had left before the version before this one, or before those who edit now came. A version
+	// that goes on with the sitting of the one before opened when that sitting did, or a sitting with the
+	// virus scanner on would never end.
+	noteVersionSQL = `INSERT INTO office_versions (attachment_id, number, file_id, opened_at, finished, contributors)
+		VALUES ($1, $2, $3, COALESCE((SELECT opened_at FROM office_versions WHERE number = $2 - 1 AND ` + sittingGoesOnSQL + `), now()),
+			$5, ARRAY(SELECT DISTINCT user_id FROM office_tokens
 			WHERE attachment_id = $1 AND file_id = $3 AND mode = 'edit' AND joined_at IS NOT NULL
 			AND expires_at > GREATEST((SELECT created_at FROM attachment_versions WHERE attachment_id = $1 AND number = $2 - 1),
 				(SELECT min(created_at) FROM office_tokens WHERE attachment_id = $1 AND file_id = $3 AND mode = 'edit'
@@ -50,20 +55,24 @@ const (
 		WHERE t.attachment_id = $1 AND t.file_id = $2 AND t.mode = 'edit' AND t.expires_at > now())`
 )
 
-// continuesVersion says whether a save goes into the newest version instead of making one: the same
-// session made it, less than a sitting ago, nobody asked for it to stay, and the virus scanner has
-// given no verdict on it.
-func (s *Service) continuesVersion(ctx context.Context, tx pgx.Tx, call *Call, newest attachments.StoredVersion) (bool, error) {
+// placeOf says where a save goes. It opens a version, unless the same session made the newest one less
+// than a sitting ago and nobody asked for it to stay. Then it takes the place of that version, or
+// comes after it without being announced when the virus scanner has given its verdict on it.
+func (s *Service) placeOf(ctx context.Context, tx pgx.Tx, call *Call, newest attachments.StoredVersion) (attachments.Place, error) {
 	var unfinished bool
 	err := tx.QueryRow(ctx, unfinishedSQL, newest.ID, newest.Version, call.token.fileID, sittingLasts.Seconds()).Scan(&unfinished)
 	if err != nil || !unfinished {
-		return false, err
+		return attachments.PlaceNew, err
 	}
-	return s.files.MayReplace(ctx, tx, newest)
+	mayReplace, err := s.files.MayReplace(ctx, tx, newest)
+	if err != nil || !mayReplace {
+		return attachments.PlaceSameWork, err
+	}
+	return attachments.PlaceOfNewest, nil
 }
 
 func noteVersion(ctx context.Context, tx pgx.Tx, call *Call, saved attachments.StoredVersion, cause SaveCause) error {
-	_, err := tx.Exec(ctx, noteVersionSQL, saved.ID, saved.Version, call.token.fileID, cause.finishesVersion())
+	_, err := tx.Exec(ctx, noteVersionSQL, saved.ID, saved.Version, call.token.fileID, sittingLasts.Seconds(), cause.finishesVersion())
 	return err
 }
 
