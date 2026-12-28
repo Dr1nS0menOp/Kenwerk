@@ -155,23 +155,30 @@ func idList(raw json.RawMessage) ([]uuid.UUID, error) {
 	return ids, nil
 }
 
-// decisions reads the lists of a request and who applies them. Only a signed-in browser's own
-// request may say it applied them, and it knows which it applied.
+// appliedBy says who applies the decisions. Only a signed-in browser's own request may say that it did.
+func (in decisionsBody) appliedBy(p *identity.Principal) (proposals.Applier, error) {
+	if in.Applied != nil && (p.ViaToken || p.Approved != nil) {
+		return "", appliedFromABrowserOnly()
+	}
+	if in.Applied != nil && *in.Applied {
+		return proposals.AppliedInEditor, nil
+	}
+	return proposals.AppliedByServer, nil
+}
+
+// decisions reads the lists of a request and who applies them. A browser that applied them knows
+// which they were, so it names them.
 func (in decisionsBody) decisions(p *identity.Principal) (proposals.Request, proposals.Applier, error) {
 	req := proposals.Request{AuthorID: in.AuthorID}
-	if in.Applied != nil && (p.ViaToken || p.Approved != nil) {
-		return req, "", appliedFromABrowserOnly()
-	}
-	by := proposals.AppliedByServer
-	if in.Applied != nil && *in.Applied {
-		by = proposals.AppliedInEditor
+	by, err := in.appliedBy(p)
+	if err != nil {
+		return req, "", err
 	}
 	for _, list := range []struct {
 		raw  json.RawMessage
 		name proposals.List
 		ids  *[]uuid.UUID
 	}{{in.Accept, proposals.ListAccept, &req.Accept}, {in.Reject, proposals.ListReject, &req.Reject}, {in.Withdraw, proposals.ListWithdraw, &req.Withdraw}} {
-		var err error
 		switch {
 		case !isAll(list.raw):
 			*list.ids, err = idList(list.raw)

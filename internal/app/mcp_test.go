@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -184,6 +185,14 @@ const toolThatAsks = "decide_proposals"
 
 var riskyRouteScopes = []string{"content:delete", "content:share", "spaces:manage"}
 
+func asksUnlisted(tool mcp.ToolInfo, r httpapi.Route) bool {
+	return r.Access.Asks() && tool.Name != toolThatAsks
+}
+
+func takesAway(r httpapi.Route) bool {
+	return r.Access.Asks() || slices.Contains(riskyRouteScopes, r.Access.ClassicScope())
+}
+
 // toolRoutes is what the routes of one tool say about it.
 type toolRoutes struct {
 	scopes                []string
@@ -206,13 +215,13 @@ func routesOf(t *testing.T, tool mcp.ToolInfo, table map[string]httpapi.Route) t
 			t.Errorf("%s calls %s, which no token reaches", tool.Name, pattern)
 		case mcp.Classify(method, path).Class != mcp.ClassCallAPI:
 			t.Errorf("%s calls %s, which is never done", tool.Name, pattern)
-		case r.Access.Asks() && tool.Name != toolThatAsks:
+		case asksUnlisted(tool, r):
 			t.Errorf("%s calls %s, which waits for approval: only call_api sends such a route", tool.Name, pattern)
 		}
 		// A tool needs exactly the granular scopes of its routes (spec 129, D60).
 		out.scopes = append(out.scopes, r.Access.Scope())
 		out.readOnly = out.readOnly && method == http.MethodGet
-		out.destructive = out.destructive || r.Access.Asks() || slices.Contains(riskyRouteScopes, r.Access.ClassicScope())
+		out.destructive = out.destructive || takesAway(r)
 	}
 	slices.Sort(out.scopes)
 	out.scopes = slices.Compact(out.scopes)
@@ -244,21 +253,7 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 		property, _ := properties[name.(string)].(map[string]any)
 		out[name.(string)] = argumentFor(property, id)
 	}
-	if tool.Name == "call_api" {
-		out["method"], out["path"] = "DELETE", "/api/v1/pages/"+id
-	}
-	if tool.Name == "upload_office_version" {
-		out["content"] = "eA==" // the tool refuses what is not base64 before sending it
-	}
-	if tool.Name == "create_page" {
-		// markdown is optional since create_page takes a kind, but a page needs it, and
-		// the tool refuses the call before sending it otherwise.
-		out["markdown"] = "x"
-	}
-	if tool.Name == "decide_proposals" {
-		// Neither list is required, but the tool sends nothing until one names a proposal.
-		out["accept"] = []string{id}
-	}
+	maps.Copy(out, checkedByTool(tool.Name, id))
 	return out
 }
 
@@ -281,6 +276,21 @@ func argumentFor(property map[string]any, id string) any {
 		return id
 	}
 	return "x"
+}
+
+// checkedByTool are the arguments a tool checks itself, beyond its schema, before it sends anything.
+func checkedByTool(tool, id string) map[string]any {
+	switch tool {
+	case "call_api":
+		return map[string]any{"method": "DELETE", "path": "/api/v1/pages/" + id}
+	case "upload_office_version":
+		return map[string]any{"content": "eA=="} // it refuses what is not base64
+	case "create_page":
+		return map[string]any{"markdown": "x"} // optional since it takes a kind, but a page needs it
+	case "decide_proposals":
+		return map[string]any{"accept": []string{id}} // neither list is required, but one must name a proposal
+	}
+	return nil
 }
 
 // TestATokenDoesNoMoreThroughMCPThanThroughTheAPI (AC-1, AC-13): a token that can only read,
