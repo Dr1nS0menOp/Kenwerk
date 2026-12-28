@@ -17,12 +17,22 @@ const SYNC = 0;
 const AUTH = 2;
 const PERMISSION_DENIED = 1;
 
+/** Long, because a busy computer is slow and only a test that fails waits for all of it. */
+const PATIENCE_MS = 10_000;
+
 export async function until(holds, what = 'what the test waits for') {
-  for (let round = 0; round < 500; round++) {
+  const end = performance.now() + PATIENCE_MS;
+  while (performance.now() < end) {
     if (holds()) return;
     await wait(5);
   }
   throw new Error(`${what} did not happen`);
+}
+
+/** Milliseconds this thread worked. A busy computer stretches the clock far more than this. */
+export function worked() {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
 }
 
 const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });

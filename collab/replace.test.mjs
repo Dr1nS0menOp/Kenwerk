@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as Y from 'yjs';
 import { documentJSON } from './document.mjs';
+import { worked } from './fakes.mjs';
 import { LIMITS, TooMuchError, holdsText, replaceText } from './replace.mjs';
 
 const cases = JSON.parse(
@@ -181,10 +182,10 @@ test('a text that a decision cut from the same words over and over does not hold
   const pieces = Array.from({ length: 1900 }, (_, at) => words('a', { type: at % 2 ? 'bold' : 'italic' }));
   const doc = shared(page(...Array.from({ length: 5 }, () => paragraph(...pieces))));
   const asked = page(...Array.from({ length: 5 }, () => paragraph(`${'a'.repeat(1200)}b`)));
-  const started = performance.now();
+  const before = worked();
   doc.transact(() => replaceText(doc, asked, { parts: Infinity, work: Infinity }));
   assert.equal(holdsText(doc, asked), true);
-  assert.ok(performance.now() - started < 5_000);
+  assert.ok(worked() - before < 5_000);
 });
 
 test('every kind of change counts, and none is made beyond what is allowed', () => {
