@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,10 +29,39 @@ func importRows(e *env) int {
 	return n
 }
 
-// importCopy brings a bundle of the space of s in again as a copy, and answers the run after it.
-func (s *scannerSetup) importCopy() map[string]any {
+// bundleWithPicturesIn makes a bundle of the space of s, and fails unless exactly the versions named
+// hold the picture of boardWithPicture. Without this an import of no picture would pass for one.
+func (s *scannerSetup) bundleWithPicturesIn(versions ...int) []byte {
 	s.t.Helper()
-	status, got := s.admin.post("/api/v1/admin/bundles?filename=b.zip", bundleOf(s.t, s.owner, s.space))
+	bundle := bundleOf(s.t, s.owner, s.space)
+	var pages []struct {
+		Kind     string `json:"kind"`
+		Versions []struct {
+			Number   int             `json:"number"`
+			Document json.RawMessage `json:"document"`
+		} `json:"versions"`
+	}
+	if err := json.Unmarshal([]byte(zipNames(s.t, bundle)["pages.json"]), &pages); err != nil {
+		s.t.Fatal(err)
+	}
+	var pictured []int
+	for _, page := range pages {
+		for _, v := range page.Versions {
+			if page.Kind == "whiteboard" && strings.Contains(string(v.Document), "data:image/png,iVBORw0KGgo=") {
+				pictured = append(pictured, v.Number)
+			}
+		}
+	}
+	if !slices.Equal(pictured, versions) {
+		s.t.Fatalf("the bundle holds a picture in the versions %v, want %v", pictured, versions)
+	}
+	return bundle
+}
+
+// importCopy brings a bundle of the space of s in as a copy, and answers the run after it.
+func (s *scannerSetup) importCopy(bundle []byte) map[string]any {
+	s.t.Helper()
+	status, got := s.admin.post("/api/v1/admin/bundles?filename=b.zip", bundle)
 	if status != http.StatusAccepted {
 		s.t.Fatalf("%d %v", status, got)
 	}
@@ -49,11 +79,23 @@ func (s *scannerSetup) addBoard(drawing string) string {
 	return s.owner.ok("POST", "/api/v1/pages", body)["id"].(string)
 }
 
-// wantPicturesRefused fails unless the import was refused for its pictures and left nothing.
-func (s *scannerSetup) wantPicturesRefused() {
+// addUnscannedBoard puts a whiteboard in the space of s whose first version holds a picture. With
+// the scanner on that version would be empty until the picture passed (spec 128, D96), so the board
+// is from before the scanner was turned on.
+func (s *scannerSetup) addUnscannedBoard() string {
+	s.t.Helper()
+	setScanning(s.admin, false)
+	board := s.addBoard(boardWithPicture())
+	setScanning(s.admin, true)
+	return board
+}
+
+// wantPicturesRefused fails unless the import of a bundle was refused for its pictures and left
+// nothing.
+func (s *scannerSetup) wantPicturesRefused(bundle []byte) {
 	s.t.Helper()
 	before := importRows(s.env)
-	run := s.importCopy()
+	run := s.importCopy(bundle)
 	report := run["report"].(map[string]any)
 	if run["state"] != "failed" || report["reason_code"] != "board_pictures_not_scanned" {
 		s.t.Fatalf("the pictures of a whiteboard came in unscanned: %+v", run)
@@ -68,14 +110,14 @@ func (s *scannerSetup) wantPicturesRefused() {
 
 func TestABundleWithPicturesOnAWhiteboardIsRefusedWhileFilesAreScanned(t *testing.T) {
 	s := newScannerSetup(t, withDrawingService)
-	s.addBoard(boardWithPicture())
-	s.wantPicturesRefused()
+	s.addUnscannedBoard()
+	s.wantPicturesRefused(s.bundleWithPicturesIn(1))
 }
 
 // Readers can open every version, so a picture in an older one counts too.
 func TestAPictureInTheHistoryOfAWhiteboardKeepsItsBundleOut(t *testing.T) {
 	s := newScannerSetup(t, withDrawingService)
-	board := s.addBoard(boardWithPicture())
+	board := s.addUnscannedBoard()
 	plain, err := json.Marshal(boardText("zebrafish"))
 	if err != nil {
 		t.Fatal(err)
@@ -83,13 +125,13 @@ func TestAPictureInTheHistoryOfAWhiteboardKeepsItsBundleOut(t *testing.T) {
 	s.sql(`INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id)
 		SELECT gen_random_uuid(), origin_instance_id, page_id, 2, title, $1, schema_version, author_id FROM page_versions WHERE page_id = $2`, plain, board)
 	s.sql(`UPDATE pages SET current_version = 2 WHERE id = $1`, board)
-	s.wantPicturesRefused()
+	s.wantPicturesRefused(s.bundleWithPicturesIn(1))
 }
 
 func TestABundleWithAWhiteboardWithoutPicturesComesInWhileFilesAreScanned(t *testing.T) {
 	s := newScannerSetup(t, withDrawingService)
 	s.addBoard(drawingOf("zebrafish"))
-	if run := s.importCopy(); run["state"] != "done" {
+	if run := s.importCopy(s.bundleWithPicturesIn());run["state"] != "done" {
 		t.Fatalf("%+v", run)
 	}
 }
@@ -98,7 +140,7 @@ func TestABundleWithPicturesOnAWhiteboardComesInWithoutAScanner(t *testing.T) {
 	s := newScannerSetup(t, withDrawingService)
 	setScanning(s.admin, false)
 	s.addBoard(boardWithPicture())
-	if run := s.importCopy(); run["state"] != "done" {
+	if run := s.importCopy(s.bundleWithPicturesIn(1));run["state"] != "done" {
 		t.Fatalf("%+v", run)
 	}
 }
