@@ -29,7 +29,8 @@ import (
 const (
 	// maxBuildTries is how often a build starts again because its pages closed meanwhile.
 	maxBuildTries = 3
-	// repairTimeout bounds putting the files right after a change of what is live failed.
+	// repairTimeout bounds what has to end well after the time of its caller is over: putting
+	// the files right after a change of what is live failed, and taking a site down.
 	repairTimeout = 10 * time.Second
 	// buildAbandoned is when a build that never ended is not running any more.
 	buildAbandoned = 24 * time.Hour
@@ -108,12 +109,16 @@ func (s *Service) judgeLive(ctx context.Context, q db.Querier, v Site) (fitness,
 	return s.judge(ctx, q, v, report.Versions)
 }
 
-// withSite does change with the lock on a site, after the files and the record agree. When it
+// withSite does change with the lock on a site, after the files and the record agree. When that
 // fails after the files were switched, they are put right again at once; the next Enforce
 // does the same when this process ends before that.
 func (s *Service) withSite(ctx context.Context, id uuid.UUID, change func(tx pgx.Tx, v Site) error) error {
-	err := s.changeSite(ctx, id, change)
-	if _, refused := apperr.As(err); err == nil || refused {
+	entered := false
+	err := s.changeSite(ctx, id, func(tx pgx.Tx, v Site) error {
+		entered = true
+		return change(tx, v)
+	})
+	if _, refused := apperr.As(err); err == nil || refused || !entered {
 		return err
 	}
 	repair, cancel := context.WithTimeout(context.WithoutCancel(ctx), repairTimeout)
@@ -198,7 +203,10 @@ func (s *Service) settle(ctx context.Context, id uuid.UUID) (fitness, error) {
 }
 
 // withdrawUnfit takes a site down when what is live may not be public, and says whether it did.
+// It has a time of its own, because it is the way out when the time of a rebuild is over.
 func (s *Service) withdrawUnfit(ctx context.Context, id uuid.UUID) (withdrawn bool, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), repairTimeout)
+	defer cancel()
 	err = s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
 		verdict, err := s.judgeLive(ctx, tx, v)
 		if err != nil || verdict == fits {
