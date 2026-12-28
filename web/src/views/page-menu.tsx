@@ -19,6 +19,7 @@ import {
   IconDownload,
   IconEye,
   IconEyeFilled,
+  IconFileText,
   IconFolder,
   IconInfo,
   IconMore,
@@ -36,6 +37,7 @@ import {
   IconVerified,
 } from '../components/icons';
 import { Menu, MenuItem, MenuLink, MenuSeparator, MenuSub } from '../components/menu';
+import { BoardDownloads, type BoardFormat } from '../components/whiteboard/board-menu';
 import { usePageRules, useRunRule } from '../components/rule-press';
 import { useShortcut } from '../components/shortcuts';
 import { useToast } from '../components/toast';
@@ -211,8 +213,12 @@ export function PageMenu({
   onWatch,
   onFavourite,
   canLive,
+  onBoardText,
+  onBoardDownload,
 }: {
   page: PageDetail;
+  onBoardText: () => void;
+  onBoardDownload: (format: BoardFormat) => void;
   /** The page's space takes live documents. */
   canLive: boolean;
   watching: WatchState | undefined;
@@ -248,18 +254,29 @@ export function PageMenu({
   const kinds = convertibleKinds(page, { canEdit, published, canLive });
   const mayArchive = page.can['page.archive'] === true && !page.archived_at;
   const mayDelete = page.can['page.delete'] === true;
+  // A whiteboard has no text to present, to read by itself, to govern or to start a page from.
+  const isBoard = page.kind === 'whiteboard';
 
   const viewing: ReactNode[] = [
     <MenuItem key="favourite" role="menuitemcheckbox" aria-checked={page.favourite} onClick={onFavourite}>
       {page.favourite ? icon(IconStarFilled) : icon(IconStar)} {t('page.favouriteEntry')}
     </MenuItem>,
     <WatchSub key="watch" watching={watching} onWatch={onWatch} />,
-    <Entry key="present" icon={icon(IconPresent)} onClick={onPresent}>
-      {t('page.present')}
-    </Entry>,
-    <Entry key="reader" icon={icon(IconReader)} onClick={onReader}>
-      {t('page.readerMode')}
-    </Entry>,
+    isBoard && (
+      <Entry key="board-text" icon={icon(IconFileText)} onClick={onBoardText}>
+        {t('whiteboard.asText')}
+      </Entry>
+    ),
+    !isBoard && (
+      <Entry key="present" icon={icon(IconPresent)} onClick={onPresent}>
+        {t('page.present')}
+      </Entry>
+    ),
+    !isBoard && (
+      <Entry key="reader" icon={icon(IconReader)} onClick={onReader}>
+        {t('page.readerMode')}
+      </Entry>
+    ),
     <Entry key="print" icon={icon(IconPrint)} onClick={() => window.print()}>
       {t('page.print')}
     </Entry>,
@@ -282,12 +299,12 @@ export function PageMenu({
     <Entry key="approvals" icon={icon(IconPage)} onClick={() => onOpen('approvals')}>
       {t('organise.approvals')}
     </Entry>,
-    page.can['page.workflow'] && (
+    page.can['page.workflow'] && !isBoard && (
       <Entry key="workflow" icon={icon(IconStatus)} onClick={() => onOpen('workflow')}>
         {t('assign.menuEntry')}
       </Entry>
     ),
-    page.can['page.verify'] && !page.verified && (
+    page.can['page.verify'] && !page.verified && !isBoard && (
       <Entry key="verify" icon={icon(IconVerified)} onClick={() => onOpen('verify')}>
         {t('organise.verify')}
       </Entry>
@@ -329,12 +346,15 @@ export function PageMenu({
         ))}
       </MenuSub>
     ),
-    page.can['space.templates'] && published && (
+    page.can['space.templates'] && published && !isBoard && (
       <Entry key="template" icon={icon(IconPage)} onClick={() => onOpen('template')}>
         {t('organise.saveAsTemplate')}
       </Entry>
     ),
-    page.can['space.export'] && published && <ExportSub key="export" onExport={onExport} />,
+    page.can['space.export'] && published && !isBoard && <ExportSub key="export" onExport={onExport} />,
+    isBoard && (
+      <BoardDownloads key="download" page={page} onDownload={onBoardDownload} iconSize={MENU_ICON_SIZE} />
+    ),
     ...releaseEntries(release, page.id, onOpen, t),
     (mayArchive || mayDelete) && (
       <MenuSub key="remove" label={t('page.archiveOrDelete')} icon={icon(IconTrash)}>

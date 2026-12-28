@@ -37,7 +37,8 @@ import { ExportDialog, PublicLinkDialog } from './exchange';
 import { CopyDialog, MoveDialog } from './move-dialogs';
 import { ArchiveDialog, isNewKind, KindDialog, SaveTemplateDialog } from './page-actions';
 import { usePresence, useViewCount } from '../components/presence';
-import { BoardReading } from '../components/whiteboard/board-reading';
+import { BoardReading, type BoardReadingHandle } from '../components/whiteboard/board-reading';
+import { BoardTextPanel } from '../components/whiteboard/board-text-panel';
 import { AttachmentsDialog, DeleteDialog, RenameDialog, RestrictionsDialog } from './page-dialogs';
 import { Byline, PageHeaderRow, useSpaceOf } from './page-head';
 import { PageMenu, usePageWatch, type PageDialog } from './page-menu';
@@ -233,6 +234,9 @@ export function PageView({ pageId }: { pageId: string }) {
   const { openThread, closeThreads, inline, ...threads } = useThreads(pageId, page?.status === 'published');
   const closeDetails = useCallback(() => setDetails(false), []);
   const closeReview = useCallback(() => setReviewOpen(false), []);
+  const board = useRef<BoardReadingHandle>(null);
+  const [boardText, setBoardText] = useState(false);
+  const closeBoardText = useCallback(() => setBoardText(false), []);
   // One panel at a time: they all sit in the same place beside the page, the help panel of the
   // frame included (spec 107, D14).
   const help = useHelpPanel();
@@ -241,19 +245,29 @@ export function PageView({ pageId }: { pageId: string }) {
     closeHelp?.();
     closeThreads();
     setReviewOpen(false);
+    setBoardText(false);
     setDetails(true);
   };
   const openReview = () => {
     closeHelp?.();
     closeThreads();
     setDetails(false);
+    setBoardText(false);
     setReviewOpen(true);
+  };
+  const openBoardText = () => {
+    closeHelp?.();
+    closeThreads();
+    setDetails(false);
+    setReviewOpen(false);
+    setBoardText(true);
   };
   const openComments = useCallback(
     (id: string | null) => {
       closeHelp?.();
       setDetails(false);
       setReviewOpen(false);
+      setBoardText(false);
       openThread(id);
     },
     [openThread, closeHelp],
@@ -262,11 +276,15 @@ export function PageView({ pageId }: { pageId: string }) {
     closeThreads();
     setDetails(false);
     setReviewOpen(false);
+    setBoardText(false);
   }, [closeThreads]);
   useCloseWhenHelpOpens(closePagePanels);
   const inlineIds = useMemo(() => inline?.map((c) => c.id) ?? [], [inline]);
   useThreadInAddress(inlineIds, openComments);
-  const headings = useMemo(() => (page && !KINDS_WITHOUT_TEXT.includes(page.kind) ? contentsOf(page.document) : []), [page]);
+  const headings = useMemo(
+    () => (page && !KINDS_WITHOUT_TEXT.includes(page.kind) ? contentsOf(page.document) : []),
+    [page],
+  );
 
   useDocumentTitle(page ? `${page.emoji ? `${page.emoji} ` : ''}${pageTitle(t, page.title)}` : undefined);
   useJumpToAddress(pageId, !!page);
@@ -278,7 +296,12 @@ export function PageView({ pageId }: { pageId: string }) {
     if (page && !favourite.isPending) favourite.mutate(!page.favourite);
   });
   useShortcut('details', () => (details ? setDetails(false) : openDetails()));
-  useShortcut('reader', () => setReader(!reader));
+  useShortcut('reader', () => page?.kind !== 'whiteboard' && setReader(!reader));
+  useShortcut('boardText', () => {
+    if (page?.kind !== 'whiteboard') return;
+    if (boardText) setBoardText(false);
+    else openBoardText();
+  });
   useShortcut('review', () => {
     if (!page || !mayOpenReview(page)) return;
     if (reviewOpen) setReviewOpen(false);
@@ -305,7 +328,9 @@ export function PageView({ pageId }: { pageId: string }) {
   const canComment =
     isPublished && page.can['comment.add'] && page.features.comments && !page.comments_closed;
   return (
-    <div className={`page-layout ${showContents ? 'with-contents' : ''} ${page.full_width || page.kind === 'whiteboard' ? 'full' : ''}`}>
+    <div
+      className={`page-layout ${showContents ? 'with-contents' : ''} ${page.full_width || page.kind === 'whiteboard' ? 'full' : ''}`}
+    >
       <PageHeaderRow
         page={page}
         space={pageSpace.data}
@@ -328,6 +353,8 @@ export function PageView({ pageId }: { pageId: string }) {
             onComments={() => openComments(null)}
             onWatch={watch}
             onFavourite={() => favourite.mutate(!page.favourite)}
+            onBoardText={openBoardText}
+            onBoardDownload={(format) => board.current?.download(format)}
           />
         }
       />
@@ -383,7 +410,7 @@ export function PageView({ pageId }: { pageId: string }) {
             canExport={page.can['space.export'] ?? false}
           />
         )}
-        {page.kind === 'whiteboard' && <BoardReading page={page} />}
+        {page.kind === 'whiteboard' && <BoardReading page={page} handle={board} />}
         {hasNote && <InstanceNote place="above" />}
         {!KINDS_WITHOUT_TEXT.includes(page.kind) && (
           <DocumentView
@@ -456,6 +483,7 @@ export function PageView({ pageId }: { pageId: string }) {
       {dialog === 'template' && <SaveTemplateDialog page={page} onClose={close} />}
       {isNewKind(dialog) && <KindDialog page={page} kind={dialog} onClose={close} />}
       {details && <DetailsPanel page={page} onClose={closeDetails} />}
+      {boardText && <BoardTextPanel pageId={page.id} onClose={closeBoardText} />}
       {reviewOpen && <ReviewPanel page={page} onClose={closeReview} />}
       {threads.panel.open && (
         <CommentsPanel
