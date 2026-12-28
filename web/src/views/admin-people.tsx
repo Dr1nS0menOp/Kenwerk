@@ -522,7 +522,7 @@ export function ServiceAccounts({ me }: { me: Me }) {
   const [tokenFor, setTokenFor] = useState<string | null>(null);
   const q = useQuery({
     queryKey: ['admin-users', 'service'],
-    queryFn: () => api.get<{ users: UserDetail[] }>('/admin/users?type=service'),
+    queryFn: () => api.get<{ users: UserDetail[]; total: number }>('/admin/users?type=service'),
   });
   const create = useMutation({
     mutationFn: (name: string) => api.post('/admin/service-accounts', { name }),
@@ -567,6 +567,9 @@ export function ServiceAccounts({ me }: { me: Me }) {
             </tbody>
           </table>
         </TableBox>
+      )}
+      {q.data && q.data.users.length < q.data.total && (
+        <p className="muted">{t('admin.listCut', { shown: q.data.users.length, total: q.data.total })}</p>
       )}
       {isEmpty && (
         <EmptyState title={t('admin.serviceEmptyTitle')} action={newAccount}>
