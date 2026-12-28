@@ -158,27 +158,59 @@ func TestTheSweepShowsASaveWhosePicturePassed(t *testing.T) {
 	b.wantVersions(2)
 }
 
-// A picture that passed makes its save clean before the sweep saw it. A write through the API gives
-// that save its version first, also when the same person writes.
-func TestAWriteThroughTheAPIKeepsASaveWhosePicturePassed(t *testing.T) {
-	for _, sameWriter := range []bool{false, true} {
-		b := newScannedBoard(t)
-		token := b.take(b.editor)
-		b.editor.ok("PUT", b.path+"/working", saveOf(token, pictureBoard("pictured", "a")))
-		b.release(b.editor, token)
+// What a session left becomes a version before a write through the API replaces it, however the
+// session ended, whatever the scanner and the sweep did since, and also when the same person writes.
+// While the picture waits there can be no version, so the write is refused.
+func TestAnAPIWriteNeverReplacesWhatASessionLeft(t *testing.T) {
+	b := newScannedBoard(t)
+	released := func(token string) { b.release(b.editor, token) }
+	leaseOut := func(string) { b.lapse() }
+	refused := func(writer *user) {
+		wantRefused(writer, http.StatusConflict, "pictures_held", "PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
 		b.wantVersions(1)
 		b.scan()
-		writer := b.owner
-		if sameWriter {
-			writer = b.editor
-		}
-		writer.ok("PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
-		b.wantVersions(2)
-		if author, _ := b.wantInVersion(2, "pictured"); author != b.editor.id {
-			t.Errorf("version 2 is by %s", author)
-		}
-		b.wantShown("over")
 	}
+	passed := func(*user) { b.scan() }
+	swept := func(*user) { b.scan(); b.sweep() }
+	for _, c := range []struct {
+		name  string
+		end   func(token string)
+		since func(writer *user)
+	}{
+		{"released, the picture waits", released, refused},
+		{"released, the picture passed", released, passed},
+		{"released, the picture passed and the sweep ran", released, swept},
+		{"the lease ran out, the picture waits", leaseOut, refused},
+		{"the lease ran out, the picture passed", leaseOut, passed},
+		{"the lease ran out, the picture passed and the sweep ran", leaseOut, swept},
+	} {
+		for _, writer := range []*user{b.editor, b.owner} {
+			t.Logf("%s, and %s writes", c.name, writer.id)
+			b.addBoard()
+			token := b.take(b.editor)
+			b.editor.ok("PUT", b.path+"/working", saveOf(token, pictureBoard("pictured", "a")))
+			c.end(token)
+			c.since(writer)
+			writer.ok("PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
+			b.wantVersions(2)
+			if author, _ := b.wantInVersion(2, "pictured"); author != b.editor.id {
+				t.Errorf("version 2 is by %s", author)
+			}
+			b.wantShown("over")
+		}
+	}
+}
+
+// A write through the API that waits for a picture is not replaced either, not even by its writer.
+func TestAWriteThatWaitsForAPictureIsNotReplacedByItsWriter(t *testing.T) {
+	b := newScannedBoard(t)
+	b.owner.ok("PUT", b.path+"/diagram", map[string]any{"diagram": pictureBoard("pictured", "a")})
+	over := map[string]any{"diagram": drawingOf("over")}
+	wantRefused(b.owner, http.StatusConflict, "pictures_held", "PUT", b.path+"/diagram", over)
+	b.scan()
+	b.owner.ok("PUT", b.path+"/diagram", over)
+	b.wantInVersion(2, "pictured")
+	b.wantShown("over")
 }
 
 // While a picture waits or was rejected, its save is in no version, so nothing replaces it but the
