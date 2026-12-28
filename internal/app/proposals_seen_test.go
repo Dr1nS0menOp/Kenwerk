@@ -80,6 +80,30 @@ func TestAProposalThatMovedToAnotherSentenceIsNotDecided(t *testing.T) {
 	i.wantRunRefused(i.with, assistant, asked, "proposals_changed")
 }
 
+// The proposed words can be all that a cell of a table holds. The row says what they are about.
+func TestAProposalThatMovedToAnotherRowIsNotDecided(t *testing.T) {
+	i, service := newTogether(t)
+	table := func(cells ...map[string]any) map[string]any {
+		rows := []any{}
+		for n, one := range cells {
+			row := []any{}
+			for _, doc := range []map[string]any{para([]string{"Plan A", "Plan B"}[n]), one} {
+				row = append(row, map[string]any{"type": "tableCell", "content": doc["content"]})
+			}
+			rows = append(rows, map[string]any{"type": "tableRow", "content": row})
+		}
+		return map[string]any{"type": "doc", "content": []any{map[string]any{"type": "table", "content": rows}}}
+	}
+	approved := proposingWords(proposalID(1), i.anna.id, "approved")
+	block := approved["content"].([]any)[0].(map[string]any)
+	block["content"] = block["content"].([]any)[1:]
+	empty := map[string]any{"content": []any{map[string]any{"type": "paragraph"}}}
+	service.typed(i.page, table(approved, empty), 1, i.anna.id)
+	assistant, asked := i.asksToAccept(i.with)
+	service.typed(i.page, table(empty, approved), 1, i.anna.id)
+	i.wantRunRefused(i.with, assistant, asked, "proposals_changed")
+}
+
 func TestOtherWordsOfThePageMayChangeWhileARequestWaits(t *testing.T) {
 	i, service := typedTwo(t)
 	other := proposing(added(proposalID(3), i.anna.id))
