@@ -4646,7 +4646,7 @@ mutate "a page with no new version is priced as a page of a set" internal/publis
 # Spec 073 (wave PB4): a draft space started from a space with content, the space-wide
 # verification, the weekly check and what PB2 and PB3 left for it.
 mutate "the draft space receives a view-only grant" internal/permissions/start.go \
-  's.replace("\t\tif !slices.ContainsFunc(perms, ", "\t\tif false \x26\x26 !slices.ContainsFunc(perms, ")' $app -run '^TestAReaderOfTheOldSpaceNeverReachesTheDraftsAfterAStart$'
+  's.replace("\t\tif !slices.ContainsFunc(h.perms, ", "\t\tif false \x26\x26 !slices.ContainsFunc(h.perms, ")' $app -run '^TestAReaderOfTheOldSpaceNeverReachesTheDraftsAfterAStart$'
 mutate "a copy loses the restriction of its page" internal/pages/start_copy.go \
   's.replace("\tif err := copyRestrictions(ctx, tx, src.ID, target.ID); err != nil {", "\tif err := error(nil); err != nil {")' $app -run '^TestAReaderOfTheOldSpaceNeverReachesTheDraftsAfterAStart$'
 mutate "a page is paired out of step after the start" internal/publishing/start.go \
