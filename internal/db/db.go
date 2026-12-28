@@ -364,6 +364,19 @@ func GrantApp(ctx context.Context, owner *pgxpool.Pool, role string) error {
 	})
 }
 
+// LacksRights reports whether role misses the right to read any table, which GrantApp gives on
+// all of them at once. It is so when the process that migrates stopped before GrantApp.
+func LacksRights(ctx context.Context, owner Querier, role string) (bool, error) {
+	var lacks bool
+	err := owner.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_class
+		WHERE relnamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ('public', 'ops'))
+		AND relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT has_table_privilege($1::name, oid, 'SELECT'))`, role).Scan(&lacks)
+	if err != nil {
+		return false, fmt.Errorf("db: read the rights of the application role: %w", err)
+	}
+	return lacks, nil
+}
+
 // RoleOf returns the user name in a connection URL.
 func RoleOf(url string) (string, error) {
 	cfg, err := pgxpool.ParseConfig(url)

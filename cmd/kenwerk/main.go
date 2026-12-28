@@ -527,6 +527,10 @@ func cmdCreateAdmin(ctx context.Context, args []string, stdin io.Reader, stdout 
 // requireMigrated refuses a database whose migrations of this release have not run yet.
 func requireMigrated(ctx context.Context, q db.Querier, migs []db.Migration) error {
 	st, err := db.Status(ctx, q, migs)
+	if errors.Is(err, db.ErrNotGranted) {
+		return errors.New("this database role may not read the tables yet: wait until the backup service is done " +
+			"migrating (docker compose logs backup), then try again")
+	}
 	if err != nil {
 		return err
 	}

@@ -114,10 +114,7 @@ const (
 // that does not migrate waits until another process did (spec 070).
 func (a *App) prepareSchema(ctx context.Context) error {
 	if !a.cfg.MigrateOnStart {
-		if err := db.CheckCompatible(ctx, a.pools.For(ctx), a.migrations); err != nil {
-			return err
-		}
-		return a.waitForMigrations(ctx)
+		return waitForRights(a.useMigrated(ctx))
 	}
 	return a.asOwner(ctx, func(owner *pgxpool.Pool) error {
 		// The checks run under the migration lock: before it, a node that starts while another
@@ -129,6 +126,26 @@ func (a *App) prepareSchema(ctx context.Context) error {
 		// A database restored into a fresh one lost what 0050 set, though it is recorded.
 		return db.ApplySessionSettings(ctx, owner)
 	})
+}
+
+// useMigrated checks that a node that does not migrate may use the database as it is.
+func (a *App) useMigrated(ctx context.Context) error {
+	if err := db.CheckCompatible(ctx, a.pools.For(ctx), a.migrations); err != nil {
+		return err
+	}
+	return a.waitForMigrations(ctx)
+}
+
+// waitForRights turns a database this node may not read yet into a refusal, so the node waits
+// for the process that migrates, which gives the rights last. Any other error stays as it is.
+func waitForRights(err error) error {
+	if !errors.Is(err, db.ErrNotGranted) {
+		return err
+	}
+	return &UpgradeRefused{Problems: []UpgradeProblem{{ProblemMigrations,
+		"the database role of this node may not read the tables yet: the process that migrates gives it its rights " +
+			"when it is done, in Compose the backup service (docker compose logs backup). If this stays, check that " +
+			"both name the same application role, or give the rights by hand: " + composeMigrate}}}
 }
 
 // waitForMigrations refuses a database whose expand migrations of this release have not run,

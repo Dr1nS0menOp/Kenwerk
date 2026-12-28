@@ -4297,7 +4297,13 @@ mutate "the way back restores a safety backup the worker never made" internal/re
 mutate "a server without the owner tries to migrate" internal/config/config.go \
   's.replace("return !c.MigrateOnStart \x26\x26 c.MigrateDatabaseURL == \"\"", "return false")' ./internal/config/ -run TestOnlyAProcessWithoutTheOwnerThatDoesNotMigrateLeavesMigrations
 mutate "a server that does not migrate serves an unmigrated database" internal/app/upgrade.go \
-  's.replace("\t\treturn a.waitForMigrations(ctx)\n", "\t\treturn nil\n")' $app -run TestAServerWithoutTheOwnerWaitsUntilTheBackupServiceMigrated
+  's.replace("\treturn a.waitForMigrations(ctx)\n", "\treturn nil\n")' $app -run TestAServerWithoutTheOwnerWaitsUntilTheBackupServiceMigrated
+mutate "a server stops on a database it has no rights on yet" internal/app/upgrade.go \
+  's.replace("return waitForRights(a.useMigrated(ctx))", "return a.useMigrated(ctx)")' $app -run TestAServerWaitsWhileTheBackupServiceHasNotGrantedItsRightsYet
+mutate "the backup service never gives rights an earlier round left out" internal/app/tend.go \
+  's.replace("if err != nil || !lacks {", "if err != nil || !lacks || true {")' $app -run TestTheBackupServiceGivesTheRightsAnInterruptedRoundLeftOut
+mutate "create-admin does not say to wait for the rights of the application role" cmd/kenwerk/main.go \
+  's.replace("if errors.Is(err, db.ErrNotGranted) {", "if false {")' ./cmd/kenwerk/ -run TestCreateAdminSaysToWaitWhileTheBackupServiceMigrates
 mutate "a server without the owner runs contract migrations" internal/app/ops.go \
   's.replace("\tif a.cfg.LeavesMigrations() {\n\t\treturn 0, nil\n\t}\n", "")' $app -run TestContractMigrationsRunInTheBackupServiceAfterTheGrace
 mutate "the server's checkpoint job fails once the backup service signs" internal/app/ops.go \

@@ -20,9 +20,13 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kenwerk_owner -d kenwerk"]
+      # Over TCP: while it makes a new database, the image runs a server for itself that listens
+      # on a socket only, and the others would start before the real one does.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U kenwerk_owner -d kenwerk"]
       interval: 5s
       retries: 10
+      # Making a new database takes minutes on a slow disk; a pass ends this at once.
+      start_period: 3m
 
   # Every optional service below, behind a profile, keeps the rules of spec 115, D1: a network
   # of its own that only the app shares and that has no way out, no port, no volume, read-only,
