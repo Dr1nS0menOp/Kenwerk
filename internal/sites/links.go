@@ -53,7 +53,7 @@ func (s *Service) requireLinks(ctx context.Context) error {
 	if !limits.PublicLinks || s.options.PublishDir == "" {
 		return apperr.Conflict("links_off", "Public links are off on this instance. An administrator can turn them on.")
 	}
-	return s.requireOwnFolder()
+	return nil
 }
 
 func (s *Service) requirePublisher(ctx context.Context, q db.Querier, c identity.Caller, pageID uuid.UUID) (uuid.UUID, error) {
@@ -152,6 +152,9 @@ func (s *Service) MakeLink(ctx context.Context, c identity.Caller, pageID uuid.U
 	if err != nil {
 		return Link{}, err
 	}
+	if err := markLink(ctx, s.pool, token); err != nil {
+		return Link{}, err
+	}
 	shown, err := s.buildLink(ctx, pageID, token)
 	if err != nil {
 		_ = os.RemoveAll(s.linkFolder(token))
@@ -191,6 +194,9 @@ func (s *Service) storeLink(ctx context.Context, c identity.Caller, l liveLinkRo
 		// it, and a contract migration after that empties the column (migration 0089).
 		if _, err := tx.Exec(ctx, `INSERT INTO public_links (id, page_id, version, token, token_hash, created_by, files) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			ids.New(), l.page, l.version, token, hashOfToken(token), c.UserID, l.files); err != nil {
+			return err
+		}
+		if err := endLinkBuild(ctx, tx, token); err != nil {
 			return err
 		}
 		return recordLink(ctx, tx, c, "public_link.created", l.page, l.space, l.version)
@@ -332,24 +338,28 @@ func (s *Service) enforceLinks(ctx context.Context) error {
 	return s.removeOrphanLinks(ctx)
 }
 
-// removeOrphanLinks removes folders no row speaks for: the row of a purged page is gone.
+// removeOrphanLinks removes the folders of links made here that no row speaks for: the row of a
+// purged page is gone. A link that is being made has no row yet, so it is left alone until its
+// making can only have been cut off.
 func (s *Service) removeOrphanLinks(ctx context.Context) error {
 	if s.options.PublishDir == "" {
 		return nil
 	}
-	if own, err := s.ownsFolder(); err != nil || !own {
-		return err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+linkHash+` FROM public_links WHERE withdrawn_at IS NULL`)
+	rows, err := s.pool.Query(ctx, `SELECT mark FROM public_folders
+		WHERE length(mark) > $1 AND (building_since IS NULL OR building_since < now() - $2::interval)
+		EXCEPT SELECT encode(`+linkHash+`, 'hex') FROM public_links WHERE withdrawn_at IS NULL`, siteMark, buildAbandoned.String())
 	if err != nil {
 		return err
 	}
-	hashes, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
-	if err != nil {
+	marks, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(marks) == 0 {
 		return err
 	}
-	live := hashSet(hashes)
-	return s.removeLinkFolders(func(hash string) bool { return !live[hash] })
+	gone := make(map[string]bool, len(marks))
+	for _, mark := range marks {
+		gone[mark] = true
+	}
+	return s.removeLinkFolders(func(hash string) bool { return gone[hex.EncodeToString([]byte(hash))] })
 }
 
 // buildLink writes the page into its folder, by the rules of a site that shows no names.

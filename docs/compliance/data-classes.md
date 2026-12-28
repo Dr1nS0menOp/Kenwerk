@@ -171,6 +171,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `public_sites` | Pub, P | Pub: `name`, `address`, `language`, `accent`. P: `created_by` |
 | `public_site_pages`, `public_site_builds` | O | |
 | `public_links` | S, P | S: `token`. P: `created_by`. `files` holds ids and version numbers of the files a link shows |
+| `public_folders` | O | The end of the id of each site that was made, and the hash of the address of each link |
 
 ### Messages, events and automation
 

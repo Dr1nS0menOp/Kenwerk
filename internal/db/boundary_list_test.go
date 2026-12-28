@@ -212,6 +212,7 @@ var tableOwners = map[string]string{
 	"public_site_pages":  "internal/sites",
 	"public_site_builds": "internal/sites",
 	"public_links":       "internal/sites",
+	"public_folders":     "internal/sites",
 
 	// platform: analytics, automation, webhooks, outward calls.
 	"page_view_days":          "internal/analytics",

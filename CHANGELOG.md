@@ -13,8 +13,8 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - A controlled page that is withdrawn because its review was not done in time leaves its site and its link at once
 - A site that cannot be built again in time without a page that closed is taken down until that build is done, and does not keep other sites and links waiting
 - A file that is deleted, also for good, moved to another page or rejected by the virus scanner leaves the site at once. A public link that shows it is withdrawn
-- The folder for public sites belongs to one installation. A file in it, `.kenwerk-installation`, says which. Another installation builds and removes nothing there, and says so
-- Upgrade impact: the first installation that starts with this release takes the folder in `KENWERK_PUBLISH_DIR`, and removes sites and links in it that it does not know. When two installations share it, give each a folder of its own first
+- In the folder for public sites, an installation removes only what it made there itself. When it starts, its log says which other sites, and how many other links, are in that folder
+- Upgrade impact: look in the log after the first start. A site or a link that it reports as not made by this installation stays public until you remove its folder yourself
 
 ### New: draw on a whiteboard (spec 128, wave WB3)
 - With the experimental part Whiteboards on, **Whiteboard** is in the create menus, and **Edit** opens a board to draw on in draw.io: notes, shapes, arrows and text. What you draw is saved by itself; **Done** saves the last of it and lets the next person draw

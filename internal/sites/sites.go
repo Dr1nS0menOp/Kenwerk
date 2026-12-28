@@ -75,7 +75,6 @@ type Site struct {
 type Options struct {
 	PublishDir string // empty = no sites on this instance
 	Origin     string // the instance's own address, which no site may hold
-	InstanceID uuid.UUID
 	Log        *slog.Logger
 }
 
@@ -132,7 +131,7 @@ func (s *Service) requireEnabled(ctx context.Context) error {
 	if !limits.PublicSites || s.options.PublishDir == "" {
 		return apperr.Conflict("sites_off", "Public sites are off on this instance. An administrator can turn them on.")
 	}
-	return s.requireOwnFolder()
+	return nil
 }
 
 // Input is what a person sets on a site.
@@ -241,6 +240,9 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, spaceID uuid.UU
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+siteColumns,
 			id, spaceID, in.Name, in.Address, targetFor(in.Name, id), in.Language, in.Accent, in.ShowNames, in.SearchEngines, in.UpdateMode, c.UserID))
 		if err != nil {
+			return err
+		}
+		if err := markSite(ctx, tx, out.Target); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "site.created", out, map[string]any{"name": in.Name})
