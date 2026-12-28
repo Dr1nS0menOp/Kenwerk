@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // A small client-side router. About a dozen screens do not justify a dependency.
-import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from 'react';
 
 const listeners = new Set<() => void>();
 
@@ -44,6 +44,33 @@ export function navigate(to: string, replace = false): void {
   if (window.location.hash && window.location.pathname === page) {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }
+}
+
+/**
+ * Keeps the screen while `held` when a person goes back in the browser, and calls `onBack` to ask
+ * first; `window.history.back()` then goes back after all. Closing or reloading the tab is warned by
+ * the browser itself.
+ */
+export function useHoldBack(held: boolean, onBack: () => void): void {
+  const ask = useRef(onBack);
+  ask.current = onBack;
+  useEffect(() => {
+    if (!held) return;
+    const address = window.location.href;
+    // Heard before the router, which would already show the screen of the other address.
+    const back = (e: PopStateEvent) => {
+      e.stopImmediatePropagation();
+      window.history.pushState(null, '', address);
+      ask.current();
+    };
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('popstate', back, { capture: true });
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('popstate', back, { capture: true });
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [held]);
 }
 
 /**

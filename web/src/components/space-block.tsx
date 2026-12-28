@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type BlogPost, type Me, type PageSummary, type Shortcut, type Space } from '../api';
 import { useCapabilities } from '../capabilities';
-import { itemGroups, type ItemEntry } from '../create-catalogue';
+import { aiMenuOf, itemGroups, type ItemEntry } from '../create-catalogue';
 import { mayCreate } from '../create-permission';
 import { pageTitle } from '../page-name';
 import { Link, navigate, useLocation } from '../router';
@@ -425,7 +425,7 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
   const under = parent ?? home;
   const close = () => setMaking(null);
   // One catalogue feeds this menu and the top bar's (SPC-163, SPC-164).
-  const ai = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') }).data?.ai ?? { state: 'none' };
+  const ai = aiMenuOf(useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') }).data);
   const groups = itemGroups({ can: space.can, databasesOn: databases, ai: ai.state });
   const createItems =
     groups.length > 0 ? (

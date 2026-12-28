@@ -13,10 +13,13 @@ import (
 	"github.com/kenwerk/kenwerk/internal/ids"
 )
 
-// The refusals of the limits. Nothing was sent when one of them is given.
+// ErrAllPlacesTaken refuses a request while the AI writes as many as it may at once, on this node or in
+// the installation. Nothing was sent.
+var ErrAllPlacesTaken = apperr.TooMany("ai_all_busy", "The AI is busy with the requests of others. Try again in a moment.")
+
+// The other refusals of the limits. Nothing was sent when one of them is given.
 var (
 	errAlreadyWriting = apperr.TooMany("ai_already_writing", "The AI is still writing your previous request. Wait for it or stop it first.")
-	errAllPlacesTaken = apperr.TooMany("ai_all_busy", "The AI is busy with the requests of others. Try again in a moment.")
 	errDayUsed        = apperr.TooMany("ai_day_used", "You have used the requests to the AI that you may make in a day. Try again later.")
 	errChangedSince   = apperr.Conflict("ai_changed", "An administrator just changed the AI connection. Nothing was sent. Open this again.")
 )
@@ -52,7 +55,7 @@ func (s *Service) reserve(ctx context.Context, person uuid.UUID, conn Connection
 		case today >= daily:
 			return errDayUsed
 		case running >= atOnce:
-			return errAllPlacesTaken
+			return ErrAllPlacesTaken
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO ai_requests (id, user_id, started_at, running_until)
 			VALUES ($1, $2, clock_timestamp(), clock_timestamp() + make_interval(secs => $3))`, id, person, placeHeld.Seconds())

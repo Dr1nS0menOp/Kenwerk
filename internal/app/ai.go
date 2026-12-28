@@ -20,5 +20,6 @@ func (a *App) useAI() {
 		lock = environmentLock(aiKeySetting, a.startedWith)
 	}
 	a.ai = ai.NewService(a.pools, ai.Options{Sealer: a.keyring, Outward: outward.NewService(a.pools, a.ruleCallOptions()),
-		Identity: a.identity, Pages: a.pages, EnvironmentKey: a.cfg.AIKey, KeyLock: lock, Log: a.log})
+		Identity: a.identity, Pages: a.pages, EnvironmentKey: a.cfg.AIKey, EnvironmentAddress: a.cfg.AIAddress,
+		KeyLock: lock, MarkdownPlaces: a.markdownPlaces, Log: a.log})
 }

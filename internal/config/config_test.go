@@ -312,6 +312,35 @@ func TestOneInstallationHasOneOfficeConverter(t *testing.T) {
 	}
 }
 
+func loadAI(key, address string) (Config, error) {
+	return Load(env(map[string]string{"KENWERK_DATABASE_URL": "postgres://x", "KENWERK_PUBLIC_URL": "https://wiki.example.com",
+		"KENWERK_AI_KEY": key, "KENWERK_AI_ADDRESS": address}))
+}
+
+func TestAKeyOfTheAINeedsTheServerItBelongsTo(t *testing.T) {
+	if _, err := loadAI("k", ""); err == nil || !strings.Contains(err.Error(), "AI_ADDRESS") {
+		t.Fatalf("a key without an address must refuse the start, got %v", err)
+	}
+	for _, address := range []string{"ai.example.com/v1", "ftp://ai.example.com", "https://", "https://me:hidden@ai.example.com",
+		"https://ai.example.com?q=hidden", "https://ai.example.com#hidden", "https://ai.example.com:hidden"} {
+		_, err := loadAI("k", address)
+		if err == nil || !strings.Contains(err.Error(), "AI_ADDRESS") || strings.Contains(err.Error(), "hidden") {
+			t.Errorf("%s: got %v", address, err)
+		}
+	}
+}
+
+func TestAnAddressOfTheAIIsReadWithAndWithoutItsKey(t *testing.T) {
+	for key, address := range map[string]string{"k": "https://ai.example.com/v1", "": ""} {
+		if c, err := loadAI(key, address); err != nil || c.AIKey != key || c.AIAddress != address {
+			t.Errorf("key %q and address %q: %+v %v", key, address, c, err)
+		}
+	}
+	if _, err := loadAI("", "https://ai.example.com/v1"); err != nil {
+		t.Errorf("an address alone does nothing and refuses nothing, got %v", err)
+	}
+}
+
 func TestTheDrawingServiceIsOptionalAndNeverOurOwnOrigin(t *testing.T) {
 	load := func(address string) (Config, error) {
 		return Load(env(map[string]string{

@@ -41,6 +41,7 @@ const (
 	ActionConnectionRemoved  = "ai_connection.removed"
 	ActionConnectionSwitched = "ai_connection.switched"
 	ActionConnectionChecked  = "ai_connection.checked"
+	ActionNoticeAccepted     = "ai.notice_accepted"
 	ActionRequestStarted     = "ai.request_started"
 	ActionRequest            = "ai.request"
 )
@@ -56,6 +57,8 @@ const (
 	// placeHeld is how long a request holds its place when its node stopped: longer than the request
 	// and what follows it can last (D88).
 	placeHeld = 3 * time.Minute
+	// maxConvertWait is how long a whole answer waits for a place to become a page.
+	maxConvertWait = 15 * time.Second
 	// closingTimeout bounds what is stored after a request ended, also when its person left.
 	closingTimeout = 10 * time.Second
 )
@@ -80,12 +83,16 @@ type Options struct {
 	Identity Identity
 	Pages    Pages
 	// EnvironmentKey is KENWERK_AI_KEY; when KeyLock is set it wins over the stored key, and the form
-	// shows it locked.
-	EnvironmentKey string
-	KeyLock        *settings.Lock
+	// shows it locked. It belongs to the server of EnvironmentAddress, KENWERK_AI_ADDRESS, and goes
+	// to no other one.
+	EnvironmentKey     string
+	EnvironmentAddress string
+	KeyLock            *settings.Lock
 	// Client replaces the fenced client of a connection; only tests set it, to reach a fake provider.
 	Client func(base *url.URL, internal bool) *http.Client
-	Log    *slog.Logger
+	// MarkdownPlaces holds a place for every text being converted, shared with what people paste.
+	MarkdownPlaces chan struct{}
+	Log            *slog.Logger
 }
 
 // Service keeps the connection and runs the requests.
@@ -96,6 +103,8 @@ type Service struct {
 	checking chan struct{}
 	// timeout is writeTimeout; tests shorten it.
 	timeout time.Duration
+	// convertWait is maxConvertWait; tests shorten it.
+	convertWait time.Duration
 }
 
 // NewService builds the service.
@@ -103,7 +112,10 @@ func NewService(pool db.Pool, o Options) *Service {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Service{pool: pool, o: o, checking: make(chan struct{}, 1), timeout: writeTimeout}
+	if o.MarkdownPlaces == nil {
+		o.MarkdownPlaces = make(chan struct{}, 1)
+	}
+	return &Service{pool: pool, o: o, checking: make(chan struct{}, 1), timeout: writeTimeout, convertWait: maxConvertWait}
 }
 
 // provider is the adapter of a connection, whose calls go through the fence of internal/outward.

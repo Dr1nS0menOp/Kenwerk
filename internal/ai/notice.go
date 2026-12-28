@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -65,11 +66,16 @@ func (s *Service) Accept(ctx context.Context, c identity.Caller, notice uuid.UUI
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO ai_acceptances (user_id, connection_id, notice_id)
-		SELECT $1, id, notice_id FROM ai_connections WHERE id = $2 AND notice_id = $3
-		ON CONFLICT (user_id, connection_id) DO UPDATE SET notice_id = EXCLUDED.notice_id, accepted_at = now()`, c.UserID, conn.ID, notice)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errChangedSince
-	}
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO ai_acceptances (user_id, connection_id, notice_id)
+			SELECT $1, id, notice_id FROM ai_connections WHERE id = $2 AND notice_id = $3
+			ON CONFLICT (user_id, connection_id) DO UPDATE SET notice_id = EXCLUDED.notice_id, accepted_at = now()`, c.UserID, conn.ID, notice)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errChangedSince
+		}
+		return recordConnection(ctx, tx, c, ActionNoticeAccepted, conn.ID, map[string]any{"notice_id": notice, "host": hostOf(conn)})
+	})
 }

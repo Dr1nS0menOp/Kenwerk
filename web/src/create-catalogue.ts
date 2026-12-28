@@ -3,8 +3,14 @@
 // the plus of the Content heading and the arrow of the top bar, so they never disagree. The
 // server decides what a person may make (spec 045); this only keeps the menus from offering what
 // it would refuse, and an entry the person may not use is absent, never greyed out (NAV-004).
-import type { AIMenu } from './api';
+import type { AIMenu, Me } from './api';
 import { mayCreate } from './create-permission';
+
+/**
+ * What the menus show of the AI. A node of the release before says nothing of it, also while an
+ * upgrade runs beside it, and then there is none.
+ */
+export const aiMenuOf = (me: Pick<Me, 'ai'> | undefined): AIMenu => me?.ai ?? { state: 'none' };
 
 /** Where a system administrator connects an AI. */
 export const AI_SECTION_PATH = '/admin/ai-model';
