@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
 
@@ -38,56 +39,98 @@ func TestADecisionByTheServerLocksTheProposalsOfTheTextInTheOrderOfTheirIDs(t *t
 	p.wantState(last.id, "rejected")
 }
 
-// Whatever else happens on the page at the same moment, each request gets an answer that fits, and
-// none ends in an error of the server, which is what a deadlock would give.
-func TestDecisionsByTheServerRunBesideEverythingElseOnAPage(t *testing.T) {
-	i, service := typedTwo(t)
-	marks := []proposalMark{added(proposalID(1), i.anna.id), added(proposalID(2), i.anna.id), added(proposalID(3), i.anna.id), added(proposalID(4), i.anna.id)}
-	service.typed(i.page, proposing(marks...), 1, i.anna.id)
-	send := func(u *user, method, path string, body map[string]any) func() int {
-		raw := mustJSON(t, body)
-		return func() int { return i.with.statusOf(u, method, path, raw) }
-	}
-	store := func() int {
-		body := heldState{Title: "Page", Base: 1, Document: []byte(mustJSON(t, proposing(marks...)))}.body()
-		body["authors"] = []string{i.anna.id}
-		status, _ := service.call("PUT", i.page, "", body)
-		return status
-	}
-	kinds := map[string]func() int{
-		"a decision by the server": send(i.bruno, "POST", decisionsPath(i.page), asking([]string{proposalID(1)}, []string{proposalID(3)}, nil)),
-		"another decision":         send(i.owner, "POST", decisionsPath(i.page), asking([]string{proposalID(4)}, []string{proposalID(2)}, nil)),
-		"a report of an editor":    send(i.anna, "POST", decisionsPath(i.page), reported([]string{proposalID(4), proposalID(1)}, nil, nil)),
-		"a store of typing":        store,
-		"a publish": send(i.owner, "POST", "/api/v1/pages/"+i.page+"/publish",
-			map[string]any{"title": "Page", "document": para("Published."), "base_version": 1}),
-	}
+// answerAtOnce is one answer to one of many requests at the same moment.
+type answerAtOnce struct {
+	what, out string
+	status    int
+}
+
+// atOnce sends every request at the same moment and gives the answers.
+func atOnce(requests map[string][]func() (int, string)) []answerAtOnce {
 	var mu sync.Mutex
-	got := map[string][]int{}
+	var got []answerAtOnce
 	var all sync.WaitGroup
-	for name, request := range kinds {
-		for range 6 {
+	for what, list := range requests {
+		for _, request := range list {
 			all.Go(func() {
-				status := request()
+				status, out := request()
 				mu.Lock()
 				defer mu.Unlock()
-				got[name] = append(got[name], status)
+				got = append(got, answerAtOnce{what: what, status: status, out: out})
 			})
 		}
 	}
 	all.Wait()
-	wantNoServerErrors(t, got)
+	return got
 }
 
-func wantNoServerErrors(t *testing.T, got map[string][]int) {
-	t.Helper()
-	for name, statuses := range got {
-		for _, status := range statuses {
-			if status < http.StatusOK || status == http.StatusInternalServerError {
-				t.Errorf("%s: %v", name, statuses)
-				break
-			}
+// besideDecisions are what people and the editing service do on a page of i that holds the proposals of
+// marks, beside the decisions of the server: all that locks the page, its texts or its proposals.
+func (i installation) besideDecisions(service *editingService, marks []proposalMark) map[string][]func() (int, string) {
+	other, _ := i.owner.space("ELS")
+	for _, u := range []*user{i.anna, i.bruno} {
+		i.owner.grant(other, "user", u.id, permissions.TemplateEditor)
+	}
+	page := "/api/v1/pages/" + i.page
+	send := func(u *user, method, path string, body any) func() (int, string) {
+		return func() (int, string) { return u.do(method, path, body) }
+	}
+	store := func() (int, string) {
+		body := heldState{Title: "Page", Base: 1, Document: []byte(mustJSON(i.e.t, proposing(marks...)))}.body()
+		body["authors"] = []string{i.anna.id}
+		status, out := service.call("PUT", i.page, "", body)
+		return status, string(out)
+	}
+	requests := map[string][]func() (int, string){}
+	for n := range marks {
+		one, last := []string{marks[n].id}, []string{marks[len(marks)-1-n].id}
+		space := []string{i.space, other}[n%2]
+		for what, request := range map[string]func() (int, string){
+			"a decision by the server": send(i.bruno, "POST", decisionsPath(i.page), asking(one, nil, nil)),
+			"a report of an editor":    send(i.anna, "POST", decisionsPath(i.page), reported(nil, last, nil)),
+			"a publish": send(i.owner, "POST", page+"/publish",
+				map[string]any{"title": "Page", "document": para("Published."), "base_version": 1, "overwrite": true}),
+			"a new title":             send(i.owner, "PATCH", page, map[string]any{"title": "Again"}),
+			"a version put back":      send(i.owner, "POST", page+"/versions/1/restore", map[string]any{}),
+			"a store of typing":       store,
+			"a move to another space": send(i.owner, "POST", page+"/move", map[string]any{"space_id": space}),
+		} {
+			requests[what] = append(requests[what], request)
 		}
+	}
+	requests["the trash"] = append(requests["the trash"], send(i.owner, "DELETE", page, nil))
+	requests["back from the trash"] = append(requests["back from the trash"], send(i.owner, "POST", "/api/v1/trash/"+i.page+"/restore", map[string]any{}))
+	return requests
+}
+
+// Whatever else happens on the page at the same moment, each request gets an answer that fits, and
+// none ends in an error of the server, which is what a deadlock would give. The service hands the answer
+// to a store on as its own, so what the API said to it counts as well.
+func TestDecisionsByTheServerRunBesideEverythingElseOnAPage(t *testing.T) {
+	i, service := typedTwo(t)
+	var marks []proposalMark
+	for n := 1; n <= 8; n++ {
+		marks = append(marks, added(proposalID(n), i.anna.id))
+	}
+	service.typed(i.page, proposing(marks...), 1, i.anna.id)
+	got := atOnce(i.besideDecisions(service, marks))
+	late := 0
+	for _, out := range service.answers {
+		got = append(got, answerAtOnce{what: "a store with a decision", out: out})
+		late += strings.Count(out, "decision_too_late")
+	}
+	unreachable := 0
+	for _, a := range got {
+		if a.status == http.StatusInternalServerError || strings.Contains(a.out, `"code":"internal`) {
+			t.Errorf("%s: %d %s", a.what, a.status, a.out)
+		}
+		if a.status == http.StatusServiceUnavailable && !strings.Contains(a.out, `"code":"busy"`) {
+			unreachable++
+		}
+	}
+	// Only a computer that is too slow for the time a decision has explains such an answer.
+	if unreachable > late {
+		t.Errorf("%d answers say that the service gave none, and %d decisions came too late: %v", unreachable, late, service.answers)
 	}
 }
 
