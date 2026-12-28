@@ -768,6 +768,26 @@ What an approval guarantees at the moment it is given, made exact.
 - **D73. The end-to-end test approves a public link, a route that answers with a secret outside Administration,** so it needs no second factor and no change of the instance's switches that other tests and pictures depend on. The flow of the spec's "End-to-end" through `/mcp` and Administration stays for MC6.
 - **D74. A connection and its code are made in one transaction** (wave FX28, 2026-12-25). An approval that gets no code, such as one that was sent before, leaves no connection, no audit event and no mail, and the app is told in its redirect address. The connection of the first approval goes on.
 
+## Built in wave FX56: what Markdown cannot hold
+
+An assistant reads and writes pages as Markdown, and Markdown has no notation for much of what a page holds. Nothing may change its meaning or disappear without a word.
+
+- **Merged table cells.** A merged cell is written once, in its first place. Every other place it covers holds `{merged left}` (the value is to the left) or `{merged up}` (the value is above). So each value stays under its own column and in its own row, also in header rows and for a cell over columns and rows at once. Reading the same text back gives the same merges. A table without merged cells is written as before.
+- **The content of a cell stays on the line of its row.** A line break, a second paragraph, a list item or a line of code follows after `<br>`. `<br>` in Markdown is read as a line break.
+- **Footnotes.** Kenwerk has none. The mark `[^1]` stays in the text, and the note becomes a paragraph that starts with `[^1]:`, where it was written. Before, a note of one word or one address was read as the definition of a link and was lost.
+- **What cannot be kept is said when Markdown is read:** a footnote, an address no link uses, the tooltip of a link, how columns line up, words after the language of a code block, values beyond the header of a table, and a merge mark that follows no cell. `create_page`, `update_page` and `add_comment` answer them as `warnings`; `POST /api/v1/markdown/document` answers `warnings` beside `document`.
+- **What a page holds and its Markdown does not:** `get_page` and `get_page_version` list it in `not_in_markdown`, with numbers, such as `charts: 2`. The field is absent when nothing is left out.
+- **What a write took away:** `update_page` compares the page before with the page after. When there are fewer merged cells, charts, mentions or other parts of that list, a warning says how many there were and are, and which version still has them.
+- **Text stays text.** Backslashes and entities belong to the notation. They are taken away when Markdown is read, and written where words look like an entity, so a page read and written back several times keeps its words. A paragraph that starts like a heading, a quote or a list gets a backslash and stays a paragraph.
+
+The export to files uses the same writer, so its tables carry the same marks, and the import reads them.
+
+### Decided on the product owner's behalf on 2026-12-28, may be overruled
+
+- **D75. A merged cell is marked in words of our own, not with an HTML table.** A table in HTML keeps the merges too, but an assistant that changes one cell would have to rewrite HTML, and our reader takes no HTML tables. The marks keep the table a Markdown table, line by line. Text in a cell that is the same as a mark is written with a backslash, so it stays text.
+- **D76. A write that loses something is not refused, it is reported.** An assistant may mean to remove a chart. The version before stays in the history, and the warning names it.
+- **D77. A document writes at most 50,000 merge marks.** A few cells can each claim a thousand columns and rows. A table that goes over the limit is written without marks, with a line above it that says so.
+
 ## Decided on the product owner's behalf on 2026-11-22, may be overruled (study)
 
 - **D1. Both OAuth and personal tokens.** OAuth for remote clients over HTTP, tokens for stdio and scripts, with one model of a credential with limits under both.
