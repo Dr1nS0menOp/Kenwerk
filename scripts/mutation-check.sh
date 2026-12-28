@@ -10160,6 +10160,8 @@ mutate "a draft that repeats a version stays hidden from the server" internal/ht
   's.replace("if r.URL.Query().Get(\"hidden\") == \"true\" {", "if false {")' $app -run '^TestTheServerReplacesADraftThatOnlyRepeatsAVersion$'
 mutate "a tool that rejects proposals does not say it takes something away" internal/mcp/tools.go \
   's.replace("identity.ClassRisky) }) || t.destructive", "identity.ClassRisky) })")' ./internal/mcp/ -run '^TestToolsThatDeleteOrReachOutsideSayTheyAreDestructive$'
+mutate "a tool for proposals is offered while suggest mode is off" internal/mcp/catalogue_proposals.go \
+  's.replace("part: features.ExperimentalSuggestMode,", "part: features.ExperimentalSuggestMode[:0],")' $app -run '^TestAssistantsAreOfferedTheToolsForProposalsOnlyWhileSuggestModeIsOn$'
 mutate "a tool shows two texts of different moments as one page" internal/mcp/catalogue_proposals.go \
   's.replace("if now.StoredAt != proposed.StoredAt {", "if false {")' ./internal/mcp/ -run '^TestTwoTextsOfDifferentMomentsAreNotShownBesideEachOther$'
 mutate "a person does not read why an assistant wants to decide" internal/mcp/catalogue_proposals.go \
