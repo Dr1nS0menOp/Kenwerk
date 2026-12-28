@@ -40,12 +40,15 @@ export function acceptPerson(next: string): boolean {
 export const notePersonChanged = () => setChanged(true);
 
 /** Whether someone else signed in while this tab was open. */
+export const hasPersonChanged = () => hasChanged;
+
+/** The same, for a screen that follows it. */
 export function usePersonChanged(): boolean {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => hasChanged,
+    hasPersonChanged,
   );
 }

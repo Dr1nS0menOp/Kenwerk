@@ -28,7 +28,7 @@ describe('SaveQueue', () => {
 
   it('refuses what one person asked for once the tab went to the next', async () => {
     const sent: string[] = [];
-    const queue = new SaveQueue();
+    const queue = new SaveQueue('anna');
     const slow = heldRequest('slow', sent);
     const next = heldRequest('next', sent);
     void queue.run(slow.send);
@@ -41,17 +41,28 @@ describe('SaveQueue', () => {
     expect(sent).toEqual(['slow']);
   });
 
+  it('refuses what is asked for after the tab went to the next person', async () => {
+    const sent: string[] = [];
+    const queue = new SaveQueue('anna');
+    const late = heldRequest('late', sent);
+    late.answer();
+    endPerson();
+    acceptPerson('bob');
+    await expect(queue.run(late.send)).rejects.toThrow('Someone else signed in');
+    expect(sent).toEqual([]);
+  });
+
   it('sends a request at once when nothing is under way', async () => {
     const sent: string[] = [];
     const only = heldRequest('only', sent);
-    void new SaveQueue().run(only.send);
+    void new SaveQueue('anna').run(only.send);
     await everyTurnTaken();
     expect(sent).toEqual(['only']);
   });
 
   it('holds the next request until the one before it is answered', async () => {
     const sent: string[] = [];
-    const queue = new SaveQueue();
+    const queue = new SaveQueue('anna');
     const slow = heldRequest('slow', sent);
     const next = heldRequest('next', sent);
     void queue.run(slow.send);
@@ -65,7 +76,7 @@ describe('SaveQueue', () => {
 
   it('goes on after a refusal, and tells it only to the one who asked', async () => {
     const sent: string[] = [];
-    const queue = new SaveQueue();
+    const queue = new SaveQueue('anna');
     const refused = heldRequest('refused', sent);
     const next = heldRequest('next', sent);
     const refusal = expect(queue.run(refused.send)).rejects.toThrow('refused was refused');
@@ -78,7 +89,7 @@ describe('SaveQueue', () => {
 
   it('is busy until the last answer, also for a request that still waits for its turn', async () => {
     const sent: string[] = [];
-    const queue = new SaveQueue();
+    const queue = new SaveQueue('anna');
     const slow = heldRequest('slow', sent);
     const next = heldRequest('next', sent);
     expect(queue.isBusy).toBe(false);

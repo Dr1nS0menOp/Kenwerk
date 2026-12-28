@@ -161,34 +161,42 @@ test('a comment one person typed is not posted by the next', async ({ page, brow
   expect(await comments.text()).not.toContain('Words of the first person');
 });
 
-test('a draft that waits for a slow one is not saved for the next person', async ({ page, browser }) => {
-  const { email, id } = await sharedPage(page, browser, '/edit');
-  await expect(page.locator('.prose.editing')).toBeVisible();
-  let sent = 0;
-  let answer = () => {};
-  await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
-    if (route.request().method() !== 'PUT') return route.fallback();
-    sent += 1;
-    await new Promise<void>((resolve) => {
-      answer = resolve;
+for (const [what, publishes] of Object.entries({ draft: false, publish: true })) {
+  test(`a ${what} that waits for a slow draft is not sent for the next person`, async ({ page, browser }) => {
+    const { email, id } = await sharedPage(page, browser, '/edit');
+    await expect(page.locator('.prose.editing')).toBeVisible();
+    let drafts = 0;
+    let published = 0;
+    let answer = () => {};
+    await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      drafts += 1;
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await route.abort();
     });
-    await route.abort();
+    await page.route(`**/api/v1/pages/${id}/publish`, (route) => {
+      published += 1;
+      return route.abort();
+    });
+    await page.locator('.prose.editing').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' Slow words.');
+    await expect.poll(() => drafts).toBe(1);
+    await page.keyboard.type(' Later words.');
+    if (publishes) await page.keyboard.press('Control+Enter');
+    await logOut(page);
+    await signInHere(page, email);
+    await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+    answer();
+    // What waited, or a save in its place, would go out at once now.
+    await page.waitForTimeout(1_000);
+    expect({ drafts, published }).toEqual({ drafts: 1, published: 0 });
+    const kept = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
+    expect(kept).toContain('Later words.');
   });
-  await page.locator('.prose.editing').click();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' Slow words.');
-  await expect.poll(() => sent).toBe(1);
-  await page.keyboard.type(' Later words.');
-  await logOut(page);
-  await signInHere(page, email);
-  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
-  answer();
-  // The waiting draft would go out at once now.
-  await page.waitForTimeout(1_000);
-  expect(sent, 'drafts sent').toBe(1);
-  const kept = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
-  expect(kept).toContain('Later words.');
-});
+}
 
 test('a screen with unsaved text stays when asking who is signed in fails', async ({ page, browser }) => {
   await sharedPage(page, browser, '');
@@ -216,6 +224,26 @@ test('a screen with unsaved text stays when asking who is signed in fails', asyn
   await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
   await page.waitForTimeout(1_000);
   await expect(page.locator('#comment-box')).toContainText('Words not sent yet');
+});
+
+test('the screen goes at the first answer that names someone else, also when no other comes', async ({
+  page,
+  browser,
+}) => {
+  const { email } = await sharedPage(page, browser, '');
+  await expect(page.getByRole('heading', { name: 'Shared page' })).toBeVisible();
+  const other = await page.context().newPage();
+  await login(other, email);
+  await other.close();
+  let asked = 0;
+  await page.route('**/api/v1/me', (route) => {
+    asked += 1;
+    return asked === 1 ? route.continue() : route.abort();
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('dialog', { name: CHANGED })).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByRole('heading', { name: 'Shared page' })).toHaveCount(0);
+  await expect.poll(() => asked).toBeGreaterThan(1);
 });
 
 for (const [way, comeBack] of Object.entries({
