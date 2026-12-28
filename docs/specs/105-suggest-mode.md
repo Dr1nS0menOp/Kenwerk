@@ -678,7 +678,7 @@ All expand, each in its wave, numbered when it is built. None rewrites a table (
 | SG2 | `page_proposals` with its indexes and the grants of the application role |
 | SG5 | `page_proposal_texts`; `drafts.proposal_generation` and `drafts.proposal_decisions`, nullable columns without a default |
 | SG4 | `comments.proposal_id` with its index and its constraint; `page_proposals.outcome_told_at`, both nullable (0131); the index is made without a lock in a migration of its own (0132) |
-| SG6 | `pending_actions.words`, a nullable column without a default (0145) |
+| SG6 | `pending_actions.words`, a nullable column without a default (0146) |
 | SG8 | The `perm_*` functions with `page.suggest`; `pages.proposals_closed`, a boolean with a constant default |
 
 `collab_documents` does not change, unless the measurement of section 7 asks for its flag. No document is rewritten: a text without proposals is the same bytes as before.
