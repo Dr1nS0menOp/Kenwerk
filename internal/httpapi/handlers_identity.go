@@ -155,7 +155,10 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loginByIP.giveBack(addressKey(meta.IP))
-	s.setSessionCookie(w, token)
+	if err := s.startSession(w, r, token); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
 }
 
@@ -208,7 +211,10 @@ func (s *Server) handleLoginPasskeyFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.loginByIP.giveBack(addressKey(meta.IP))
-	s.setSessionCookie(w, token)
+	if err := s.startSession(w, r, token); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
 }
 
@@ -282,7 +288,11 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.deps.Log.Error("oidc callback failed", "error", err, "request_id", RequestIDFrom(r.Context()))
 		http.Redirect(w, r, "/login?error=oidc_failed", http.StatusFound)
 	default:
-		s.setSessionCookie(w, token)
+		if err := s.startSession(w, r, token); err != nil {
+			s.deps.Log.Error("ending the session before failed", "error", err, "request_id", RequestIDFrom(r.Context()))
+			http.Redirect(w, r, "/login?error=oidc_failed", http.StatusFound)
+			return
+		}
 		http.Redirect(w, r, "/", http.StatusFound)
 	}
 }
@@ -322,7 +332,10 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.loginByIP.giveBack(addressKey(metaFrom(r).IP))
-	s.setSessionCookie(w, token)
+	if err := s.startSession(w, r, token); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
 }
 
