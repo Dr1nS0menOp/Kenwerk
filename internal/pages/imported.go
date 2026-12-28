@@ -161,11 +161,13 @@ func checkImportedBoard(ctx context.Context, tx pgx.Tx, kind string, doc documen
 	if (kind == KindWhiteboard) != document.IsBoardDocument(doc) || (kind != KindWhiteboard && document.HasBoard(doc)) {
 		return apperr.Invalid("Only a whiteboard holds a board, and it holds nothing else.")
 	}
-	if !document.HasPictureInside(doc) {
-		return nil
-	}
+	// Asked first: looking for a picture reads the whole drawing.
 	scans, err := attachments.ScansNewFiles(ctx, tx)
 	if err != nil || !scans {
+		return err
+	}
+	pictured, err := document.HasPictureInside(doc)
+	if err != nil || !pictured {
 		return err
 	}
 	return apperr.Conflict("board_pictures_not_scanned", "This whiteboard has pictures in its drawing or in an older version of it, and an import cannot have those checked for viruses. "+

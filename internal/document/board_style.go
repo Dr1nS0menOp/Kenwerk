@@ -43,9 +43,14 @@ const svgType = "image/svg+xml"
 // styleAddressKeys are the keys of a style that draw.io fetches a picture from.
 var styleAddressKeys = []string{"image", "indicatorImage", "backgroundImage"}
 
+// styleChecks are the checks of what a style can hold besides words and numbers.
+type styleChecks struct {
+	stencil, picture func(string) error
+}
+
 // cleanBoardStyle checks the style of a cell. draw.io lets the last of two equal keys win, so
 // only that one is kept, and every kept value is checked.
-func cleanBoardStyle(style string, stencil func(string) error) (string, error) {
+func cleanBoardStyle(style string, checks styleChecks) (string, error) {
 	if strings.ContainsFunc(style, unicode.IsControl) {
 		return "", errors.New("a style of the board holds control characters")
 	}
@@ -64,7 +69,7 @@ func cleanBoardStyle(style string, stencil func(string) error) (string, error) {
 		if !pair {
 			value = key
 		}
-		if err := checkStyleValue(key, value, pair, stencil); err != nil {
+		if err := checkStyleValue(key, value, pair, checks); err != nil {
 			return "", err
 		}
 		kept = append(kept, part)
@@ -76,17 +81,17 @@ func cleanBoardStyle(style string, stencil func(string) error) (string, error) {
 	return out, nil
 }
 
-func checkStyleValue(key, value string, pair bool, stencil func(string) error) error {
+func checkStyleValue(key, value string, pair bool, checks styleChecks) error {
 	if pair {
 		switch {
 		case slices.Contains(styleAddressKeys, key):
-			return checkBoardPicture(value, false)
+			return checks.picture(value)
 		case key == "html":
 			return checkStyleSwitch(value)
 		case key == "fontSource":
 			return checkBoardFont(value)
 		case key == "shape" && strings.HasPrefix(value, "stencil("):
-			return stencil(value)
+			return checks.stencil(value)
 		}
 	}
 	if looksLikeAddress(value) {
@@ -143,7 +148,7 @@ func looksLikeAddress(value string) bool {
 // may carry the mark.
 func checkBoardPicture(source string, label bool) error {
 	bad := errors.New("a picture of a board is part of the drawing: PNG, JPEG, GIF, WebP or SVG of at most 2 MiB")
-	if libraryPicture.MatchString(source) && !strings.Contains(source, "..") && !strings.Contains(source, "//") {
+	if isLibraryPicture(source) {
 		return nil
 	}
 	rest, ok := strings.CutPrefix(source, "data:")
@@ -161,6 +166,11 @@ func checkBoardPicture(source string, label bool) error {
 		return bad
 	}
 	return nil
+}
+
+// isLibraryPicture says whether a picture is one of draw.io's own library, which draw.io serves.
+func isLibraryPicture(source string) bool {
+	return libraryPicture.MatchString(source) && !strings.Contains(source, "..") && !strings.Contains(source, "//")
 }
 
 // isPictureOfType decodes the content of a picture and says whether it is what it says it is.
