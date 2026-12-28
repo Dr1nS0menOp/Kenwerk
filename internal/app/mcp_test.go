@@ -177,8 +177,9 @@ func TestTheCatalogueFollowsTheRouteTable(t *testing.T) {
 	}
 }
 
-// toolThatAsks is the one tool with a route that waits for approval (spec 105, section 5.4). Every
-// other such route is sent by call_api only.
+// toolThatAsks is the one tool with a route that waits for approval: spec 105, section 5.4, decides
+// that an assistant names proposals and its person approves them. Every other such route is sent by
+// call_api only, so a second tool fails the test.
 const toolThatAsks = "decide_proposals"
 
 var riskyRouteScopes = []string{"content:delete", "content:share", "spaces:manage"}
