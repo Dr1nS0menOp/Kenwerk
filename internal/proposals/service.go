@@ -112,12 +112,11 @@ func AcceptedAuthors(ctx context.Context, q db.Querier, pageID uuid.UUID, versio
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// AcceptedUnpublished counts the proposals of a page that were accepted after its newest version: only
-// the working text holds their words.
-func AcceptedUnpublished(ctx context.Context, q db.Querier, pageID uuid.UUID) (int, error) {
+// CountAcceptedSince counts the proposals of a page that were accepted after a moment; nil counts all.
+func CountAcceptedSince(ctx context.Context, q db.Querier, pageID uuid.UUID, since *time.Time) (int, error) {
 	var n int
 	err := q.QueryRow(ctx, `SELECT count(*) FROM page_proposals WHERE page_id = $1 AND state = 'accepted'
-		AND decided_at > COALESCE((SELECT max(created_at) FROM page_versions WHERE page_id = $1), '-infinity')`, pageID).Scan(&n)
+		AND decided_at > COALESCE($2::timestamptz, '-infinity')`, pageID, since).Scan(&n)
 	return n, err
 }
 
