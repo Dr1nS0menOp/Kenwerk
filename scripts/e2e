@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 compose=(docker compose -f compose.dev.yaml)
 # The draw.io the guide names, pinned by digest (spec 115, D8).
-DRAWIO_IMAGE=jgraph/drawio:32.8.0@sha256:c1f97fa58e3340b4ef6be808b64cbd112aa1e433fcf8e6c66f32606fbb4efcc0
+DRAWIO_IMAGE=jgraph/drawio:33.0.9@sha256:cd0eb69925067802fb74735e7730a6d5044f5d6c0405901061981c8617d51626
 
 # The browser of the tests, and draw.io below, before anything starts from them.
 bash scripts/pull-images.sh "$(awk '$1 == "image:" && $2 ~ /playwright/ {print $2}' compose.dev.yaml)"
