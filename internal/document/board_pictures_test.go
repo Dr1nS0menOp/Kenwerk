@@ -55,6 +55,51 @@ func TestTheGateHandsOutEveryPictureItLetsThrough(t *testing.T) {
 	}
 }
 
+// writtenPictures are ways to write a picture into a drawing, what the gate makes of each, and how
+// many pictures it hands out. A value here stands in the XML as it is, so &amp;#58; is a reference
+// that only the HTML of the label resolves.
+var writtenPictures = map[string]struct {
+	cell     string
+	taken    bool
+	pictures int
+}{
+	"a decimal reference in a style":  {writtenCell(`image=data&#58;image&#47;png,`+boardPNG+`;`, ``), true, 1},
+	"a hex reference in a style":      {writtenCell(`image=d&#x61;ta&#x3a;image/png,`+boardPNG+`;`, ``), true, 1},
+	"a style escaped once more":       {writtenCell(`image=data&amp;#58;image/png,`+boardPNG+`;`, ``), false, 0},
+	"percent encoding in a style":     {writtenCell(`image=data%3Aimage/png,`+boardPNG+`;`, ``), false, 0},
+	"a reference in a label":          {writtenCell(`html=1;`, writtenImage(`data&#58;image&#x2f;png;base64,`+boardPNG)), true, 1},
+	"a reference in HTML":             {writtenCell(`html=1;`, writtenImage(`data&amp;#58;image&amp;#x2f;png;base64,`+boardPNG)), true, 1},
+	"a named reference in HTML":       {writtenCell(`html=1;`, writtenImage(`data&amp;colon;image&amp;sol;png;base64,`+boardPNG)), true, 1},
+	"line breaks in HTML":             {writtenCell(`html=1;`, writtenImage(`data:image/png;base64,`+boardPNG[:8]+`&amp;#13;&#xA;`+boardPNG[8:])), true, 1},
+	"percent encoding in a label":     {writtenCell(`html=1;`, writtenImage(`data%3Aimage/png;base64,`+boardPNG)), true, 0},
+	"an escaped label":                {writtenCell(`html=1;`, `&lt;b&gt;x&lt;/b&gt;&amp;lt;img src=&quot;data:image/png;base64,`+boardPNG+`&quot;&amp;gt;`), true, 0},
+	"a label not drawn as HTML":       {writtenCell(`rounded=0;`, writtenImage(`data:image/png;base64,`+boardPNG)), true, 0},
+	"plain words that name a picture": {writtenCell(`rounded=0;`, `Write src=&quot;data:image/png;base64,x&quot;`), true, 0},
+}
+
+func writtenCell(style, label string) string {
+	return `<mxCell id="7" style="` + style + `" value="` + label + `" vertex="1" parent="1"/>`
+}
+
+func writtenImage(source string) string { return `&lt;img src=&quot;` + source + `&quot;&gt;` }
+
+func TestAPictureIsHandedOutHoweverItIsWritten(t *testing.T) {
+	for name, form := range writtenPictures {
+		t.Run(name, func(t *testing.T) {
+			board, err := document.ReadBoard(boardOf(form.cell))
+			if (err == nil) != form.taken {
+				t.Fatalf("the gate takes it: %v, want %v (%v)", err == nil, form.taken, err)
+			}
+			if len(board.Pictures) != form.pictures {
+				t.Fatalf("got %d pictures, want %d", len(board.Pictures), form.pictures)
+			}
+			if form.pictures == 1 && board.Pictures[0].Hash != hashOfPicture(t, boardPNG) {
+				t.Errorf("another picture came out: %+v", board.Pictures[0])
+			}
+		})
+	}
+}
+
 func TestAPictureOnManyShapesIsHandedOutOnce(t *testing.T) {
 	picture := "image=data:image/png," + boardPNG + ";"
 	board, err := document.ReadBoard(boardOf(vertex("a", "", picture) + vertex("b", "", picture) +
