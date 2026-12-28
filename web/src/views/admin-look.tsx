@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { appearanceQuery } from '../appearance';
+import { dayOfMoment, momentOfDay } from '../dates';
 import { ConfirmButton, ErrorNote, Field, FilePicker } from '../components/ui';
 import { Notice } from '../components/notice';
 import { SectionForm } from './admin-rules';
@@ -164,10 +165,8 @@ export function AnnouncementsTab() {
           <Field label={t('instance.bannerEnds')}>
             <input
               type="date"
-              value={form.banner_ends?.slice(0, 10) ?? ''}
-              onChange={(e) =>
-                set({ banner_ends: e.target.value ? new Date(e.target.value).toISOString() : null })
-              }
+              value={form.banner_ends ? dayOfMoment(form.banner_ends) : ''}
+              onChange={(e) => set({ banner_ends: momentOfDay(e.target.value, 'end') ?? null })}
             />
           </Field>
         </>
