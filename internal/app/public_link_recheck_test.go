@@ -21,8 +21,8 @@ func (s *siteEnv) makeLinkWhile(closePage func()) (int, string) {
 		s.t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The build lists the files of the page with their labels; the check before it does not.
-	if _, err := tx.Exec(ctx, `LOCK TABLE attachment_labels IN ACCESS EXCLUSIVE MODE`); err != nil {
+	// The build lists the files of the page with their scan state; the check before it does not.
+	if _, err := tx.Exec(ctx, `LOCK TABLE file_quarantine IN ACCESS EXCLUSIVE MODE`); err != nil {
 		s.t.Fatal(err)
 	}
 	type answer struct {
@@ -57,7 +57,7 @@ func (s *siteEnv) openLinks() (live, folders int) {
 func TestALinkOfAPageThatClosesMeanwhileIsNotLeftOpen(t *testing.T) {
 	for name, closePage := range map[string]func(s *siteEnv){
 		"restricted": func(s *siteEnv) { s.owner.restrict(s.home, "view", s.owner.id) },
-		"archived":   func(s *siteEnv) { s.owner.ok("POST", "/api/v1/pages/"+s.home+"/archive", nil) },
+		"archived":   func(s *siteEnv) { s.owner.ok("POST", "/api/v1/pages/"+s.home+"/archive", map[string]any{}) },
 		"trashed":    func(s *siteEnv) { s.owner.ok("DELETE", "/api/v1/pages/"+s.home, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
