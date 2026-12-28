@@ -31,6 +31,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/jobs"
@@ -78,13 +79,13 @@ func newReport() *Report {
 		Dead: []string{}, NoAlt: []string{}, Metadata: []string{}, Secrets: []string{}}
 }
 
-func (s *Service) liveReport(ctx context.Context, v Site) (Report, error) {
+func liveReport(ctx context.Context, q db.Querier, v Site) (Report, error) {
 	out := *newReport()
 	if v.LiveBuild == 0 {
 		return out, nil
 	}
 	var raw []byte
-	err := s.pool.QueryRow(ctx, `SELECT report FROM public_site_builds WHERE site_id = $1 AND number = $2`, v.ID, v.LiveBuild).Scan(&raw)
+	err := q.QueryRow(ctx, `SELECT report FROM public_site_builds WHERE site_id = $1 AND number = $2`, v.ID, v.LiveBuild).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
@@ -514,49 +515,109 @@ func switchLive(root string, number int) error {
 	return os.Rename(temp, filepath.Join(root, liveLink))
 }
 
-// build makes a site now and switches to it. A failed build keeps the old site.
-func (s *Service) build(ctx context.Context, c identity.Caller, v Site) (Report, error) {
+// build makes a site now and switches to it. A failed build keeps the old site. When a page
+// closes while the build is made, it is made again; when that keeps happening, a site that
+// shows a closed page is taken down.
+func (s *Service) build(ctx context.Context, c identity.Caller, id uuid.UUID) (Report, error) {
+	var report Report
+	verdict, err := tryBuild(maxBuildTries, func() (fitness, error) {
+		made, verdict, err := s.buildOnce(ctx, c, id)
+		report = made
+		if err != nil || verdict != fits {
+			return verdict, err
+		}
+		// Once more, now that it is stored: an event may have been handled just before.
+		return s.settle(ctx, id)
+	})
+	if err != nil {
+		return report, err
+	}
+	if verdict == fits {
+		return report, s.pruneBuilds(ctx, id)
+	}
+	if _, err := s.withdrawUnfit(ctx, id); err != nil {
+		return report, err
+	}
+	return report, errNotLive(verdict)
+}
+
+// buildOnce writes one build and makes it live when it still may be. Otherwise it removes it.
+func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID) (Report, fitness, error) {
 	report := newReport()
 	if s.options.PublishDir == "" {
-		return *report, apperr.Conflict("sites_off", "Public sites are off on this instance.")
+		return *report, "", apperr.Conflict("sites_off", "Public sites are off on this instance.")
 	}
-	number, err := s.startBuild(ctx, v)
+	v, number, err := s.startBuild(ctx, id)
 	if err != nil {
-		return *report, err
-	}
-	list, err := s.gather(ctx, v, report)
-	if err != nil {
-		return *report, s.failBuild(ctx, v, number, report, err)
+		return *report, "", err
 	}
 	root := s.folder(v)
-	dir := filepath.Join(root, buildsFolder, strconv.Itoa(number))
+	dir := buildFolder(root, number)
+	if err := s.writeBuild(ctx, v, dir, report); err != nil {
+		_ = os.RemoveAll(dir)
+		return *report, "", s.failBuild(ctx, v, number, report, err)
+	}
+	verdict, err := s.goLive(ctx, c, id, number, report)
+	if err != nil {
+		return *report, "", errors.Join(err, s.dropBuild(ctx, v, number, report, err))
+	}
+	if verdict == fits {
+		return *report, fits, nil
+	}
+	if verdict == siteGone {
+		return *report, siteGone, s.removeFolder(v)
+	}
+	return *report, verdict, s.dropBuild(ctx, v, number, report, errNotLive(verdict))
+}
+
+// writeBuild writes the pages of a site into dir. Nobody sees them there.
+func (s *Service) writeBuild(ctx context.Context, v Site, dir string, report *Report) error {
+	list, err := s.gather(ctx, v, report)
+	if err != nil {
+		return err
+	}
+	// A process that ended halfway may have left something under the same number.
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, folderMode); err != nil {
-		return *report, s.failBuild(ctx, v, number, report, fmt.Errorf("sites: the target cannot be written: %w", err))
+		return fmt.Errorf("sites: the target cannot be written: %w", err)
 	}
 	b := &builder{s: s, v: v, dir: dir, list: list, report: report}
 	if err := b.all(ctx); err != nil {
-		_ = os.RemoveAll(dir)
-		return *report, s.failBuild(ctx, v, number, report, err)
+		return err
 	}
-	if err := s.scrub(ctx, dir); err != nil {
-		_ = os.RemoveAll(dir)
-		return *report, s.failBuild(ctx, v, number, report, err)
-	}
-	if err := switchLive(root, number); err != nil {
-		_ = os.RemoveAll(dir)
-		return *report, s.failBuild(ctx, v, number, report, err)
-	}
-	if err := s.finishBuild(ctx, c, v, number, report); err != nil {
-		return *report, err
-	}
-	return *report, s.pruneBuilds(ctx, v)
+	return s.scrub(ctx, dir)
 }
 
-func (s *Service) startBuild(ctx context.Context, v Site) (int, error) {
-	var number int
-	err := s.pool.QueryRow(ctx, `INSERT INTO public_site_builds (site_id, number, state)
-		SELECT $1, COALESCE(max(number), 0) + 1, 'building' FROM public_site_builds WHERE site_id = $1 RETURNING number`, v.ID).Scan(&number)
-	return number, err
+// dropBuild removes a build that did not go live, and records the cause. The files stay when the
+// address still shows them: then the next Enforce puts both right.
+func (s *Service) dropBuild(ctx context.Context, v Site, number int, report *Report, cause error) error {
+	shown, err := shownBuild(s.folder(v))
+	if err != nil || shown == number {
+		return err
+	}
+	if err := os.RemoveAll(buildFolder(s.folder(v), number)); err != nil {
+		return err
+	}
+	if err := s.failBuild(ctx, v, number, report, cause); !errors.Is(err, cause) {
+		return err
+	}
+	return nil
+}
+
+// startBuild gives the site as it is now and the number of its next build.
+func (s *Service) startBuild(ctx context.Context, id uuid.UUID) (v Site, number int, err error) {
+	err = s.withSite(ctx, id, func(tx pgx.Tx, now Site) error {
+		next, err := nextNumber(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		v, number = now, next
+		_, err = tx.Exec(ctx, `INSERT INTO public_site_builds (site_id, number, state) VALUES ($1, $2, 'building')`, id, next)
+		return err
+	})
+	return v, number, err
 }
 
 func (s *Service) failBuild(ctx context.Context, v Site, number int, report *Report, cause error) error {
@@ -577,41 +638,48 @@ func (s *Service) failBuild(ctx context.Context, v Site, number int, report *Rep
 	return cause
 }
 
-func (s *Service) finishBuild(ctx context.Context, c identity.Caller, v Site, number int, report *Report) error {
+// storeLive records the build whose files the address of the site shows.
+func storeLive(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site, number int, report *Report) error {
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'old' WHERE site_id = $1 AND state = 'live'`, v.ID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'live', report = $3, finished_at = now() WHERE site_id = $1 AND number = $2`,
-			v.ID, number, raw); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = $2, withdrawn_at = NULL, updated_at = now() WHERE id = $1`, v.ID, number); err != nil {
-			return err
-		}
-		return record(ctx, tx, c, "site.published", v, map[string]any{"build": number, "pages": report.Pages, "left_out": len(report.Left)})
-	})
-}
-
-// pruneBuilds keeps the last few, so a build can be rolled back.
-func (s *Service) pruneBuilds(ctx context.Context, v Site) error {
-	rows, err := s.pool.Query(ctx, `SELECT number FROM public_site_builds WHERE site_id = $1 AND state = 'old' ORDER BY number DESC OFFSET $2`, v.ID, keptBuilds-1)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'old' WHERE site_id = $1 AND state = 'live'`, v.ID); err != nil {
 		return err
 	}
-	old, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'live', report = $3, finished_at = now() WHERE site_id = $1 AND number = $2`,
+		v.ID, number, raw); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = $2, withdrawn_at = NULL, updated_at = now() WHERE id = $1`, v.ID, number); err != nil {
+		return err
+	}
+	return record(ctx, tx, c, "site.published", v, map[string]any{"build": number, "pages": report.Pages, "left_out": len(report.Left)})
+}
+
+// pruneBuilds keeps the last few, so a build can be rolled back. The record goes first, so
+// nobody goes back to a build whose files are being removed.
+func (s *Service) pruneBuilds(ctx context.Context, id uuid.UUID) error {
+	var root string
+	var old []int
+	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
+		root = s.folder(v)
+		rows, err := tx.Query(ctx, `DELETE FROM public_site_builds WHERE site_id = $1 AND number IN
+			(SELECT number FROM public_site_builds WHERE site_id = $1 AND state = 'old' ORDER BY number DESC OFFSET $2) RETURNING number`, id, keptBuilds-1)
+		if err != nil {
+			return err
+		}
+		old, err = pgx.CollectRows(rows, pgx.RowTo[int])
+		return err
+	})
+	if apperr.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	for _, number := range old {
-		if err := os.RemoveAll(filepath.Join(s.folder(v), buildsFolder, strconv.Itoa(number))); err != nil {
-			return err
-		}
-		if _, err := s.pool.Exec(ctx, `DELETE FROM public_site_builds WHERE site_id = $1 AND number = $2`, v.ID, number); err != nil {
+		if err := os.RemoveAll(buildFolder(root, number)); err != nil {
 			return err
 		}
 	}
@@ -629,7 +697,7 @@ func (s *Service) Preview(ctx context.Context, c identity.Caller, id uuid.UUID) 
 	if err != nil {
 		return *report, err
 	}
-	live, err := s.liveReport(ctx, v)
+	live, err := liveReport(ctx, s.pool, v)
 	if err != nil {
 		return *report, err
 	}
@@ -730,7 +798,7 @@ func (s *Service) runBuild(ctx context.Context, j jobs.Job) (any, error) {
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, v.SpaceID, permissions.SitePublish); err != nil {
 		return nil, err
 	}
-	report, err := s.build(ctx, c, v)
+	report, err := s.build(ctx, c, v.ID)
 	return report, err
 }
 
@@ -766,40 +834,59 @@ func (s *Service) Builds(ctx context.Context, c identity.Caller, id uuid.UUID) (
 // build that holds a page which may no longer be public cannot come back, because
 // its search index and links would still name that page.
 func (s *Service) Rollback(ctx context.Context, c identity.Caller, id uuid.UUID, number int) error {
-	v, err := s.owned(ctx, c, id)
-	if err != nil {
+	if _, err := s.owned(ctx, c, id); err != nil {
 		return err
 	}
-	report, err := s.oldBuildReport(ctx, id, number)
-	if err != nil {
-		return err
-	}
-	if err := s.buildStillAllowed(ctx, v, report); err != nil {
-		return err
-	}
-	if err := switchLive(s.folder(v), number); err != nil {
-		return err
-	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'old' WHERE site_id = $1 AND state = 'live'`, id); err != nil {
+	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
+		report, err := oldBuildReport(ctx, tx, id, number)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'live' WHERE site_id = $1 AND number = $2`, id, number); err != nil {
+		verdict, err := s.judge(ctx, tx, v, report.Versions)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = $2, updated_at = now() WHERE id = $1`, id, number); err != nil {
+		if verdict != fits {
+			return errNotLive(verdict)
+		}
+		if err := switchLive(s.folder(v), number); err != nil {
 			return err
 		}
-		return record(ctx, tx, c, "site.changed", v, map[string]any{"rolled_back_to": number})
+		return storeRollback(ctx, tx, c, v, number)
 	})
+	if err != nil {
+		return err
+	}
+	// Once more, now that it is stored: an event may have been handled just before.
+	verdict, err := s.settle(ctx, id)
+	if err != nil || verdict == fits {
+		return err
+	}
+	if err := s.enforceSite(ctx, id); err != nil {
+		return err
+	}
+	return errNotLive(verdict)
+}
+
+func storeRollback(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site, number int) error {
+	if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'old' WHERE site_id = $1 AND state = 'live'`, v.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'live' WHERE site_id = $1 AND number = $2`, v.ID, number); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = $2, updated_at = now() WHERE id = $1`, v.ID, number); err != nil {
+		return err
+	}
+	return record(ctx, tx, c, "site.changed", v, map[string]any{"rolled_back_to": number})
 }
 
 // oldBuildReport reads the report of an earlier build of a site, and refuses the live one or
 // one still being made.
-func (s *Service) oldBuildReport(ctx context.Context, id uuid.UUID, number int) (Report, error) {
+func oldBuildReport(ctx context.Context, q db.Querier, id uuid.UUID, number int) (Report, error) {
 	var raw []byte
 	var state string
-	err := s.pool.QueryRow(ctx, `SELECT state, report FROM public_site_builds WHERE site_id = $1 AND number = $2`, id, number).Scan(&state, &raw)
+	err := q.QueryRow(ctx, `SELECT state, report FROM public_site_builds WHERE site_id = $1 AND number = $2`, id, number).Scan(&state, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Report{}, apperr.NotFound()
 	}
@@ -816,69 +903,37 @@ func (s *Service) oldBuildReport(ctx context.Context, id uuid.UUID, number int) 
 	return report, nil
 }
 
-func (s *Service) buildStillAllowed(ctx context.Context, v Site, report Report) error {
-	shown := make([]uuid.UUID, 0, len(report.Versions))
-	for page := range report.Versions {
-		shown = append(shown, page)
-	}
-	allowed, err := s.mayBePublic(ctx, s.pool, v.SpaceID, shown)
-	if err != nil {
-		return err
-	}
-	gone, err := s.versionsGone(ctx, report.Versions)
-	if err != nil {
-		return err
-	}
-	if len(allowed) != len(shown) || gone {
-		return apperr.Conflict("build_outdated", "A page in that build may no longer be public. Publish a new build instead.")
-	}
-	return nil
-}
-
 const withdrawnPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Withdrawn</title></head>` +
 	`<body><main><h1>This site was withdrawn</h1><p>It is no longer available.</p></main></body></html>`
 
 // Withdraw empties the target and leaves a page that says so.
 func (s *Service) Withdraw(ctx context.Context, c identity.Caller, id uuid.UUID) error {
-	v, err := s.owned(ctx, c, id)
-	if err != nil {
+	if _, err := s.owned(ctx, c, id); err != nil {
 		return err
 	}
-	return s.withdraw(ctx, c, v)
+	return s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
+		return s.withdrawLocked(ctx, tx, c, v)
+	})
 }
 
-func (s *Service) withdraw(ctx context.Context, c identity.Caller, v Site) error {
-	number, err := s.startBuild(ctx, v)
-	if err != nil {
-		return err
-	}
-	root := s.folder(v)
-	if err := writeWithdrawnBuild(filepath.Join(root, buildsFolder, strconv.Itoa(number))); err != nil {
-		return err
-	}
-	if err := switchLive(root, number); err != nil {
-		return err
-	}
-	if err := removeOtherBuilds(root, number); err != nil {
-		return err
-	}
+// storeWithdrawn records that the address of a site shows the withdrawn page of a build, and
+// removes the record of every other build.
+func storeWithdrawn(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site, number int) error {
 	raw, err := json.Marshal(Report{Versions: map[uuid.UUID]int{}, Withdrawn: true})
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM public_site_builds WHERE site_id = $1 AND number <> $2`, v.ID, number); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'live', report = $3, finished_at = now() WHERE site_id = $1 AND number = $2`,
-			v.ID, number, raw); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = 0, withdrawn_at = now(), build_requested = NULL, updated_at = now() WHERE id = $1`, v.ID); err != nil {
-			return err
-		}
-		return record(ctx, tx, c, "site.withdrawn", v, nil)
-	})
+	if _, err := tx.Exec(ctx, `DELETE FROM public_site_builds WHERE site_id = $1`, v.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO public_site_builds (site_id, number, state, report, finished_at) VALUES ($1, $2, 'live', $3, now())`,
+		v.ID, number, raw); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = 0, withdrawn_at = now(), build_requested = NULL, updated_at = now() WHERE id = $1`, v.ID); err != nil {
+		return err
+	}
+	return record(ctx, tx, c, "site.withdrawn", v, nil)
 }
 
 // writeWithdrawnBuild writes a build in dir that says the site was withdrawn and asks

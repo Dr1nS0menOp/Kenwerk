@@ -1481,12 +1481,12 @@ mutate "a restricted page can be public" internal/sites/rule.go \
   's.replace("AND NOT EXISTS (SELECT 1 FROM page_tree t JOIN page_restrictions r ON r.page_id = t.ancestor_id AND r.kind = '"'"'view'"'"'\n\t\t\tWHERE t.descendant_id = p.id)", "")' $app -run TestARestrictedPageCannotBeChosen
 mutate "an event does not reach the public rule" internal/sites/rule.go \
   's.replace("if slices.Contains(eventsThatCanHide, m.Type) {", "if slices.Contains(eventsThatCanHide, m.Type+\"x\") {")' $app -run TestEveryEventThatCanHideAPageTakesItOffTheSite
-mutate "a removed version stays public" internal/sites/rule.go \
+mutate "a removed version stays public" internal/sites/golive.go \
   's.replace("if len(allowed) == len(shown) && !gone {", "if len(allowed) == len(shown) && (!gone || true) {")' $app -run TestRemovingTheShownVersionTakesItOffTheSite
 mutate "a photo keeps its metadata" internal/sites/build.go \
   's.replace("cleaned, ok := withoutMetadata(data, ext)", "cleaned, ok := data, true")' $app -run TestOnlyShownFilesGoAlongAndPhotosLoseTheirMetadata
 mutate "the scrub is off" internal/sites/build.go \
-  's.replace("if err := s.scrub(ctx, dir); err != nil {\n\t\t_ = os.RemoveAll(dir)", "if err := error(nil); err != nil {\n\t\t_ = os.RemoveAll(dir)")' $app -run TestTheScrubStopsABuildAndKeepsTheOldSite
+  's.replace("return s.scrub(ctx, dir)", "return nil")' $app -run TestTheScrubStopsABuildAndKeepsTheOldSite
 mutate "a mention prints a name on a site" internal/sites/build.go \
   's.replace("if !b.v.ShowNames {\n\t\toptions.Mention", "if false {\n\t\toptions.Mention")' $app -run TestAMentionIsNeutralUnlessTheSiteShowsNames
 mutate "a public link survives a restriction" internal/sites/links.go \
@@ -4660,8 +4660,8 @@ mutate "out of step ignores the look" internal/db/migrations/0064_release_exclus
   's.replace("IF p.look IS DISTINCT FROM pp.released_look THEN", "IF false THEN")' $app -run '^TestOutOfStepFollowsEachAspectAndComesBackWhenUndone$'
 mutate "a draft space builds a public site" internal/permissions/evaluate.go \
   's.replace("check(LayerSpace, ruleDraftNotPublic, in.Space.PairRole != PairDraft, false)", "check(LayerSpace, ruleDraftNotPublic, true, false)")' $perms -run 'TestMatrixEvaluate$'
-mutate "a linked draft space keeps its site" internal/sites/rule.go \
-  's.replace("if space.PairRole == permissions.PairDraft {\n\t\treturn s.withdraw(ctx, system(), v)", "if space.PairRole == permissions.PairDraft \x26\x26 false {\n\t\treturn s.withdraw(ctx, system(), v)")' $app -run '^TestLinkingTakesTheSiteAndLinksOfTheDraftSpaceDown$'
+mutate "a linked draft space keeps its site" internal/sites/golive.go \
+  's.replace("if space.PairRole == permissions.PairDraft {", "if space.PairRole == permissions.PairDraft \x26\x26 false {")' $app -run '^TestLinkingTakesTheSiteAndLinksOfTheDraftSpaceDown$'
 mutate "a public link of a draft space stays" internal/sites/rule.go \
   's.replace("\t\tAND sp.pair_role IS DISTINCT FROM \x27draft\x27\n", "")' $app -run '^TestLinkingTakesTheSiteAndLinksOfTheDraftSpaceDown$'
 mutate "a release copies a comment" internal/publishing/release.go \
@@ -5842,6 +5842,18 @@ mutate "a read of the audit of a space leaves no event" internal/pages/lists.go 
   's.replace("c.Event(\"space.audit_viewed\", ", "c.Event(\"space.audit_listed\", ")' $app -run '^TestReadingTheAuditOfASpaceLeavesAnEvent$'
 mutate "public links made at the same moment fail" internal/sites/links.go \
   's.replace("SELECT pg_advisory_xact_lock(hashtextextended(\x27public_link:\x27 || $1::text, 0))", "SELECT $1::text")' $app -run '^TestPublicLinksMadeAtTheSameMomentLeaveOne$'
+mutate "a finished build goes live without a look at its pages" internal/sites/golive.go \
+  's.replace("if verdict, err = s.judge(ctx, tx, v, report.Versions); err != nil || verdict != fits {", "if verdict = fits; false {")' $app -run '^TestAPageThatClosesDuringTheFirstBuildIsNotOnTheSite$'
+mutate "a build brings a withdrawn site back" internal/sites/golive.go \
+  's.replace("if !current {", "if !current \x26\x26 false {")' $app -run '^TestAWithdrawnSiteStaysWithdrawnWhenABuildEndsLater$'
+mutate "a rollback decides without the lock of the site" internal/sites/golive.go \
+  's.replace("WHERE id = $1 FOR UPDATE`, id))", "WHERE id = $1`, id))")' $app -run '^TestARollbackDoesNotUndoAWithdrawalOfThatMoment$'
+mutate "files that do not match the record stay" internal/sites/golive.go \
+  's.replace("if shown == recorded || shown == noBuild {", "if shown == recorded || shown != recorded {")' $app -run '^TestTheNextCheckPutsFilesRightThatWereSwitchedButNotStored$'
+mutate "a build whose site is gone leaves its files" internal/sites/build.go \
+  's.replace("return *report, siteGone, s.removeFolder(v)", "return *report, siteGone, nil")' $app -run '^TestADeletedSiteStaysGoneWhenABuildEndsLater$'
+mutate "a build repeats for ever" internal/sites/golive.go \
+  's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
   's.replace("return s.enforceLink(finish, l)", "return false, finish.Err()")' $app -run '^TestALinkOfAPageThatClosesMeanwhileIsNotLeftOpen$'
 mutate "the clean-up of public links takes the live ones" internal/sites/links.go \

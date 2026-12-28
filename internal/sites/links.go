@@ -297,7 +297,7 @@ func (s *Service) enforceLink(ctx context.Context, l liveLinkRow) (withdrawn boo
 	if err != nil {
 		return false, err
 	}
-	gone, err := s.versionsGone(ctx, map[uuid.UUID]int{l.page: l.version})
+	gone, err := versionsGone(ctx, s.pool, map[uuid.UUID]int{l.page: l.version})
 	if err != nil {
 		return false, err
 	}

@@ -288,14 +288,13 @@ func (s *Service) Update(ctx context.Context, c identity.Caller, id uuid.UUID, i
 
 // Delete takes a site down and removes it.
 func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) error {
-	v, err := s.owned(ctx, c, id)
-	if err != nil {
+	if _, err := s.owned(ctx, c, id); err != nil {
 		return err
 	}
-	if err := s.removeFolder(v); err != nil {
-		return err
-	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
+		if err := s.removeFolder(v); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM public_sites WHERE id = $1`, id); err != nil {
 			return err
 		}
