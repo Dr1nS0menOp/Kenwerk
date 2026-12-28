@@ -46,3 +46,12 @@ export function SaveReset({
 export function differs<T extends object>(stored: T, form: T): boolean {
   return JSON.stringify(stored) !== JSON.stringify(form);
 }
+
+/** What is left to save once `sent` is stored: the changes made while it was on its way. */
+export function changesSince<T extends object>(changes: Partial<T>, sent: T): Partial<T> {
+  const left = { ...changes };
+  for (const field of Object.keys(left) as (keyof T)[]) {
+    if (left[field] === sent[field]) delete left[field];
+  }
+  return left;
+}

@@ -603,6 +603,41 @@ test('an announcement shows through its last day, and one that exists keeps its 
   // The browser of the tests is in Amsterdam, an hour ahead of UTC in winter.
   expect(sent[1]?.banner_ends).toBe('2030-02-01T22:59:59.999Z');
 });
+test('what is typed while a setting is being saved stays in the form', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  // Answered here, so no other test gets a banner on its screens.
+  let stored: object = { banner_text: '', banner_ends: null };
+  const sent: { banner_text: string; banner_ends: string | null }[] = [];
+  let store = () => {};
+  const held = new Promise<void>((resolve) => (store = resolve));
+  await page.route('**/api/v1/admin/settings/look', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { banner_text: string; banner_ends: string | null };
+      sent.push(body);
+      await held;
+      stored = body;
+      return route.fulfill({ json: body });
+    }
+    const answer = await route.fetch();
+    const look = (await answer.json()) as object;
+    return route.fulfill({ response: answer, json: { ...look, ...stored } });
+  });
+  await page.goto('/admin/announcements');
+  const text = page.getByLabel('Text', { exact: true });
+  const ends = page.getByLabel('Ends on');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await text.fill('Maintenance');
+  await save.click();
+  await expect.poll(() => sent.length).toBe(1);
+  await ends.fill('2030-02-01');
+  store();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(ends).toHaveValue('2030-02-01');
+  await expect(text).toHaveValue('Maintenance');
+  await save.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ banner_text: 'Maintenance', banner_ends: '2030-02-01T22:59:59.999Z' });
+});
 test('the console opens on a summary, and finds a setting by name', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/summary');

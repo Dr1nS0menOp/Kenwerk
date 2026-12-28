@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { ConfirmFields, type Confirmation } from '../components/confirm-change';
 import { SecretField, type SecretChange, type SecretWords } from '../components/secret-field';
 import { ChoiceTiles } from '../components/choice-tiles';
@@ -105,8 +105,8 @@ function PartForm<F extends object>({
   const [confirm, setConfirm] = useState<Confirmation>({ code: '', reason: '' });
   const save = useMutation({
     mutationFn: (form: F) => api.put<ConnectionsView>(ROUTES[part], { ...form, code: confirm.code.trim() }),
-    onSuccess: (next) => {
-      setChanges({});
+    onSuccess: (next, sent) => {
+      setChanges((now) => changesSince(now, sent));
       setConfirm({ code: '', reason: '' });
       client.setQueryData(CONNECTIONS_KEY, next);
     },
@@ -138,7 +138,7 @@ function PartForm<F extends object>({
         <ErrorNote error={save.error} />
         {save.isSuccess && <Notice kind="info">{t('admin.saved')}</Notice>}
         <fieldset className="plain-fieldset" disabled={readOnly}>
-          {children(form, (change) => setChanges({ ...changes, ...change }), readOnly)}
+          {children(form, (change) => setChanges((now) => ({ ...now, ...change })), readOnly)}
         </fieldset>
         {!readOnly && changed && (
           <ConfirmFields value={confirm} onChange={setConfirm} note={t('connections.confirmNote')} />

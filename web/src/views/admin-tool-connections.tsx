@@ -12,7 +12,7 @@ import { useDates } from '../dates';
 import { useLocation } from '../router';
 import { ConfirmButton, ErrorNote, Field, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { ConfirmFields, type Confirmation } from '../components/confirm-change';
 import { SecretField, type SecretChange, type SecretWords } from '../components/secret-field';
 
@@ -151,16 +151,16 @@ function ConnectionUnit({ conn }: { conn: ToolConnection | undefined }) {
   const [changes, setChanges] = useState<Partial<ConnectionForm>>({});
   const [confirm, setConfirm] = useState<Confirmation>(NO_CONFIRMATION);
   const form: ConnectionForm = { ...stored, ...changes };
-  const set = (change: Partial<ConnectionForm>) => setChanges({ ...changes, ...change });
+  const set = (change: Partial<ConnectionForm>) => setChanges((now) => ({ ...now, ...change }));
   const save = useMutation({
-    mutationFn: () => {
-      const body = bodyOf(conn, form, confirm.code);
+    mutationFn: (sent: ConnectionForm) => {
+      const body = bodyOf(conn, sent, confirm.code);
       return conn
         ? api.put<ToolConnection>(`${ROUTE}/${conn.id}`, body)
         : api.post<ToolConnection>(ROUTE, body);
     },
-    onSuccess: () => {
-      setChanges({});
+    onSuccess: (_, sent) => {
+      setChanges((now) => changesSince(now, sent));
       setConfirm(NO_CONFIRMATION);
       void client.invalidateQueries({ queryKey: TOOL_CONNECTIONS_KEY });
     },
@@ -179,7 +179,7 @@ function ConnectionUnit({ conn }: { conn: ToolConnection | undefined }) {
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          save.mutate();
+          save.mutate(form);
         }}
       >
         <ErrorNote error={save.error} />
