@@ -158,7 +158,9 @@ describe('code blocks', () => {
     expect(detectLanguage('x = 1')).toBeNull();
   });
 
-  it('give a guess for a longer piece of code, which the writer can change', () => {
+  // The first guess prepares the grammar of every common language and tries them all. That is seconds of
+  // work that waits for nothing, so a busy machine needs more than the usual limit.
+  it('give a guess for a longer piece of code, which the writer can change', { timeout: 30_000 }, () => {
     const code =
       'import os\n\nclass Greeter(object):\n    def __init__(self, name):\n        self.name = name\n';
     expect(detectLanguage(code)).toEqual(expect.any(String));

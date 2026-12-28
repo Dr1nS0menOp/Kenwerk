@@ -186,7 +186,9 @@ describe('what a publish says the shared draft holds', () => {
     expect(snapshotIn(doc)).toBe(base64(new Uint8Array([1, 1, 1, 1, 1, 1, 1, 3])));
   });
 
-  it('is left out when it is too large to send', () => {
+  // Only a document with this many changes passes the limit of 256 KiB. Making it takes seconds of work
+  // and waits for nothing, so a busy machine needs more than the usual limit.
+  it('is left out when it is too large to send', { timeout: 30_000 }, () => {
     const doc = new Y.Doc();
     const entries = doc.getMap('many');
     // Every second change is deleted, so each deletion is a run of its own in the snapshot.
