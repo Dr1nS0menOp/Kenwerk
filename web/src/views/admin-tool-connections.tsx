@@ -159,10 +159,11 @@ function ConnectionUnit({ conn }: { conn: ToolConnection | undefined }) {
         ? api.put<ToolConnection>(`${ROUTE}/${conn.id}`, body)
         : api.post<ToolConnection>(ROUTE, body);
     },
-    onSuccess: (_, sent) => {
-      setChanges((now) => changesSince(now, sent));
+    onSuccess: async (_, sent) => {
       setConfirm(NO_CONFIRMATION);
-      void client.invalidateQueries({ queryKey: TOOL_CONNECTIONS_KEY });
+      // First what is stored, so that the fields never show the values from before the save.
+      await client.invalidateQueries({ queryKey: TOOL_CONNECTIONS_KEY });
+      setChanges((now) => changesSince(now, sent));
     },
   });
   const reset = () => {
@@ -269,15 +270,16 @@ function CheckUnit({ conn }: { conn: ToolConnection }) {
 }
 
 /** Remove: every linked account and its tokens go with the connection. */
-function RemoveUnit({ conn }: { conn: ToolConnection }) {
+function RemoveUnit({ conn, onRemoved }: { conn: ToolConnection; onRemoved: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Confirmation>(NO_CONFIRMATION);
   const remove = useMutation({
     mutationFn: () => api.del(`${ROUTE}/${conn.id}`, { code: confirm.code.trim() }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setConfirm(NO_CONFIRMATION);
-      void client.invalidateQueries({ queryKey: TOOL_CONNECTIONS_KEY });
+      await client.invalidateQueries({ queryKey: TOOL_CONNECTIONS_KEY });
+      onRemoved();
     },
   });
   return (
@@ -310,6 +312,9 @@ function CheckReturn() {
 /** The Connections section. Only a system administrator reads or changes it. */
 export function ToolConnectionsTab({ isSystem }: { isSystem: boolean }) {
   const { t } = useTranslation();
+  // The form stays the same one while a connection is added, so what is typed meanwhile stays too.
+  // It starts anew when the connection is removed.
+  const [removals, setRemovals] = useState(0);
   const q = useQuery({
     queryKey: TOOL_CONNECTIONS_KEY,
     queryFn: () => api.get<ToolConnectionsView>(ROUTE),
@@ -334,9 +339,9 @@ export function ToolConnectionsTab({ isSystem }: { isSystem: boolean }) {
         </Field>
         <p className="muted">{t('toolConnections.noScopes')}</p>
       </section>
-      <ConnectionUnit key={conn?.id ?? 'new'} conn={conn} />
+      <ConnectionUnit key={removals} conn={conn} />
       {conn && <CheckUnit conn={conn} />}
-      {conn && <RemoveUnit conn={conn} />}
+      {conn && <RemoveUnit conn={conn} onRemoved={() => setRemovals((n) => n + 1)} />}
     </>
   );
 }

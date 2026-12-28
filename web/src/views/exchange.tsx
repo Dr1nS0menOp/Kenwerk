@@ -25,7 +25,7 @@ import { ExperimentalOff } from '../components/experimental-off';
 import { Link } from '../router';
 import { TableBox } from '../components/table-box';
 import { Notice } from '../components/notice';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { pageTitle } from '../page-name';
 import { uploadFailureKind } from '../upload-failure';
 import { ConfluenceChoices } from './confluence-choices';
@@ -833,20 +833,22 @@ export function ExportTab() {
     queryKey: ['public-links'],
     queryFn: () => api.get<{ links: PublicLink[] }>('/admin/public-links'),
   });
-  const [form, setForm] = useState<ExportPolicy | null>(null);
-  useEffect(() => {
-    if (q.data) setForm(q.data);
-  }, [q.data]);
+  const [changes, setChanges] = useState<Partial<ExportPolicy>>({});
   const save = useMutation({
-    mutationFn: () => api.put('/admin/export-policy', { rules: form?.rules, limits: form?.limits }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['export-policy'] }),
+    mutationFn: ({ rules, limits }: ExportPolicy) => api.put('/admin/export-policy', { rules, limits }),
+    onSuccess: async (_, sent) => {
+      await client.invalidateQueries({ queryKey: ['export-policy'] });
+      setChanges((now) => changesSince(now, sent));
+    },
   });
   if (q.error) return <ErrorNote error={q.error} />;
-  if (!form || !q.data) return <Loading />;
+  if (!q.data) return <Loading />;
   const stored = q.data;
+  const form: ExportPolicy = { ...stored, ...changes };
+  const set = (change: Partial<ExportPolicy>) => setChanges((now) => ({ ...now, ...change }));
   const limits = form.limits;
   const setLimits = (next: Partial<ExportPolicy['limits']>) =>
-    setForm({ ...form, limits: { ...limits, ...next } });
+    set({ limits: { ...limits, ...next } });
   return (
     <>
       <section className="settings-unit">
@@ -859,7 +861,7 @@ export function ExportTab() {
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            save.mutate();
+            save.mutate(form);
           }}
         >
           <ErrorNote error={save.error} />
@@ -877,10 +879,7 @@ export function ExportTab() {
                     key={rule.format}
                     rule={rule}
                     onChange={(next) =>
-                      setForm({
-                        ...form,
-                        rules: form.rules.map((r) => (r.format === next.format ? next : r)),
-                      })
+                      set({ rules: form.rules.map((r) => (r.format === next.format ? next : r)) })
                     }
                   />
                 ))}
@@ -925,7 +924,7 @@ export function ExportTab() {
               { rules: form.rules, limits: form.limits },
             )}
             busy={save.isPending}
-            onReset={() => setForm(stored)}
+            onReset={() => setChanges({})}
           />
         </form>
       </section>

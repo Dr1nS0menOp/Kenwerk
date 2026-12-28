@@ -9679,6 +9679,8 @@ mutate "many entries are written in no fixed order" internal/search/many.go \
 mutate "a label that waited writes the names from before the wait" internal/db/migrations/0145_label_names_after_a_wait.sql \
   's.replace("    PERFORM 1 FROM search_documents WHERE page_id = page FOR NO KEY UPDATE;\n", "")' $app -run '^TestAChangeOfAFileThatWaitedKeepsTheOneBeforeItInTheSearch$'
 
+mutate_web "a save empties what was typed while it was on its way" src/components/save-reset.tsx \
+  's.replace("if (left[field] === sent[field]) delete left[field];", "delete left[field];")' src/components/save-reset.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

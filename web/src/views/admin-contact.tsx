@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Json } from '../api';
 import { HeaderFooterField } from '../components/header-footer-field';
 import { Notice } from '../components/notice';
-import { SaveReset } from '../components/save-reset';
+import { changesSince, SaveReset } from '../components/save-reset';
 import { ErrorNote, Loading } from '../components/ui';
 import { contactKey } from './contact';
 
@@ -18,6 +18,11 @@ interface StoredContact {
   message: Json | null;
   form_enabled: boolean;
   mail_ready: boolean;
+}
+
+interface ContactForm {
+  message: Json | null;
+  form: boolean;
 }
 
 const adminContactKey = ['admin-contact'];
@@ -31,16 +36,23 @@ export function ContactUnit() {
     queryKey: adminContactKey,
     queryFn: () => api.get<StoredContact>('/admin/contact'),
   });
-  const [typed, setTyped] = useState<{ message?: Json | null; form?: boolean }>({});
-  // Each round starts the field anew from what is stored: after a save and after Reset changes.
-  const [round, setRound] = useState(0);
+  // Each round starts the field anew from what is stored: after Reset changes, and after a save
+  // unless the message changed while it was on its way.
+  const [{ typed, round }, setState] = useState<{ typed: Partial<ContactForm>; round: number }>({
+    typed: {},
+    round: 0,
+  });
+  const type = (change: Partial<ContactForm>) =>
+    setState((s) => ({ ...s, typed: { ...s.typed, ...change } }));
   const save = useMutation({
-    mutationFn: (body: { message: Json | null; form_enabled: boolean }) =>
-      api.put<StoredContact>('/admin/contact', body),
-    onSuccess: async (saved) => {
+    mutationFn: (sent: ContactForm) =>
+      api.put<StoredContact>('/admin/contact', { message: sent.message, form_enabled: sent.form }),
+    onSuccess: async (saved, sent) => {
       client.setQueryData(adminContactKey, saved);
-      setTyped({});
-      setRound((r) => r + 1);
+      setState((s) => {
+        const left = changesSince(s.typed, sent);
+        return { typed: left, round: 'message' in left ? s.round : s.round + 1 };
+      });
       await client.invalidateQueries({ queryKey: contactKey });
     },
   });
@@ -57,7 +69,7 @@ export function ContactUnit() {
       className="settings-unit"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        save.mutate({ message, form_enabled: formOn });
+        save.mutate({ message, form: formOn });
       }}
     >
       <h2>{t('contactAdmin.title')}</h2>
@@ -73,7 +85,7 @@ export function ContactUnit() {
         label={t('contactAdmin.messageLabel')}
         hint={`${t('contactAdmin.messageHint')} ${t('contactAdmin.emptyHint')}`}
         value={message}
-        onChange={(next) => setTyped((before) => ({ ...before, message: next }))}
+        onChange={(next) => type({ message: next })}
       />
       <label className="check">
         <input
@@ -81,7 +93,7 @@ export function ContactUnit() {
           checked={formOn}
           disabled={locked}
           aria-describedby="contact-form-hint"
-          onChange={(e) => setTyped((before) => ({ ...before, form: e.target.checked }))}
+          onChange={(e) => type({ form: e.target.checked })}
         />
         {t('contactAdmin.formLabel')}
       </label>
@@ -94,8 +106,7 @@ export function ContactUnit() {
         changed={changed}
         busy={save.isPending}
         onReset={() => {
-          setTyped({});
-          setRound((r) => r + 1);
+          setState((s) => ({ typed: {}, round: s.round + 1 }));
           save.reset();
         }}
       />

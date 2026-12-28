@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: what is typed while a form is being saved (wave ET2)
+- What you typed in the contact page, the header and footer, the general settings, the export settings, your notification settings or the form of an AI or a Nextcloud while the save before it was still on its way was lost. It now stays in the form
+- Upgrade impact: none
+
 ### Fixed: search keeps up when two people change a page at once (wave FX42)
 - When two people changed the files or labels of the same page at the same moment, search could keep a file name or label that was gone, or miss a new one, until the next change of that page. A change that waits for another one now keeps what that one did
 - The background work that brings older search entries up to date no longer puts back the text from before a publish at that same moment

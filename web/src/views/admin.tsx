@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { pagePath } from '../addresses';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -67,7 +67,7 @@ import { SettingsFrame, type SettingsGroup } from '../components/settings-frame'
 import { SettingsSection, SectionActions } from '../components/settings-section';
 import { EmptyState } from '../components/empty-state';
 import { Notice } from '../components/notice';
-import { differs, SaveReset } from '../components/save-reset';
+import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { ControlTab } from './admin-control';
 import { MailServerPart } from './admin-mail';
 import { HelperServicesParts } from './admin-connections';
@@ -1174,21 +1174,21 @@ function SettingsTab({ me }: { me: Me }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/admin/settings') });
-  const [form, setForm] = useState<Settings | null>(null);
+  const [changes, setChanges] = useState<Partial<Settings>>({});
   const [saved, setSaved] = useState(false);
-  useEffect(() => {
-    if (q.data) setForm(pickGeneral(q.data));
-  }, [q.data]);
   const save = useMutation({
-    mutationFn: () => api.put('/admin/settings', form),
-    onSuccess: async () => {
+    mutationFn: (sent: Settings) => api.put('/admin/settings', sent),
+    onSuccess: async (_, sent) => {
       setSaved(true);
       await client.invalidateQueries({ queryKey: ['settings'] });
+      setChanges((now) => changesSince(now, sent));
     },
   });
   if (q.error) return <ErrorNote error={q.error} />;
-  if (!form || !q.data) return <Loading />;
+  if (!q.data) return <Loading />;
   const stored = pickGeneral(q.data);
+  const form: Settings = { ...stored, ...changes };
+  const set = (change: Partial<Settings>) => setChanges((now) => ({ ...now, ...change }));
   return (
     <>
       <form
@@ -1196,7 +1196,7 @@ function SettingsTab({ me }: { me: Me }) {
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           setSaved(false);
-          save.mutate();
+          save.mutate(form);
         }}
       >
         <h2>{t('admin.limitsTitle')}</h2>
@@ -1208,7 +1208,7 @@ function SettingsTab({ me }: { me: Me }) {
             min={1}
             max={3650}
             value={form.trash_retention_days}
-            onChange={(e) => setForm({ ...form, trash_retention_days: Number(e.target.value) })}
+            onChange={(e) => set({ trash_retention_days: Number(e.target.value) })}
           />
         </Field>
         <Field label={t('admin.maxUpload')}>
@@ -1217,16 +1217,16 @@ function SettingsTab({ me }: { me: Me }) {
             min={1}
             max={10240}
             value={form.max_upload_mib}
-            onChange={(e) => setForm({ ...form, max_upload_mib: Number(e.target.value) })}
+            onChange={(e) => set({ max_upload_mib: Number(e.target.value) })}
           />
         </Field>
         <Field label={t('admin.blockedTypes')} help={t('admin.blockedTypesHelp')}>
           <input
             value={form.blocked_file_types.join(',')}
-            onChange={(e) => setForm({ ...form, blocked_file_types: e.target.value.split(',') })}
+            onChange={(e) => set({ blocked_file_types: e.target.value.split(',') })}
           />
         </Field>
-        <SaveReset changed={differs(stored, form)} busy={save.isPending} onReset={() => setForm(stored)} />
+        <SaveReset changed={differs(stored, form)} busy={save.isPending} onReset={() => setChanges({})} />
       </form>
       <ContactUnit />
       <DiskThresholds isSystem={me.global_permissions.includes('system_administrator')} />
