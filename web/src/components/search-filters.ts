@@ -98,16 +98,19 @@ export function filterCount(filters: SearchFilters): number {
 }
 
 /** A kind of item the search can be narrowed to. */
-export type SearchKind = 'page' | 'post' | 'database' | 'comment';
+export type SearchKind = 'page' | 'post' | 'database' | 'whiteboard' | 'comment';
 
 /** Every kind of item the kind filter knows, in the order it offers them. */
-const KINDS: readonly SearchKind[] = ['page', 'post', 'database', 'comment'];
+const KINDS: readonly SearchKind[] = ['page', 'post', 'database', 'whiteboard', 'comment'];
 
 /**
- * The kinds the filter offers: Database only while the installation has databases on, since a
- * part that is off is offered on no screen (ADR-043). A database made before still shows among
+ * The kinds the filter offers: Database and Whiteboard only while the installation has that part
+ * on, since a part that is off is offered on no screen (ADR-043). One made before still shows among
  * all kinds, with its mark (spec 087, D6).
  */
-export function offeredKinds(capabilities: Pick<Capabilities, 'databases'>): SearchKind[] {
-  return KINDS.filter((kind) => kind !== 'database' || capabilities.databases);
+export function offeredKinds(capabilities: Pick<Capabilities, 'databases' | 'whiteboards'>): SearchKind[] {
+  return KINDS.filter(
+    (kind) =>
+      (kind !== 'database' || capabilities.databases) && (kind !== 'whiteboard' || capabilities.whiteboards),
+  );
 }

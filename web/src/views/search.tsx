@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api, type Person, type SearchAnswer, type SearchResult, type Space } from '../api';
+import { useCapabilities } from '../capabilities';
 import { momentOfDay, useDates } from '../dates';
 import { Link, navigate, useLocation } from '../router';
 import { GuideLink } from '../components/guide-link';
@@ -196,6 +197,7 @@ function Filters({
   onGo: (next: URLSearchParams) => void;
 }) {
   const { t } = useTranslation();
+  const { whiteboards } = useCapabilities();
   const contributors = address.getAll('contributor');
   const flag = (key: string, label: string) => (
     <label className="check">
@@ -220,6 +222,7 @@ function Filters({
           <option value="page">{t('search.kind_page')}</option>
           <option value="post">{t('search.kind_post')}</option>
           <option value="database">{t('search.kind_database')}</option>
+          {whiteboards && <option value="whiteboard">{t('search.kind_whiteboard')}</option>}
           <option value="comment">{t('search.kind_comment')}</option>
         </select>
       </label>
