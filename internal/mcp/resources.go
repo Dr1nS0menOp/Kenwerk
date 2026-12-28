@@ -63,7 +63,7 @@ func readPageResource(ctx context.Context, s *session, uri string) (*sdk.ReadRes
 	if err != nil {
 		return nil, notFoundOr(uri, err)
 	}
-	text, err := markdownOf(page.Document)
+	text, err := page.markdown()
 	if err != nil {
 		return nil, err
 	}
