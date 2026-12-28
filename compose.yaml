@@ -33,6 +33,7 @@ services:
   # no capabilities, and limits on memory, processes and CPU. internal/app checks them.
   collab:
     profiles: [collab]
+    image: ${KENWERK_COLLAB_IMAGE:-kenwerk-collab:local}
     build: ./collab
     restart: unless-stopped
     networks: [collab]

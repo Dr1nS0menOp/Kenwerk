@@ -8,7 +8,7 @@ git pull && docker compose up -d --build     # or: docker compose pull && docker
 
 That is all. There are no manual steps. If you changed a setting or the configuration file, check it first: `docker compose run --rm --no-deps -T kenwerk config check` refuses what a start would refuse, without starting ([install.md](install.md#checking-a-change-before-a-restart)).
 
-**Build the backup service too.** Since spec 070 it runs the migrations, so `docker compose up -d --build` must rebuild it with the server. With pulled images, set `KENWERK_BACKUP_IMAGE` to the backup image of the same release. A server whose database waits for a backup service of an older release shows "The database waits for the backup service to migrate it", with the command that fixes it.
+**Build the backup service too.** Since spec 070 it runs the migrations, so `docker compose up -d --build` must rebuild it with the server. With pulled images, set `KENWERK_BACKUP_IMAGE` to the backup image of the same release, and with the profile `collab` also `KENWERK_COLLAB_IMAGE`. A server whose database waits for a backup service of an older release shows "The database waits for the backup service to migrate it", with the command that fixes it.
 
 **The PDF and office helpers keep their own pace.** With `--profile pdf` or `--profile office`, their image is built once from `deploy/pdf`, and a cached build keeps the security updates of that day. Build it again without the cache now and then, as [install.md](install.md#helpers-and-what-they-may-reach) says, or point `KENWERK_PDF_IMAGE` at the signed image the project publishes with each release and every Monday.
 
@@ -132,9 +132,10 @@ Every landing on main is published as images on ghcr.io, some minutes later: `ke
    ```
    KENWERK_IMAGE=ghcr.io/dr1ns0menop/kenwerk:main-<first 8 of the commit>
    KENWERK_BACKUP_IMAGE=ghcr.io/dr1ns0menop/kenwerk-backup:main-<first 8 of the commit>
+   KENWERK_COLLAB_IMAGE=ghcr.io/dr1ns0menop/kenwerk-collab:main-<first 8 of the commit>
    ```
 
-   With the profile `collab`, name its image in a `compose.override.yaml`, under `services:`, `collab:`, `image:`.
+   The last one only counts with the profile `collab`.
 4. `docker compose pull kenwerk backup && docker compose up -d --wait`, without `--build`. With the profile, add `--profile collab` to both and `collab` to the pull. `docker compose exec kenwerk kenwerk version` then prints the tag.
 
 The images are signed as those of a release are, but under the name of their own workflow, so the check of a release in [install.md](install.md#checking-what-you-downloaded) refuses them. To check one:
