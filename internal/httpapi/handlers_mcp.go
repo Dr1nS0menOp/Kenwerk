@@ -73,21 +73,22 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			"Make a token For an assistant under Your account, Tokens, and connect with that one.")
 		return
 	}
-	mode, err := s.assistantsMode(r.Context())
+	rules, err := s.assistantRules(r.Context())
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	if mode == settings.AssistantsOff {
+	if rules.mode == settings.AssistantsOff {
 		writeError(w, http.StatusForbidden, "assistants_off", "An administrator turned assistants off.")
 		return
 	}
-	r = r.WithContext(withAssistantsMode(r.Context(), mode))
-	if !s.mcpScopesHeld(w, r, p, s.catalogue) {
+	r = r.WithContext(withAssistantRules(r.Context(), rules))
+	catalogue := s.catalogue.ForParts(rules.parts)
+	if !s.mcpScopesHeld(w, r, p, catalogue) {
 		return
 	}
-	srv, err := mcp.NewServer(mcp.Options{Caller: &innerCaller{s: s, outer: r}, Scopes: scopesInMode(p.Scopes, mode),
-		Catalogue: s.catalogue, Version: version.Version, ProtocolVersions: mcp.HTTPProtocolVersions()})
+	srv, err := mcp.NewServer(mcp.Options{Caller: &innerCaller{s: s, outer: r}, Scopes: scopesInMode(p.Scopes, rules.mode),
+		Catalogue: catalogue, Version: version.Version, ProtocolVersions: mcp.HTTPProtocolVersions()})
 	if err != nil {
 		s.internalError(w, r, err)
 		return

@@ -3885,7 +3885,7 @@ mutate "/mcp takes an origin other than the instance's" internal/httpapi/handler
 mutate "/mcp takes a token that is not for an assistant" internal/httpapi/handlers_mcp.go \
   's.replace("\tif !p.Assistant {\n", "\tif false {\n")' $app -run '^TestMCPOverHTTPTakesOnlyATokenForAnAssistant$'
 mutate "/mcp offers the tools of every scope the token holds on a read-only instance" internal/httpapi/handlers_mcp.go \
-  's.replace("Scopes: scopesInMode(p.Scopes, mode),", "Scopes: p.Scopes,")' $app -run '^TestAnAssistantOnAReadOnlyInstanceOnlyReads$'
+  's.replace("Scopes: scopesInMode(p.Scopes, rules.mode),", "Scopes: p.Scopes,")' $app -run '^TestAnAssistantOnAReadOnlyInstanceOnlyReads$'
 mutate "an assistant goes on with assistants off" internal/httpapi/credentials.go \
   's.replace("\tcase mode == settings.AssistantsOff:\n", "\tcase false:\n")' $app -run '^TestMCPOverHTTPRefusesWhenAssistantsAreOff$'
 mutate "an assistant changes something on a read-only instance" internal/httpapi/credentials.go \
@@ -6939,7 +6939,7 @@ mutate "a tool of a message takes no place of its own class" internal/httpapi/se
 mutate "a tool that saves takes a second place for saving" internal/httpapi/admission.go \
   's.replace("if class == classSave || class == classSignIn {", "if false {")' $httpapi -run '^TestAnInnerSaveTakesNoSecondPlaceForSaving$'
 mutate "every request of a message reads the mode of assistants again" internal/httpapi/handlers_mcp.go \
-  's.replace("\tr = r.WithContext(withAssistantsMode(r.Context(), mode))\n", "")' $app -run '^TestASearchOverMCPAsksTheDatabaseNoMoreThanItsAPICall$'
+  's.replace("\tr = r.WithContext(withAssistantRules(r.Context(), rules))\n", "")' $app -run '^TestASearchOverMCPAsksTheDatabaseNoMoreThanItsAPICall$'
 mutate "a result over /mcp gives other structured content than its text" internal/mcp/results.go \
   's.replace("return encoded{Text: text.String(), Structured: compact}, nil", "return encoded{Text: text.String(), Structured: json.RawMessage(\"{}\")}, nil")' $mcp -run '^TestAResultHoldsTheSameContentAsTextAndAsStructuredContent$'
 # Wave AU13: sweeps over a scope, in batches across jobs.
@@ -8674,7 +8674,7 @@ mutate "an office document becomes a page" internal/pages/kinds.go \
 mutate "an office document becomes a template" internal/templates/templates.go \
   's.replace("if detail.Kind == pages.KindOffice {", "if false {")' $app -run '^TestAnOfficeDocumentIsNotMovedOrCopiedIntoAControlledSpace$'
 mutate "every save makes a version" internal/officedocs/versions.go \
-  's.replace("\treturn unfinished, err", "\treturn false, err")' $app -run '^TestTheSavesOfOneSittingAreOneVersion$'
+  's.replace("if err != nil || !unfinished {", "if unfinished = false; err != nil || !unfinished {")' $app -run '^TestTheSavesOfOneSittingAreOneVersion$'
 mutate "a version someone asked for is replaced" internal/officedocs/versions.go \
   's.replace("return c != SaveAutomatic", "return false")' $app -run '^TestTheSavesOfOneSittingAreOneVersion$'
 mutate "a sitting lasts for ever" internal/officedocs/versions.go \
@@ -8683,8 +8683,47 @@ mutate "the next sitting goes into the version of the one before" internal/offic
   's.replace("[]string{dropLeftLockSQL, finishLeftSQL}", "[]string{dropLeftLockSQL}")' $app -run '^TestASittingEndsByItself$'
 mutate "a new session goes into the version of the one before" internal/officedocs/versions.go \
   's.replace("AND number = $2 AND file_id = $3", "AND number = $2 AND $3::uuid IS NOT NULL")' $app -run '^TestASittingEndsByItself$'
-mutate "a save hides what the scanner rejected" internal/officedocs/versions.go \
-  's.replace("if newest.Quarantine == attachments.QuarantineRejected {", "if false {")' $app -run '^TestASittingEndsByItself$'
+mutate "a save hides what the scanner rejected" internal/attachments/office.go \
+  's.replace("return state == QuarantinePending, err", "return true, err")' $app -run '^TestASittingEndsByItself$'
+mutate "a save replaces what the scanner passed" internal/attachments/office.go \
+  's.replace("return !scanned, err", "return scanned || !scanned, err")' $app -run '^TestASaveNeverReplacesAVersionTheScannerLetThrough$'
+mutate "a save does not wait for the verdict of the scanner" internal/attachments/office.go \
+  's.replace("WHERE object_key = $1 FOR UPDATE", "WHERE object_key = $1")' $app -run '^TestASaveThatMeetsTheVerdictOfTheScannerKeepsWhatPassed$'
+mutate "a file that passes a later scan is not read for search" internal/attachments/scanning.go \
+  's.replace("\t\tif action == verdictPassed {\n\t\t\tif err := s.filesLetOut", "\t\tif false {\n\t\t\tif err := s.filesLetOut")' $app -run '^TestTheWordsOfAFileThatIsLetOutLaterAreFound$'
+mutate "a file let out by turning the scanner off is not read for search" internal/attachments/scanning.go \
+  's.replace("s.filesLetOut(ctx, tx, released); err != nil {", "error(nil); err != nil {")' $app -run '^TestTheWordsOfAFileThatIsLetOutLaterAreFound$'
+mutate "a copy of a file that waits does not wait" internal/attachments/quarantine.go \
+  's.replace("FROM file_quarantine WHERE object_key = $4`", "FROM file_quarantine WHERE object_key = $4 AND state = \x27rejected\x27`")' $app -run '^TestACopyOfAVersionThatWaitsWaitsToo$'
+mutate "a version names who left before the version before it" internal/officedocs/versions.go \
+  's.replace("GREATEST((SELECT created_at FROM attachment_versions WHERE attachment_id = $1 AND number = $2 - 1),", "GREATEST(NULL::timestamptz,")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
+mutate "a version names who left before anyone came back" internal/officedocs/versions.go \
+  's.replace("(SELECT min(created_at) FROM office_tokens", "(SELECT min(NULL::timestamptz) FROM office_tokens")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
+mutate "a save that replaces a version keeps its time" internal/attachments/office.go \
+  's.replace("created_at = GREATEST(now(), created_at + interval \x271 microsecond\x27)", "created_at = created_at")' $app -run '^TestASaveOfWhatASaveReplacedIsRefused$'
+mutate "a save that replaces a version has no limit" internal/attachments/office.go \
+  's.replace("if more := in.size - newest.Size; more > 0 {", "if more := in.size - newest.Size; more > 0 \x26\x26 false {")' $app -run '^TestASaveThatReplacesAVersionKeepsToTheLimitOfTheSpace$'
+mutate "a copy is measured by the newest version" internal/attachments/limits.go \
+  's.replace("v.number = ` + copiedVersionSQL + `", "v.number = a.current_version")' $app -run '^TestACopyNeedsRoomForTheVersionItTakes$'
+mutate "a save holds the space an item left" internal/attachments/office.go \
+  's.replace("if current.SpaceID != space {", "if current.SpaceID != space \x26\x26 false {")' $app -run '^TestASaveTakesTheSpaceOfAnItemThatMovedBeforeThePage$'
+mutate "an upload and a restore take the page after the file" internal/officedocs/items.go \
+  's.replace("return pages.HoldPageOfFile(ctx, tx, item.ID)", "return nil")' $app -run '^TestAnUploadAndARestoreNeverLockThemselvesAgainstAMove$'
+mutate "the words of a file cross a rename" internal/pages/office.go \
+  's.replace("\"SELECT 1 FROM pages WHERE id = $1 FOR NO KEY UPDATE\"", "\"SELECT 1 FROM pages WHERE id = $1\"")' $app -run '^TestARenameDuringTheReadingOfAFileKeepsTheNewWords$'
+mutate "the file of an office document is changed without the right to edit the page" internal/officedocs/items.go \
+  's.replace("[]string{permissions.PageEdit, permissions.AttachmentAdd}", "[]string{permissions.AttachmentAdd}")' $app -run '^TestChangingTheFileOfAnOfficeDocumentTakesBothRights$'
+# The right to add files has no mutation: attachments asks for it again, so dropping one leaves the other.
+mutate "a right taken away during an upload still counts" internal/officedocs/items.go \
+  's.replace("if err := s.requireChange(ctx, tx, c, item.ID); err != nil {", "if err := s.requireChange(ctx, tx, c, item.ID); err != nil \x26\x26 false {")' $app -run '^TestAnUploadIsRefusedWhenARightGoesDuringIt$'
+mutate "deleting many files takes the file of an office document" internal/attachments/details.go \
+  's.replace("if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil {", "if err := refuseOfficeItem(ctx, tx, a.PageID); err != nil \x26\x26 false {")' $app -run '^TestDeletingManyFilesLeavesTheFileOfAnOfficeDocument$'
+mutate "assistants get the tools of a part that is off" internal/mcp/catalogue.go \
+  's.replace("return t.spec.part != \"\" \x26\x26 !slices.Contains(on, t.spec.part)", "return false")' $app -run '^TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn$'
+mutate "kenwerk mcp is not told which parts are on" internal/httpapi/handlers_credential.go \
+  's.replace(", Parts: parts}", "}").replace("scopes, granular, parts = scopesInMode(scopes, rules.mode), scopesInMode(granular, rules.mode), rules.parts", "scopes, granular = scopesInMode(scopes, rules.mode), scopesInMode(granular, rules.mode)").replace("\tvar parts []string\n", "")' $app -run '^TestAssistantsAreOfferedTheOfficeToolsOnlyWhileThePartIsOn$'
+mutate "kenwerk mcp offers the tools of a part that is off" cmd/kenwerk/mcp.go \
+  's.replace("catalogue = catalogue.ForParts(credential.Parts)\n", "")' ./cmd/kenwerk/ -run '^TestKenwerkMCPOffersTheToolsOfAPartOnlyWhileItIsOn$'
 mutate "a reader counts as someone who worked on a version" internal/officedocs/versions.go \
   's.replace("AND mode = \x27edit\x27 AND joined_at IS NOT NULL", "AND joined_at IS NOT NULL")' $app -run '^TestAVersionNamesEveryoneWhoWorkedOnIt$'
 mutate "bytes that a save replaced stay behind" internal/attachments/office.go \

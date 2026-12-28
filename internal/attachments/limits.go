@@ -54,11 +54,14 @@ func requireRoom(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID, size int64) 
 	return nil
 }
 
-// copiedBytesSQL is what copying the files of a page stores anew: the current version of
-// each file that is not in the trash, as CopyAll copies them.
-const copiedBytesSQL = `SELECT COALESCE(sum(v.size), 0)::bigint FROM attachments a
-	JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version
-	WHERE a.page_id = $1 AND a.status = 'active'`
+const (
+	// copiedFilesSQL is what copying the files of pages stores anew: of each file that is not in the
+	// trash the version that CopyAll copies.
+	copiedFilesSQL = ` FROM attachments a
+		JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = ` + copiedVersionSQL + `
+		WHERE a.page_id = ANY($1) AND a.status = 'active'`
+	copiedBytesSQL = `SELECT COALESCE(sum(v.size), 0)::bigint` + copiedFilesSQL
+)
 
 // movedBytesSQL is what moving pages brings into another space: every stored object of
 // their files, in the trash too, that the target does not hold yet.
@@ -71,7 +74,7 @@ const movedBytesSQL = `SELECT COALESCE(sum(stored.size), 0)::bigint FROM (SELECT
 // stores anything (spec 047, D20).
 func requireRoomForCopy(ctx context.Context, tx pgx.Tx, from, spaceID uuid.UUID) error {
 	var size int64
-	if err := tx.QueryRow(ctx, copiedBytesSQL, from).Scan(&size); err != nil {
+	if err := tx.QueryRow(ctx, copiedBytesSQL, []uuid.UUID{from}).Scan(&size); err != nil {
 		return err
 	}
 	return requireRoom(ctx, tx, spaceID, size)
@@ -81,7 +84,7 @@ func requireRoomForCopy(ctx context.Context, tx pgx.Tx, from, spaceID uuid.UUID)
 // a dialog can warn before the copy. The copy itself checks again (spec 047, D24).
 func FitsCopy(ctx context.Context, q db.Querier, from, spaceID uuid.UUID) (bool, error) {
 	var size int64
-	if err := q.QueryRow(ctx, copiedBytesSQL, from).Scan(&size); err != nil {
+	if err := q.QueryRow(ctx, copiedBytesSQL, []uuid.UUID{from}).Scan(&size); err != nil {
 		return false, err
 	}
 	return fits(ctx, q, spaceID, size)
@@ -105,9 +108,7 @@ func RefuseCopyThatDoesNotFit(ctx context.Context, q db.Querier, from, spaceID u
 // anything is made (spec 074, TPL-103). Each copy checks again as it runs.
 func RefuseCopiesThatDoNotFit(ctx context.Context, q db.Querier, from []uuid.UUID, spaceID uuid.UUID) error {
 	var size int64
-	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(v.size), 0)::bigint FROM attachments a
-		JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version
-		WHERE a.page_id = ANY($1) AND a.status = 'active'`, from).Scan(&size); err != nil {
+	if err := q.QueryRow(ctx, copiedBytesSQL, from).Scan(&size); err != nil {
 		return err
 	}
 	ok, err := fits(ctx, q, spaceID, size)
@@ -126,9 +127,7 @@ func RefuseCopiesThatDoNotFit(ctx context.Context, q db.Querier, from []uuid.UUI
 func CopiedSizeOf(ctx context.Context, q db.Querier, pages []uuid.UUID) (int, int64, error) {
 	var files int
 	var size int64
-	err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(v.size), 0)::bigint FROM attachments a
-		JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = a.current_version
-		WHERE a.page_id = ANY($1) AND a.status = 'active'`, pages).Scan(&files, &size)
+	err := q.QueryRow(ctx, "SELECT count(*), COALESCE(sum(v.size), 0)::bigint"+copiedFilesSQL, pages).Scan(&files, &size)
 	return files, size, err
 }
 

@@ -27,6 +27,8 @@ import (
 // here, where it is used, because pages imports attachments.
 type ContentChanges interface {
 	FileChanged(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID, attachmentID uuid.UUID) error
+	// FilesLetOut is told that files left the quarantine, so they can be read from now on.
+	FilesLetOut(ctx context.Context, tx pgx.Tx, attachmentIDs []uuid.UUID) error
 }
 
 // SetContentChanges connects the pages module. It is set once while the application is
@@ -39,6 +41,14 @@ func (s *Service) fileChanged(ctx context.Context, tx pgx.Tx, c identity.Caller,
 		return nil
 	}
 	return s.changes.FileChanged(ctx, tx, c, pageID, id)
+}
+
+// filesLetOut tells the pages module about files that left the quarantine.
+func (s *Service) filesLetOut(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
+	if s.changes == nil || len(ids) == 0 {
+		return nil
+	}
+	return s.changes.FilesLetOut(ctx, tx, ids)
 }
 
 // Pin records the files a version of a controlled page shows, from what RecordUse wrote for

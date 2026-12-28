@@ -68,6 +68,7 @@ func mcpServer(ctx context.Context, caller mcp.Caller, stderr io.Writer) (*sdk.S
 	if err != nil {
 		return nil, err
 	}
+	catalogue = catalogue.ForParts(credential.Parts)
 	srv, err := mcp.NewServer(mcp.Options{Caller: caller, Scopes: credential.Scopes, Catalogue: catalogue, Version: version.Version})
 	if err != nil {
 		return nil, err

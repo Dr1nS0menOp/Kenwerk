@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
@@ -121,26 +122,44 @@ func (s *Server) assistantMayGoOn(w http.ResponseWriter, r *http.Request, scope 
 	return false
 }
 
-// assistantsModeKey holds the switch for assistants in the context of one /mcp message.
-type assistantsModeKey struct{}
+// assistantRules are what the instance decides for every assistant: its switch for them, and the
+// experimental parts that are on, whose tools they get.
+type assistantRules struct {
+	mode  string
+	parts []string
+}
 
-// withAssistantsMode keeps mode in ctx for the rest of one /mcp message, so the requests its tool makes
-// inside it do not read the setting again: one read for a message, however many requests it makes
-// (spec 122, PF2f, M8). A change of the switch counts from the next message.
-func withAssistantsMode(ctx context.Context, mode string) context.Context {
-	return context.WithValue(ctx, assistantsModeKey{}, mode)
+// assistantRulesKey holds the rules for assistants in the context of one /mcp message.
+type assistantRulesKey struct{}
+
+// withAssistantRules keeps rules in ctx for the rest of one /mcp message, so the requests its tool makes
+// inside it do not read the settings again: one read for a message, however many requests it makes
+// (spec 122, PF2f, M8). A change of a setting counts from the next message.
+func withAssistantRules(ctx context.Context, rules assistantRules) context.Context {
+	return context.WithValue(ctx, assistantRulesKey{}, rules)
+}
+
+// assistantRules reads the rules for assistants, in one statement.
+func (s *Server) assistantRules(ctx context.Context) (assistantRules, error) {
+	if rules, held := ctx.Value(assistantRulesKey{}).(assistantRules); held {
+		return rules, nil
+	}
+	raw, err := settings.LoadEach(ctx, s.deps.Pool, settings.AssistantsKey, features.ExperimentalKey)
+	if err != nil {
+		return assistantRules{}, err
+	}
+	a, err := settings.AssistantsFrom(raw[settings.AssistantsKey])
+	if err != nil {
+		return assistantRules{}, err
+	}
+	parts, err := features.PartsOnIn(raw[features.ExperimentalKey])
+	return assistantRules{mode: a.InForce(), parts: parts}, err
 }
 
 // assistantsMode is the instance's switch for assistants.
 func (s *Server) assistantsMode(ctx context.Context) (string, error) {
-	if mode, held := ctx.Value(assistantsModeKey{}).(string); held {
-		return mode, nil
-	}
-	a := settings.DefaultAssistants
-	if err := s.deps.Settings.ReadSection(ctx, settings.SectionAssistants, &a); err != nil {
-		return "", err
-	}
-	return a.InForce(), nil
+	rules, err := s.assistantRules(ctx)
+	return rules.mode, err
 }
 
 // administrationThroughAssistants says whether assistants may ask for changes of Administration
