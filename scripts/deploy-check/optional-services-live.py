@@ -46,6 +46,7 @@ OUTSIDE = ("1.1.1.1", 443)
 OUTSIDE_NAME = "example.com"
 READY_SECONDS = 120
 PDF_IMAGE = "kenwerk-pdf:apart-check"
+COLLAB_IMAGE = "kenwerk-collab:apart-check"
 
 # Each breaks one rule in one service; --doctored passes only when each is caught.
 DOCTORINGS = {
@@ -137,6 +138,7 @@ class Check:
             env.pop(name, None)
         env.update(
             KENWERK_PDF_IMAGE=env.get("KENWERK_PDF_IMAGE", PDF_IMAGE),
+            KENWERK_COLLAB_IMAGE=env.get("KENWERK_COLLAB_IMAGE", COLLAB_IMAGE),
             KENWERK_PDF_PASSWORD=self.passwords["pdf"],
             KENWERK_OFFICE_PASSWORD=self.passwords["office"],
             KENWERK_COLLAB_TOKEN=secrets.token_urlsafe(24),
@@ -212,8 +214,9 @@ def stop(check: Check) -> None:
     except RuntimeError as left:
         print(f"could not remove the project {check.project}: {left}", file=sys.stderr)
     subprocess.run(["docker", "network", "rm", check.network("outside")], capture_output=True, check=False)
-    if "KENWERK_PDF_IMAGE" not in os.environ:  # --rmi local keeps an image with a name of its own
-        subprocess.run(["docker", "image", "rm", PDF_IMAGE], capture_output=True, check=False)
+    for name, image in (("KENWERK_PDF_IMAGE", PDF_IMAGE), ("KENWERK_COLLAB_IMAGE", COLLAB_IMAGE)):
+        if name not in os.environ:  # --rmi local keeps an image with a name of its own
+            subprocess.run(["docker", "image", "rm", image], capture_output=True, check=False)
     os.unlink(check.env_file.name)
 
 
