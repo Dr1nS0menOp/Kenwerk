@@ -8,6 +8,11 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 export const TICKET_HEADER = 'x-kenwerk-collab-ticket';
 
+const PAGE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Whether a name is the id of a page as the API writes it. The service accepts one spelling of it. */
+export const isPageId = (name) => PAGE_ID.test(name);
+
 /**
  * Whether an Authorization header carries the token the API shares with the service. Both
  * sides are hashed first, so the comparison takes the same time whatever the header holds,
@@ -34,6 +39,7 @@ export function createAccess(ask) {
 
   /** Anything but a clear yes with a new ticket is a no. */
   async function authorize(pageId, ticket) {
+    if (!isPageId(pageId)) return null;
     if (!ticket) return null;
     const res = await ask({ page_id: pageId, ticket });
     if (!res.ok) return null;

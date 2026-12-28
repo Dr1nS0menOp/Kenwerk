@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### The editing service accepts one spelling of a page id (wave FX48)
+- **Editing together:** the editing service accepts the id of a page only as Kenwerk writes it, and refuses a connection that spells it in another way. The editor always sends that spelling, so nothing you use changes
+- Upgrade impact: none
+
 ### Whiteboards with pictures in an imported bundle (wave FX44)
 - While the virus scanner is on, an import of a space bundle is refused when a whiteboard in it has pictures inside its drawing, also in an older version. Nothing of the import stays, and the report says what to do. Bundles without such whiteboards, and installations without the scanner, import as before
 - The report of a failed import gains `reason_code`, for programs

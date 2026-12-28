@@ -51,6 +51,17 @@ test('a socket without a ticket is refused without asking', async () => {
   assert.equal(api.asked.length, 0);
 });
 
+test('the service accepts one spelling of a page id, and refuses any other without asking', async () => {
+  const id = '0196f0a0-abcd-7000-8000-00000000000a';
+  for (const name of [id.toUpperCase(), `${id} `, ` ${id}`, `${id}\n`, `{${id}}`, id.replaceAll('-', ''), 'page', '']) {
+    const api = fakeAPI({ allowed: true, user_id: 'u', name: 'Anna', ticket: 't2' });
+    assert.equal(await createAccess(api.ask).authorize(name, 't1'), null, JSON.stringify(name));
+    assert.deepEqual(api.asked, []);
+  }
+  const api = fakeAPI({ allowed: true, user_id: 'u', name: 'Anna', ticket: 't2' });
+  assert.equal((await createAccess(api.ask).authorize(id, 't1')).ticket, 't2');
+});
+
 test('anything but a clear yes with a new ticket is a no', async () => {
   for (const answer of [
     { allowed: false },
