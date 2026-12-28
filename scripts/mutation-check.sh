@@ -10688,7 +10688,7 @@ mutate "NOT leaves out the word as typed only" internal/search/words.go \
 mutate "a title in another spelling skips the rule on the row" internal/search/words.go \
   's.replace("JOIN (SELECT v.page_id FROM perm_visible_pages(@user, @credential) v WHERE v.page_id = ANY(@ids)) v ON v.page_id = o.id", "").replace("where := t.match + notHidden", "where := t.match")' $app -run '^TestAPageHiddenFromAReaderIsNotFoundByAnotherSpelling$'
 mutate "a page that has no other spellings yet is not found" internal/search/words.go \
-  's.replace("` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`", "` OR (` + others + ` IS NOT NULL AND ` + words + ` @@ ` + matchesWide + `))`")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
+  's.replace("` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + query + `))`", "` OR (` + others + ` IS NOT NULL AND ` + words + ` @@ ` + query + `))`")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
 mutate "the pass leaves the other spellings of a text out" internal/pages/search_text.go \
   's.replace("search.RefreshSpellings(ctx, tx, ids)", "error(nil)")' $app -run '^TestThePassGivesOlderEntriesTheirOtherSpellings$'
 mutate "the database keeps the letters that stand for two" internal/db/migrations/0146_search_spellings.sql \
