@@ -10,10 +10,12 @@ import {
   createUser,
   escapeAgainAndAgain,
   expect,
+  idleOut,
   login,
   newSpace,
   PASSWORD,
   publishedPage,
+  signInAgainAndMove,
   test,
   totpCode,
   unique,
@@ -71,7 +73,7 @@ test('with no AI, only a system administrator is asked to connect one, and is to
 });
 
 /** Answers for the server that an AI named Scribe is offered, until the test says it is not. */
-async function offerScribe(page: Page) {
+async function offerScribe(page: Page, idleMinutes = 0) {
   const status = {
     usable: true,
     name: 'Scribe',
@@ -83,7 +85,8 @@ async function offerScribe(page: Page) {
   await page.route('**/api/v1/me', async (route) => {
     const response = await route.fetch();
     const ai = { state: 'write', name: 'Scribe' };
-    await route.fulfill({ response, json: { ...(await response.json()), ai } });
+    const answer = (await response.json()) as object;
+    await route.fulfill({ response, json: { ...answer, ai, idle_minutes: idleMinutes } });
   });
   await page.route('**/api/v1/ai', (route) => route.fulfill({ json: status }));
   return {
@@ -152,6 +155,10 @@ test('a typed request is only lost after a question, however the dialog is left'
   await question.getByRole('button', { name: 'Close and lose the text' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).not.toHaveURL(address);
+  // The page that was left is not a step back from here.
+  await page.evaluate(() => window.history.back());
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
+  await expect(page).not.toHaveURL(address);
 });
 
 test('Escape again and again never puts the question out of reach', async ({ page }) => {
@@ -182,6 +189,16 @@ test('Back also asks about a request that was started from the top bar', async (
   await question.getByRole('button', { name: 'Close and lose the text' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).not.toHaveURL(address);
+});
+
+test('the end from idleness goes to the login screen, also with a typed request', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  await page.clock.install();
+  await offerScribe(page, 5);
+  const { field } = await typedRequest(page);
+  await field.fill('Write a release plan');
+  await idleOut(page);
+  await signInAgainAndMove(page);
 });
 
 test('an answer that cannot be stored stays on the screen, also when the AI is gone meanwhile', async ({

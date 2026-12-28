@@ -2,7 +2,7 @@
 // The screen of one rule as a chain of cards (spec 091, PLT-129 to PLT-152): a header strip, a
 // canvas with the steps, and a panel. It saves through the routes every client uses, and what a
 // rule still needs comes only from the server's check (D5).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type Space } from '../../api';
@@ -17,7 +17,7 @@ import { SplitButton } from '../../components/split-button';
 import { Tabs } from '../../components/tabs';
 import { useToast } from '../../components/toast';
 import { ConfirmDialog, Dialog, ErrorNote, Loading } from '../../components/ui';
-import { guardLeaving, navigate, useLocation } from '../../router';
+import { navigate, useLeaveGuard, useLocation } from '../../router';
 import { AdminFrame } from '../admin-lazy';
 import { ruleTemplatesQuery } from '../automation/rule-templates';
 import {
@@ -194,24 +194,12 @@ function askedBeforeSwitchingOn(err: ApiError): boolean {
 type SaveState = 'saved' | 'new' | 'changed' | 'savedOff';
 
 /** Asks before leaving with changes. The tabs of a saved rule are not leaving: the draft belongs to the screen. */
-function useLeaveGuard(dirty: boolean, ruleId: string | null, onBlocked: (to: string) => void) {
-  const blocked = useRef(onBlocked);
-  blocked.current = onBlocked;
-  useEffect(() => {
-    if (!dirty) return;
-    guardLeaving((to) => {
-      if (ruleId && staysOnRule(to, ruleId)) return true;
-      blocked.current(to);
-      return false;
-    });
-    // Closing or reloading the tab is warned by the browser itself (point 33).
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      guardLeaving(null);
-      window.removeEventListener('beforeunload', warn);
-    };
-  }, [dirty, ruleId]);
+function useAskToLeave(dirty: boolean, ruleId: string | null, onBlocked: (to: string) => void) {
+  return useLeaveGuard(dirty, (to) => {
+    if (ruleId && staysOnRule(to, ruleId)) return true;
+    onBlocked(to);
+    return false;
+  });
 }
 
 function download(name: string, definition: Definition, details: RuleDetails) {
@@ -291,7 +279,7 @@ function RuleEditor({
     ? { raw: canonical(saved.definition), name: saved.name, details: detailsOf(saved) }
     : opened;
   const dirty = raw !== stored.raw || name !== stored.name || !sameDetails(details, stored.details);
-  useLeaveGuard(dirty, saved?.id ?? null, setLeaving);
+  const letGo = useAskToLeave(dirty, saved?.id ?? null, setLeaving);
 
   const checkedRaw = useDelayed(raw, CHECK_PAUSE_MS);
   const check = useQuery({
@@ -347,7 +335,7 @@ function RuleEditor({
     void client.invalidateQueries({ queryKey: ['rules', place.spaceId] });
     if (!saved) {
       // The draft's address gives way to the rule's, so Back does not return to an empty draft (point 3).
-      guardLeaving(null);
+      letGo();
       // A rule made from a template opens on Runs, with the test offered first (PLT-194).
       navigate(templateKey ? `${ruleTabAddress(rule.id, 'runs')}?test=1` : `/rules/${rule.id}`, true);
     }
@@ -438,7 +426,7 @@ function RuleEditor({
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['rules', place.spaceId] });
-      guardLeaving(null);
+      letGo();
       navigate(place.listAddress);
     },
   });
@@ -592,7 +580,7 @@ function RuleEditor({
           message={t('ruleChain.leaveMessage')}
           confirmLabel={t('ruleChain.leave')}
           onConfirm={() => {
-            guardLeaving(null);
+            letGo();
             navigate(leaving);
           }}
           onClose={() => setLeaving(null)}

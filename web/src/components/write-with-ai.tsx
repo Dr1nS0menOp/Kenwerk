@@ -2,13 +2,13 @@
 // Write with {name}, from the create menu (spec 127, PLT-186 to PLT-189): a person says what to
 // write and on which pages to base it, accepts once that this leaves the instance, and follows the
 // answer as plain text. A whole answer opens as an unpublished page; nothing else makes one.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { pagePath } from '../addresses';
 import { writeWithAI, type AIRequest } from '../ai-stream';
 import { api, isCancelled, type Space } from '../api';
-import { guardLeaving, navigate, type LeaveGuard } from '../router';
+import { navigate, useLeaveGuard } from '../router';
 import { LoadingBox } from './loading-box';
 import { Notice } from './notice';
 import { PagePicker } from './picker';
@@ -164,36 +164,6 @@ function Writing({
   );
 }
 
-/**
- * Asks before the screen is left while `held`: `onBlocked` gets the address. The answer gives the
- * screen free, for a way out that needs no question; the screen under the dialog may have a guard of
- * its own, which holds again from then.
- */
-function useHeldScreen(held: boolean, onBlocked: (to: string) => void): () => void {
-  const under = useRef<{ guard: LeaveGuard | null } | null>(null);
-  const release = useCallback(() => {
-    if (!under.current) return;
-    guardLeaving(under.current.guard);
-    under.current = null;
-  }, []);
-  useEffect(() => {
-    if (!held) return;
-    const guard = guardLeaving((to) => {
-      onBlocked(to);
-      return false;
-    });
-    under.current = { guard };
-    // Closing or reloading the tab is asked by the browser itself.
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      release();
-      window.removeEventListener('beforeunload', warn);
-    };
-  }, [held, onBlocked, release]);
-  return release;
-}
-
 /** Runs one request at a time, and ends it when the dialog goes away. */
 function useWriting(space: Space) {
   const { t } = useTranslation();
@@ -337,16 +307,18 @@ export function WriteWithAIDialog({
   const name = offer?.name ?? '';
   const [request, setRequest] = useState('');
   // Where the person goes once they say yes: nowhere but out of the dialog, or to another screen.
-  const [asking, setAsking] = useState<{ to: string | null } | null>(null);
-  const askToLeave = useCallback((to: string) => setAsking({ to }), []);
+  const [asking, setAsking] = useState<{ to: string | null; replace?: boolean } | null>(null);
   const writing = useWriting(space);
   const hasText = request.trim() !== '' || (writing.phase.at === 'failed' && writing.phase.text !== '');
-  const release = useHeldScreen(hasText, askToLeave);
+  const release = useLeaveGuard(hasText, (to, replace) => {
+    setAsking({ to, replace });
+    return false;
+  });
   const leave = () => (hasText ? setAsking({ to: null }) : onClose());
-  const go = (to: string) => {
+  const go = (to: string, replace?: boolean) => {
     release();
     onClose();
-    navigate(to);
+    navigate(to, replace);
   };
   const write = async (from: AIStatus, what: AIRequest) => {
     const id = await writing.write(from, what);
@@ -382,7 +354,7 @@ export function WriteWithAIDialog({
           title={t('writeAI.closeTitle')}
           message={t('writeAI.closeMessage')}
           confirmLabel={t('writeAI.closeConfirm')}
-          onConfirm={() => (asking.to === null ? onClose() : go(asking.to))}
+          onConfirm={() => (asking.to === null ? onClose() : go(asking.to, asking.replace))}
           onClose={() => setAsking(null)}
         />
       )}
