@@ -3741,6 +3741,7 @@
     "valueSourceHelp": "Filled in when the pages are made, the same in every page of the set.",
     "valueLink": "Link to {{name}}",
     "openSettings": "Settings of this template",
+    "leaveMessage": "This template has changes that are not saved. They are lost if you leave.",
     "editFirstText": "Write the text of the first page",
     "defaultParent": "Usual place",
     "defaultParentHelp": "New pages go below this page unless the person chooses another place. Leave it empty for the top of the space.",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Managing templates, of a space or of all spaces, and writing one.
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,7 +12,9 @@ import {
   type Workflow,
 } from '../api';
 import { Link, navigate } from '../router';
+import type { Editor } from '@tiptap/core';
 import { DocumentEditor } from '../components/editor/editor';
+import { LeaveQuestion } from '../components/leave-question';
 import { IconArrowBack } from '../components/icons';
 import { spaceByKeyQuery } from '../components/frame';
 import { EntryIntro, SpaceToolFrame } from './space-settings-frame';
@@ -309,6 +311,19 @@ function TemplateForm({ template }: { template: TemplateSummary }) {
   const doc = useRef<Json>(template.document ?? { type: 'doc', content: [{ type: 'paragraph' }] });
   const values = useTemplateValues(template.id);
   const conditions = useConditionScope(template.id);
+  // What the server has, to tell a change from a template that was only opened.
+  const [saved, setSaved] = useState<{ form: string; text: string | null }>({
+    form: JSON.stringify(form),
+    text: null,
+  });
+  const [text, setText] = useState<string | null>(null);
+  const isChanged = JSON.stringify(form) !== saved.form || text !== saved.text;
+  // The text as the editor holds it: it fills in what an older template leaves out.
+  const noteOpened = useCallback((editor: Editor) => {
+    const opened = JSON.stringify(editor.getJSON());
+    setSaved((before) => ({ ...before, text: opened }));
+    setText(opened);
+  }, []);
   const save = useMutation({
     mutationFn: () =>
       api.patch(`/templates/${template.id}`, {
@@ -324,7 +339,12 @@ function TemplateForm({ template }: { template: TemplateSummary }) {
         workflow_id: form.workflow_id || null,
         document: doc.current,
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['template', template.id] }),
+    // What is typed while it saves is a change after it.
+    onMutate: () => ({ form: JSON.stringify(form), text }),
+    onSuccess: (_answer, _variables, sent) => {
+      setSaved(sent);
+      return client.invalidateQueries({ queryKey: ['template', template.id] });
+    },
   });
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [key]: e.target.value });
@@ -335,13 +355,14 @@ function TemplateForm({ template }: { template: TemplateSummary }) {
           <IconArrowBack size={18} /> {t('editor.close')}
         </button>
         <span role="status" className="muted edit-status">
-          {save.isSuccess && t('editor.saved')}
+          {save.isSuccess && !isChanged && t('editor.saved')}
         </span>
         <button type="button" className="primary" onClick={() => save.mutate()}>
           {t('common.save')}
         </button>
       </div>
       <ErrorNote error={save.error} />
+      <LeaveQuestion changed={isChanged} message={t('templates.leaveMessage')} />
       <div className="template-details">
         <Field label={t('common.name')}>
           <input value={form.name} required onChange={set('name')} />
@@ -374,8 +395,10 @@ function TemplateForm({ template }: { template: TemplateSummary }) {
         templateValues={values}
         templateConditions={conditions}
         fileAddress={templateFileAddress(template.id)}
+        onReady={noteOpened}
         onChange={(next) => {
           doc.current = next;
+          setText(JSON.stringify(next));
         }}
         onPublish={() => save.mutate()}
         onSave={() => save.mutate()}

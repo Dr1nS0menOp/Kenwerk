@@ -11,10 +11,13 @@ import {
   escapeAgainAndAgain,
   expect,
   grant,
+  idleOut,
   login,
   newSpace,
   paragraph,
   PASSWORD,
+  shortSession,
+  signInAgainAndMove,
   test,
   unique,
 } from './helpers';
@@ -122,6 +125,106 @@ test('the form by keyboard: errors beside the field and in a summary, never whil
   await form.getByRole('button', { name: 'Create 1 draft' }).click();
   await expect(page.getByLabel('Title', { exact: true })).toBeVisible();
   await expect(page.locator('.prose.editing')).toContainText('Ada');
+});
+
+test.describe('leaving a template that is not saved', () => {
+  const question = (page: Page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+  const text = (page: Page) => page.locator('.prose.editing');
+
+  const openText = (page: Page) =>
+    page.getByRole('link', { name: 'Write the text of the first page' }).click();
+
+  /** Opens the editor of a new template through its settings, so Back and Close have somewhere to go. */
+  async function openTemplate(page: Page) {
+    const space = await newSpace(page, 'Unsaved template');
+    const made = await page.request.post(`/api/v1/spaces/${space.id}/templates`, {
+      data: { name: unique('Unsaved'), document: paragraph('Start.') },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    await page.goto(`/templates/${id}/settings`);
+    await openText(page);
+    await expect(text(page)).toContainText('Start.');
+    return id;
+  }
+
+  async function typeAtTheEnd(page: Page, words: string) {
+    await text(page).click();
+    await editorSettled(page);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(words);
+  }
+
+  for (const [way, leave] of Object.entries({
+    Close: (page: Page) => page.locator('.edit-close').click(),
+    Back: (page: Page) => page.evaluate(() => window.history.back()),
+    'a link': (page: Page) => page.getByRole('link', { name: 'Settings of this template' }).click(),
+  })) {
+    test(`${way} asks first, and Cancel keeps the text`, async ({ page }) => {
+      const id = await openTemplate(page);
+      await typeAtTheEnd(page, ' Typed.');
+      await leave(page);
+      await expect(question(page)).toBeVisible();
+      await question(page).getByRole('button', { name: 'Cancel' }).click();
+      await expect(page).toHaveURL(new RegExp(`/templates/${id}/edit$`));
+      await expect(text(page)).toContainText('Start. Typed.');
+      await leave(page);
+      await question(page).getByRole('button', { name: 'Leave without saving' }).click();
+      await expect(page).not.toHaveURL(new RegExp(`/templates/${id}/edit$`));
+    });
+  }
+
+  test('Back after a yes takes the place of the template in the history', async ({ page }) => {
+    await openTemplate(page);
+    await typeAtTheEnd(page, ' Typed.');
+    const steps = await page.evaluate(() => window.history.length);
+    await page.evaluate(() => window.history.back());
+    await question(page).getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    expect(await page.evaluate(() => window.history.length)).toBe(steps);
+  });
+
+  test('the end of a session goes to the login screen without the question', async ({ page }) => {
+    await shortSession(page);
+    await openTemplate(page);
+    await typeAtTheEnd(page, ' Typed.');
+    await idleOut(page);
+    await signInAgainAndMove(page);
+  });
+
+  test('closing the tab is asked by the browser', async ({ page }) => {
+    await openTemplate(page);
+    await typeAtTheEnd(page, ' Typed.');
+    const asked = page.waitForEvent('dialog');
+    const closing = page.close({ runBeforeUnload: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+    await closing;
+    await expect(text(page)).toContainText('Start. Typed.');
+  });
+
+  test('a template that is not changed, or is saved, asks nothing', async ({ page }) => {
+    await openTemplate(page);
+    await page.locator('.edit-close').click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await openText(page);
+    await expect(text(page)).toContainText('Start.');
+    await typeAtTheEnd(page, ' Typed.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Draft saved')).toBeVisible();
+    await page.getByRole('link', { name: 'Settings of this template' }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+
+  test('Draft saved goes away at the first change after it', async ({ page }) => {
+    await openTemplate(page);
+    await typeAtTheEnd(page, ' Typed.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Draft saved')).toBeVisible();
+    await typeAtTheEnd(page, ' More.');
+    await expect(page.getByText('Draft saved')).toHaveCount(0);
+  });
 });
 
 test('Back and a refusal of the server keep every answer, and closing asks first (TPL-324, TPL-332)', async ({
