@@ -44,14 +44,19 @@ func errSamePage() error {
 func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.UUID) (Attachment, error) {
 	var out Attachment
 	err := s.inPlace(ctx, func(tx pgx.Tx) error {
-		a, spaceID, err := s.holdMove(ctx, tx, id, target)
+		// The rights come first, so nobody waits or learns of a page without them, and again after the wait.
+		seen, err := get(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {
+		if err := s.mayMove(ctx, tx, c, seen, target); err != nil {
 			return err
 		}
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, target, permissions.AttachmentAdd, uuid.Nil); err != nil {
+		a, spaceID, err := s.holdMove(ctx, tx, seen, target)
+		if err != nil {
+			return err
+		}
+		if err := s.mayMove(ctx, tx, c, a, target); err != nil {
 			return err
 		}
 		for _, page := range []uuid.UUID{a.PageID, target} {
@@ -100,6 +105,14 @@ func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.U
 		return err
 	})
 	return out, err
+}
+
+// mayMove refuses a move by someone who may not delete the file or add one to the target.
+func (s *Service) mayMove(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, target uuid.UUID) error {
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.ActionAttachmentDelete, a.CreatedBy); err != nil {
+		return err
+	}
+	return s.perms.RequirePage(ctx, tx, c.UserID, target, permissions.AttachmentAdd, uuid.Nil)
 }
 
 // Copy adds the current version of a file to another page, as a file of its own: deleting

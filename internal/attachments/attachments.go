@@ -66,6 +66,7 @@ type Service struct {
 	settings   *settings.Service
 	instanceID uuid.UUID
 	changes    ContentChanges
+	holdKey    HoldSpace
 	scanning   Scanning
 	// copyMarks is where a copy remembers the files it stores; see MarkCopiesOver.
 	copyMarks db.Pool
@@ -456,7 +457,7 @@ func (s *Service) holdTarget(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, n
 	if err := requireRoom(ctx, tx, spaceID, size); err != nil {
 		return Attachment{}, err
 	}
-	if err := holdSpace(ctx, tx, spaceID); err != nil {
+	if err := s.holdSpace(ctx, tx, spaceID); err != nil {
 		return Attachment{}, err
 	}
 	a := Attachment{PageID: pageID, SpaceID: spaceID, Filename: name, Version: 1}

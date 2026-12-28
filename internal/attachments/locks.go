@@ -36,11 +36,16 @@ func (s *Service) inPlace(ctx context.Context, change func(tx pgx.Tx) error) err
 	return err
 }
 
-// holdSpace keeps a space from being purged until tx ends. A new row that points at a space takes the same
-// lock, but only after the pages.
-func holdSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
-	_, err := tx.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR KEY SHARE", spaceID)
-	return err
+// HoldSpace keeps a space from being purged until tx ends, and answers NotFound for one that is gone.
+type HoldSpace func(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error
+
+// HoldSpacesWith connects the spaces module. Like SetContentChanges it is set once while the application is
+// wired: spaces is made after attachments, so it cannot be passed in.
+func (s *Service) HoldSpacesWith(hold HoldSpace) { s.holdKey = hold }
+
+// holdSpace takes the lock that a new row takes on its space anyway, but before the pages.
+func (s *Service) holdSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	return s.holdKey(ctx, tx, spaceID)
 }
 
 // byID compares ids as the database orders them.
@@ -48,7 +53,7 @@ func byID(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) }
 
 // holdSpacesOfMove is holdSpace for both spaces of a file that moves, and takes a turn at a new one that has
 // a limit. It is done with one space before it takes the next, by id, as whoever links two spaces is.
-func holdSpacesOfMove(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error {
+func (s *Service) holdSpacesOfMove(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error {
 	list := []uuid.UUID{from, to}
 	slices.SortFunc(list, byID)
 	for _, id := range list {
@@ -57,7 +62,7 @@ func holdSpacesOfMove(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error 
 				return err
 			}
 		}
-		if err := holdSpace(ctx, tx, id); err != nil {
+		if err := s.holdSpace(ctx, tx, id); err != nil {
 			return err
 		}
 	}
@@ -98,7 +103,7 @@ func (s *Service) holdFileToGrow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (
 }
 
 func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Attachment, error) {
-	if err := holdSpace(ctx, tx, seen.SpaceID); err != nil {
+	if err := s.holdSpace(ctx, tx, seen.SpaceID); err != nil {
 		return Attachment{}, err
 	}
 	a, err := getHeld(ctx, tx, seen.ID)
@@ -108,21 +113,17 @@ func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Att
 	return a, s.holdPageIn(ctx, tx, a.PageID, seen.SpaceID)
 }
 
-// holdMove locks what the move of a file to another page writes, and gives the file and the space of the
-// target.
-func (s *Service) holdMove(ctx context.Context, tx pgx.Tx, id, target uuid.UUID) (Attachment, uuid.UUID, error) {
-	seen, err := get(ctx, tx, id)
-	if err != nil {
-		return Attachment{}, uuid.Nil, err
-	}
+// holdMove locks what the move of a file to another page writes, and gives the file as it is then and the
+// space of the target.
+func (s *Service) holdMove(ctx context.Context, tx pgx.Tx, seen Attachment, target uuid.UUID) (Attachment, uuid.UUID, error) {
 	spaceID, err := s.pageSpace(ctx, tx, target)
 	if err != nil {
 		return Attachment{}, uuid.Nil, err
 	}
-	if err := holdSpacesOfMove(ctx, tx, seen.SpaceID, spaceID); err != nil {
+	if err := s.holdSpacesOfMove(ctx, tx, seen.SpaceID, spaceID); err != nil {
 		return Attachment{}, uuid.Nil, err
 	}
-	a, err := getHeld(ctx, tx, id)
+	a, err := getHeld(ctx, tx, seen.ID)
 	if err != nil {
 		return Attachment{}, uuid.Nil, err
 	}
@@ -145,11 +146,21 @@ func (s *Service) holdPagesIn(ctx context.Context, tx pgx.Tx, list ...pageIn) er
 
 // lockFiles locks files with their spaces until tx ends, in the order in which a purge of their page takes
 // them.
-func lockFiles(ctx context.Context, tx pgx.Tx, list []uuid.UUID) error {
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM spaces WHERE id IN (SELECT space_id FROM attachments WHERE id = ANY($1))
-		ORDER BY id FOR KEY SHARE`, list); err != nil {
+func (s *Service) lockFiles(ctx context.Context, tx pgx.Tx, list []uuid.UUID) error {
+	rows, err := tx.Query(ctx, "SELECT DISTINCT space_id FROM attachments WHERE id = ANY($1) ORDER BY space_id", list)
+	if err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "SELECT 1 FROM attachments WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", list)
+	spaces, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range spaces {
+		// The files of a space that is gone went with it, and are skipped later like any that is not there.
+		if err := s.holdSpace(ctx, tx, id); err != nil && !apperr.IsNotFound(err) {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, "SELECT 1 FROM attachments WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", list)
 	return err
 }

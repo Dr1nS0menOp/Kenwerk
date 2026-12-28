@@ -299,6 +299,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// The address in force, which an administrator can set or turn off while the node runs.
 	a.pages.SetDrawingService(func() bool { return a.connections.InForce().DrawingOrigin != "" })
 	a.attach.SetContentChanges(a.pages)
+	a.attach.HoldSpacesWith(spaces.HoldKey)
 	a.pages.SetConfirmations(a.identity)
 	a.spaces = spaces.NewService(a.pools, a.perms, a.pages, a.settings, a.features, a.store, a.instanceID)
 	a.templates = templates.NewService(templates.Deps{Pool: a.pools, Perms: a.perms, Pages: a.pages, Spaces: a.spaces,
