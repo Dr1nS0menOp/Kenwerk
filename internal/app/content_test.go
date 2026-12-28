@@ -1086,6 +1086,7 @@ func objectRoute(pattern string, ids map[string]string) (method, path string) {
 	path = strings.ReplaceAll(path, "{key}", "ENG")
 	path = strings.ReplaceAll(path, "{number}", "1")
 	path = strings.ReplaceAll(path, "{label}", "x")
+	path = strings.ReplaceAll(path, "{proposal}", proposalID(1))
 	path = strings.ReplaceAll(path, "{alias}", "x")
 	path = strings.ReplaceAll(path, "{kind}", "states")
 	path = strings.ReplaceAll(path, "{emoji}", url.PathEscape("👍"))
@@ -1176,6 +1177,8 @@ func validRequest(pattern, path string, ids map[string]string) (string, string) 
 		return path, `{"preset":"team_space"}`
 	case strings.HasSuffix(pattern, "/restrictions") && strings.HasPrefix(pattern, "PUT"):
 		return path, `{"kind":"edit","subjects":[]}`
+	case strings.HasSuffix(pattern, "/proposals/decisions"):
+		return path, `{"accept":["` + proposalID(1) + `"]}`
 	}
 	if m, _, _ := strings.Cut(pattern, " "); m == "POST" || m == "PUT" || m == "PATCH" {
 		return path, "{}"

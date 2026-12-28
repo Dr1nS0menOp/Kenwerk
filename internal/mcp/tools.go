@@ -169,13 +169,18 @@ func (a arg) schema() *jsonschema.Schema {
 	case argObjects:
 		s.Type, s.Items = "array", &jsonschema.Schema{Type: "object"}
 	case argIDs:
-		s.Type, s.Items = "array", &jsonschema.Schema{Type: "string", Format: "uuid"}
-		if a.most > 0 {
-			most := int(a.most)
-			s.MaxItems = &most
-		}
+		s.Type, s.Items, s.MaxItems = "array", &jsonschema.Schema{Type: "string", Format: "uuid"}, a.mostItems()
 	}
 	return s
+}
+
+// mostItems is how many items a list may hold, or nil for no limit.
+func (a arg) mostItems() *int {
+	if a.most <= 0 {
+		return nil
+	}
+	most := int(a.most)
+	return &most
 }
 
 // args are the validated arguments of one call.
