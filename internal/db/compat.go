@@ -17,6 +17,10 @@ var ErrNewerContract = errors.New("db: a newer release already removed what this
 // ErrPostgresTooOld means the database server is older than the oldest one supported.
 var ErrPostgresTooOld = errors.New("db: PostgreSQL is too old")
 
+// ErrNotGranted means the database is migrated, or being migrated, by another process that has
+// not given this role its rights yet. GrantApp gives them in one go after the last migration.
+var ErrNotGranted = errors.New("db: this role has no rights on the tables yet")
+
 // minPostgresVersion is PostgreSQL 16, in the form of server_version_num
 // (docs/blueprint/04-architecture/01-system-and-roles.md).
 const minPostgresVersion = 160000
@@ -109,9 +113,18 @@ func Status(ctx context.Context, q Querier, migs []Migration) (SchemaStatus, err
 	return st, nil
 }
 
-// hasMigrationsTable reports whether any release ever migrated this database.
+// hasMigrationsTable reports whether any release ever migrated this database. A table that is
+// there and that this role may not read is ErrNotGranted.
 func hasMigrationsTable(ctx context.Context, q Querier) (bool, error) {
-	var exists bool
-	err := q.QueryRow(ctx, "SELECT to_regclass('schema_migrations') IS NOT NULL").Scan(&exists)
-	return exists, err
+	var exists, readable bool
+	// One statement, so a table made in between is never taken for one without rights.
+	err := q.QueryRow(ctx, `SELECT t.id IS NOT NULL, coalesce(has_table_privilege(t.id, 'SELECT'), false)
+		FROM (SELECT to_regclass('schema_migrations')::oid AS id) t`).Scan(&exists, &readable)
+	if err != nil {
+		return false, err
+	}
+	if exists && !readable {
+		return true, ErrNotGranted
+	}
+	return exists, nil
 }

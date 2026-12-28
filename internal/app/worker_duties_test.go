@@ -109,6 +109,86 @@ func TestAServerWithoutTheOwnerWaitsUntilTheBackupServiceMigrated(t *testing.T) 
 	}
 }
 
+// On a fresh installation the backup service gives the application role its rights after the last
+// migration, so for a while the table of migrations exists and the server may not read it. The
+// server waits then as well: an exit made `docker compose up --wait` fail (wave FX54).
+func TestAServerWaitsWhileTheBackupServiceHasNotGrantedItsRightsYet(t *testing.T) {
+	cfg, owner, role := appRoleOnly(t)
+	ctx := context.Background()
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name    string
+		applied []db.Migration
+	}{{"halfway", migs[:len(migs)/2]}, {"all but the rights", migs}} {
+		if _, err := db.Migrate(ctx, owner, step.applied, db.Options{Log: slog.New(slog.DiscardHandler)}); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		_, err := app.New(ctx, cfg, slog.New(slog.DiscardHandler))
+		var refused *app.UpgradeRefused
+		if !errors.As(err, &refused) {
+			t.Fatalf("%s: the server does not wait: %v", step.name, err)
+		}
+		if kinds := refused.Kinds(); len(kinds) != 1 || kinds[0] != app.ProblemMigrations {
+			t.Errorf("%s: the kinds of problem: %v", step.name, kinds)
+		}
+		if refused.RetryAfter() >= app.RetryUpgradeEvery {
+			t.Errorf("%s: the server looks again only after %s", step.name, refused.RetryAfter())
+		}
+	}
+	if err := db.GrantApp(ctx, owner, role); err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.New(ctx, cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("the server once it has its rights: %v", err)
+	}
+	a.Close()
+}
+
+// A backup service that stops after the last migration and before it gives the application role
+// its rights gives them in its next round, also when it was one new table that missed them.
+// Without that the server would wait for ever, as nothing is left to migrate (wave FX54).
+func TestTheBackupServiceGivesTheRightsAnInterruptedRoundLeftOut(t *testing.T) {
+	cfg, owner, role := appRoleOnly(t)
+	ctx := context.Background()
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, owner, migs, db.Options{Log: slog.New(slog.DiscardHandler)}); err != nil {
+		t.Fatal(err)
+	}
+	mayRead := func(table string) bool {
+		var may bool
+		if err := owner.QueryRow(ctx, "SELECT has_table_privilege($1, $2, 'SELECT')", role, table).Scan(&may); err != nil {
+			t.Fatal(err)
+		}
+		return may
+	}
+	if rep := tend(t, owner, role, migs, 24*time.Hour); rep.Expand != 0 {
+		t.Fatalf("a round with nothing to migrate applied %d", rep.Expand)
+	}
+	a, err := app.New(ctx, cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("the server after the next round: %v", err)
+	}
+	a.Close()
+
+	if _, err := owner.Exec(ctx, "CREATE TABLE added_by_an_upgrade (id int)"); err != nil {
+		t.Fatal(err)
+	}
+	if mayRead("added_by_an_upgrade") {
+		t.Fatal("a new table came with rights, so this test shows nothing")
+	}
+	tend(t, owner, role, migs, 24*time.Hour)
+	if !mayRead("added_by_an_upgrade") {
+		t.Fatal("the next round left a new table without rights")
+	}
+}
+
 // A refused upgrade waits for a backup in the backup service as in a node, and the server
 // says so on its waiting page.
 func TestTheBackupServiceWaitsForABackupBeforeAnUpgrade(t *testing.T) {

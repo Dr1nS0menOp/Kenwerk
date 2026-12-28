@@ -65,6 +65,9 @@ ENV KENWERK_HTTP_ADDR=:8080 \
 USER nonroot:nonroot
 EXPOSE 8080
 VOLUME ["/var/lib/kenwerk"]
-HEALTHCHECK --interval=15s --timeout=3s --start-period=20s CMD ["/usr/local/bin/kenwerk", "healthcheck"]
+# On a new installation the server waits until the backup service has migrated, which takes over a
+# minute on a slow machine. Failures in the start period do not count and a pass ends it, so
+# `docker compose up --wait` waits for that instead of giving up.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=3m CMD ["/usr/local/bin/kenwerk", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/kenwerk"]
 CMD ["serve"]

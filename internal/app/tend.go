@@ -57,6 +57,8 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 		if rep.Expand, err = migrateAsOwner(ctx, owner, migs, o.expandOptions(check), o.AppRole); err != nil {
 			return rep, err
 		}
+	} else if err := giveMissedRights(ctx, owner, o); err != nil {
+		return rep, err
 	}
 	pending, due, err := contractDueWithin(ctx, owner, migs, o)
 	if err != nil || !due {
@@ -66,6 +68,22 @@ func TendSchema(ctx context.Context, owner *pgxpool.Pool, migs []db.Migration, o
 		return rep, err
 	}
 	return rep, recordContracts(ctx, owner, "backup", pending)
+}
+
+// giveMissedRights gives the application role the rights that an earlier run left out when it
+// stopped between its last migration and the grants. With nothing left to migrate, no later
+// round would give them, and the server would wait for them for ever.
+func giveMissedRights(ctx context.Context, owner *pgxpool.Pool, o TendOptions) error {
+	if o.AppRole == "" {
+		return nil
+	}
+	ctx, cancel := limited(ctx, o.SetupAtMost)
+	defer cancel()
+	lacks, err := db.LacksRights(ctx, owner, o.AppRole)
+	if err != nil || !lacks {
+		return err
+	}
+	return db.GrantApp(ctx, owner, o.AppRole)
 }
 
 // expandOptions are what the expand migrations run with: the check before the upgrade, and the
