@@ -16,7 +16,7 @@ type Entry struct {
 	Title, Body string
 }
 
-// IndexMany is Index for many pages in one statement (spec 122).
+// IndexMany is Index for many pages in one statement (spec 122), by page id, as the text pass takes them.
 func IndexMany(ctx context.Context, q db.Querier, entries []Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -28,12 +28,13 @@ func IndexMany(ctx context.Context, q db.Querier, entries []Entry) error {
 		list, titles, bodies = append(list, e.PageID), append(titles, e.Title), append(bodies, truncate(e.Body, maxBodyBytes))
 	}
 	_, err := q.Exec(ctx, `INSERT INTO search_documents (page_id, title, body)
-		SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])
+		SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[]) ORDER BY 1
 		ON CONFLICT (page_id) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, updated_at = now()`, list, titles, bodies)
 	return err
 }
 
-// RefreshNamesMany is RefreshNames for many pages in two statements (spec 122).
+// RefreshNamesMany is RefreshNames for many pages in two statements (spec 122). The caller holds the entries
+// already, as IndexMany wrote them in the same transaction.
 func RefreshNamesMany(ctx context.Context, q db.Querier, list []uuid.UUID) error {
 	if len(list) == 0 {
 		return nil

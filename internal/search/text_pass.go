@@ -44,9 +44,10 @@ func ReadTextPass(ctx context.Context, q db.Querier) (TextPass, error) {
 }
 
 // EntriesAfter lists the pages that have an entry readers match, after the page after, in
-// page order: the pass works on entries that exist, and never on pages without one.
+// page order: the pass works on entries that exist, and never on pages without one. It locks those entries
+// until the caller's transaction ends, so the texts read next are still the newest when they are written.
 func EntriesAfter(ctx context.Context, q db.Querier, after uuid.UUID, limit int) ([]uuid.UUID, error) {
-	rows, err := q.Query(ctx, "SELECT page_id FROM search_documents WHERE page_id > $1 ORDER BY page_id LIMIT $2", after, limit)
+	rows, err := q.Query(ctx, "SELECT page_id FROM search_documents WHERE page_id > $1 ORDER BY page_id LIMIT $2 FOR NO KEY UPDATE", after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("search: entries: %v", err)
 	}

@@ -9666,6 +9666,19 @@ mutate_web "a slow save is overtaken by the next one" src/save-queue.ts \
   's.replace("this.last.then(send)", "send()")' src/save-queue.test.ts
 mutate_web "a refused save stops every save after it" src/save-queue.ts \
   's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
+
+# Wave FX42: the names in the search after a change of a file that waited for another.
+mutate "a change that waited writes the names from before the wait" internal/search/search.go \
+  's.replace(/(func RefreshNames\([^\n]*\n)\tif err := holdEntry[^]*?\n\t}\n/, "$1")' $app -run '^Test(AChangeOfAFileThatWaitedKeepsTheOneBeforeIt|TwoWritersOfTheSearchRowsOfTwoPages)'
+mutate "a working version that waited keeps the names from before the wait" internal/search/search.go \
+  's.replace(/(func IndexWorking\([^\n]*\n)\tif err := holdEntry[^]*?\n\t}\n/, "$1")' $app -run '^TestAWorkingVersionThatWaitedForADeleteOfAFile'
+mutate "the text pass writes the text from before it waited" internal/search/text_pass.go \
+  's.replace("LIMIT $2 FOR NO KEY UPDATE", "LIMIT $2")' $app -run '^TestTheTextPassKeeps'
+mutate "many entries are written in no fixed order" internal/search/many.go \
+  's.replace("$3::text[]) ORDER BY 1\n", "$3::text[])\n")' $app -run '^TestManyEntriesAreWrittenInTheOrderOfTheirPages$'
+mutate "a label that waited writes the names from before the wait" internal/db/migrations/0145_label_names_after_a_wait.sql \
+  's.replace("    PERFORM 1 FROM search_documents WHERE page_id = page FOR NO KEY UPDATE;\n", "")' $app -run '^TestAChangeOfAFileThatWaitedKeepsTheOneBeforeItInTheSearch$'
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
