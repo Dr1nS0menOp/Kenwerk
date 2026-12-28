@@ -5,18 +5,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type 
 import { useTranslation } from 'react-i18next';
 import { showsDark, usePreferences } from '../../preferences';
 import { drawingAddress, DrawingServiceFrame, sendToDrawing, type DrawingMessage } from '../drawing-service';
-import {
-  boardParameters,
-  configureAction,
-  exportAction,
-  loadAction,
-  readBoardMessage,
-  saveAction,
-  savedAction,
-  type BoardEvent,
-  type BoardRole,
-  type FrameState,
-} from './messages';
+import { FrameTalk } from './frame-talk';
+import { boardParameters, type BoardEvent, type BoardRole } from './messages';
 
 /** What the frame does by itself: the caller hears the rest. */
 type FrameOnlyEvent = 'configure' | 'init' | 'loaded';
@@ -73,64 +63,51 @@ export function BoardFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const isReady = useRef(false);
   const exportEnds = useRef<number>(undefined);
-  const state = useRef<FrameState>({ role, isLoadAsked: false, isLoaded: false, isExportAsked: false });
+  const [talk] = useState(
+    () => new FrameTalk(role, window.location.origin, (action) => sendToDrawing(frame, origin, action)),
+  );
   // Another theme or language would load the editor again, and with it the place someone reads.
   const [address] = useState(() =>
     drawingAddress(origin, boardParameters({ isDark: showsDark(), language })),
   );
-  const load = (shown: string | null) => {
-    if (shown === null) return;
-    state.current.isLoaded = false;
-    state.current.isLoadAsked = true;
-    sendToDrawing(frame, origin, loadAction(shown, role));
-  };
-  const latestLoad = useRef(load);
-  latestLoad.current = load;
   useEffect(() => {
-    if (isReady.current) latestLoad.current(drawing);
-  }, [drawing, loads]);
+    if (isReady.current && drawing !== null) talk.load(drawing);
+  }, [talk, drawing, loads]);
   useEffect(() => () => window.clearTimeout(exportEnds.current), []);
   const endExport = (svg: Blob | null) => {
     window.clearTimeout(exportEnds.current);
-    state.current.isExportAsked = false;
     onEvent({ kind: 'exported', svg });
   };
   const latestEndExport = useRef(endExport);
   latestEndExport.current = endExport;
   useImperativeHandle(handle, () => ({
     askSvg: () => {
-      if (state.current.isExportAsked) return;
-      if (!state.current.isLoaded) {
-        endExport(null);
-        return;
-      }
-      state.current.isExportAsked = true;
-      sendToDrawing(frame, origin, exportAction());
-      exportEnds.current = window.setTimeout(() => latestEndExport.current(null), EXPORT_MS);
+      const outcome = talk.askSvg();
+      if (outcome === 'nothing shown') endExport(null);
+      if (outcome !== 'asked') return;
+      exportEnds.current = window.setTimeout(() => {
+        talk.giveUpSvg();
+        latestEndExport.current(null);
+      }, EXPORT_MS);
     },
-    askSave: () => {
-      if (state.current.isLoaded) sendToDrawing(frame, origin, saveAction());
-      return state.current.isLoaded;
-    },
-    tellStored: () => sendToDrawing(frame, origin, savedAction(t('whiteboard.saved'))),
+    askSave: () => talk.askSave(),
+    tellStored: () => talk.tellStored(t('whiteboard.saved')),
   }));
   const onMessage = (message: DrawingMessage) => {
-    const event = readBoardMessage(message, state.current, window.location.origin);
+    const event = talk.hear(message);
     if (!event) return;
     switch (event.kind) {
       case 'configure':
-        sendToDrawing(frame, origin, configureAction());
+      case 'loaded':
         return;
-      case 'init':
+      case 'init': {
         // Again when the frame was loaded anew.
         isReady.current = true;
         onReady?.();
-        load(newest?.() ?? drawing);
+        const shown = newest?.() ?? drawing;
+        if (shown !== null) talk.load(shown);
         return;
-      case 'loaded':
-        state.current.isLoadAsked = false;
-        state.current.isLoaded = true;
-        return;
+      }
       case 'exported':
         endExport(event.svg);
         return;
