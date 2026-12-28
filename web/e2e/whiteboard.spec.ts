@@ -45,12 +45,12 @@ const stored = async (page: Page, id: string) =>
   (await page.request.get(`/api/v1/whiteboards/${id}/diagram`)).text();
 
 /** Opens the drawing screen and waits until the board is there and held. */
-async function openToDraw(page: Page, id: string) {
+async function openToDraw(page: Page, id: string, words = FIRST_WORDS) {
   // Through the screen before it, so that Back stays inside the app.
   await page.goto(`/pages/${id}`);
   await page.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(page).toHaveURL(/\/edit/);
-  await expect(shape(page, FIRST_WORDS)).toBeVisible({ timeout: EDITOR_START_MS });
+  await expect(shape(page, words)).toBeVisible({ timeout: EDITOR_START_MS });
   await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeEnabled();
 }
 
@@ -132,6 +132,74 @@ test('a whiteboard is made from Create, and read as text', async ({ page }) => {
   await expect(panel).toContainText(FIRST_WORDS);
   await expect(panel.getByRole('heading', { name: 'Board as text' })).toBeFocused();
   await checkAccessibility(page);
+
+  const download = page.waitForEvent('download');
+  await pageMenu(page, 'Download', 'Picture (SVG)');
+  expect((await download).suggestedFilename()).toBe('With words.svg');
+});
+
+// What the server says is given here, for a lease that really runs out takes a minute and a half.
+test('a board restored while the lock had run out shows on the screen, also as it was at first', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { id } = await newBoard(page, 'Restored');
+  await openToDraw(page, id);
+  await typeInLabel(page, 'Drawn since');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => stored(page, id), { timeout: 15_000 }).toContain('Drawn since');
+  await expect(shape(page, 'Drawn since')).toBeVisible();
+
+  await page.route(`**/api/v1/whiteboards/${id}/lock`, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 409, json: { error: { code: 'lock_expired', message: 'It ran out.' } } })
+      : route.fulfill({
+          json: {
+            token: '00000000-0000-4000-8000-000000000128',
+            version: 2,
+            saved_at: '2026-12-28T10:00:00.123456Z',
+            diagram: board(FIRST_WORDS),
+            pictures: [],
+          },
+        }),
+  );
+  await expect(shape(page, FIRST_WORDS)).toBeVisible({ timeout: 45_000 });
+  await expect(shape(page, 'Drawn since')).toHaveCount(0);
+});
+
+test('a drawing kept in this browser is offered back, and asks before it goes over newer work', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { id } = await newBoard(page, 'Kept');
+  await openToDraw(page, id);
+  await page.route(`**/api/v1/whiteboards/${id}/working`, (route) => route.abort());
+  await typeInLabel(page, 'Kept words');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('No connection')).toBeVisible();
+  await page.locator('.top a.brand').click();
+  await expect(page.getByText('Your changes are kept in this browser.')).toBeVisible();
+  await page.unroute(`**/api/v1/whiteboards/${id}/working`);
+  const newer = await page.request.put(`/api/v1/whiteboards/${id}/diagram`, {
+    data: { diagram: board('Newer words') },
+  });
+  expect(newer.ok(), await newer.text()).toBe(true);
+
+  await page.goto(`/pages/${id}/edit`);
+  await expect(shape(page, 'Newer words')).toBeVisible({ timeout: EDITOR_START_MS });
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  const question = page.getByRole('dialog', { name: 'Put your copy over this whiteboard?' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect(await stored(page, id)).toContain('Newer words');
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await question.getByRole('button', { name: 'Restore' }).click();
+  await expect(shape(page, 'Kept words')).toBeVisible();
+  await expect.poll(() => stored(page, id), { timeout: 15_000 }).toContain('Kept words');
+
+  // It is stored now, so it is not offered again.
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await openToDraw(page, id, 'Kept words');
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
 });
 
 test('words in an open label are kept by every way to go on, in Chromium', async ({ page }) => {

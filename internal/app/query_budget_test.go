@@ -36,6 +36,8 @@ var queryBudgets = map[string]int64{
 	"the pulse":        3,
 	"a page's summary": 13,
 	"the space":        11,
+	// The same where whiteboards can be made: whether this space takes one (spec 128, 6.6).
+	"the space with a drawing service": 13,
 	// Spec 094: a page someone may not see reads what its space answers, on the failing path only.
 	"a page refused": 10,
 	// Spec 089: the installation's header and footer ride along with every page view, so warm

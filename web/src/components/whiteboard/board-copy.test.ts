@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dropOldDrafts, forgetPersonalData } from '../../personal';
-import { dropBoardCopy, keepBoardCopy, readBoardCopy } from './board-copy';
+import { dropArrivedCopies, dropBoardCopy, keepBoardCopy, readBoardCopies } from './board-copy';
 
 const DAY_MS = 86_400_000;
 
@@ -29,41 +29,68 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const BASE = { savedAt: '2026-12-28T10:00:00.123456Z', version: 3 };
+const mine = (drawing = 'mine') => ({ drawing, base: BASE });
+const drawings = () => readBoardCopies('anna', 'b1').map((copy) => copy.drawing);
+
 describe('the copy of a drawing in this browser', () => {
   it('says so when the browser has no room for it', () => {
-    vi.stubGlobal('localStorage', storeOf(100));
-    expect(keepBoardCopy('anna', 'b1', 'x'.repeat(200))).toBe(false);
-    expect(readBoardCopy('anna', 'b1')).toBeNull();
+    vi.stubGlobal('localStorage', storeOf(200));
+    expect(keepBoardCopy('anna', 'b1', 'one', mine('x'.repeat(200)))).toBe(false);
+    expect(drawings()).toEqual([]);
+  });
+
+  it('is none where the browser allows no storage', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(keepBoardCopy('anna', 'b1', 'one', mine())).toBe(false);
+    expect(drawings()).toEqual([]);
   });
 
   it('is offered to the person who drew it and to nobody else', () => {
-    expect(keepBoardCopy('anna', 'b1', 'mine', 5)).toBe(true);
-    expect(readBoardCopy('anna', 'b1')).toEqual({ drawing: 'mine', saved: 5 });
-    expect(readBoardCopy('bruno', 'b1')).toBeNull();
-    expect(readBoardCopy('anna', 'b2')).toBeNull();
+    expect(keepBoardCopy('anna', 'b1', 'one', mine(), 5)).toBe(true);
+    expect(readBoardCopies('anna', 'b1')).toEqual([{ id: 'one', drawing: 'mine', base: BASE, saved: 5 }]);
+    expect(readBoardCopies('bruno', 'b1')).toEqual([]);
+    expect(readBoardCopies('anna', 'b2')).toEqual([]);
+    expect(readBoardCopies('anna', 'b')).toEqual([]);
+  });
+
+  it('writes over that of the same screen and of no other', () => {
+    keepBoardCopy('anna', 'b1', 'one', mine('not answered yet'), 1);
+    keepBoardCopy('anna', 'b1', 'two', mine('first'), 2);
+    keepBoardCopy('anna', 'b1', 'two', mine('second'), 3);
+    expect(drawings()).toEqual(['second', 'not answered yet']);
+    dropBoardCopy('anna', 'b1', 'two');
+    expect(drawings()).toEqual(['not answered yet']);
   });
 
   it('survives logging out, and goes after a week', () => {
-    keepBoardCopy('anna', 'b1', 'mine', 0);
+    keepBoardCopy('anna', 'b1', 'one', mine(), 0);
     forgetPersonalData();
     dropOldDrafts(6 * DAY_MS);
-    expect(readBoardCopy('anna', 'b1')?.drawing).toBe('mine');
+    expect(drawings()).toEqual(['mine']);
     dropOldDrafts(8 * DAY_MS);
-    expect(readBoardCopy('anna', 'b1')).toBeNull();
+    expect(drawings()).toEqual([]);
   });
 
   it('is no copy when something else wrote there', () => {
-    keepBoardCopy('anna', 'b1', 'mine');
+    keepBoardCopy('anna', 'b1', 'one', mine());
     const key = localStorage.key(0) ?? '';
-    for (const other of ['not json', '7', '{"document":{}}', '{"drawing":3,"saved":1}']) {
+    for (const other of [
+      'not json',
+      '7',
+      '{"document":{}}',
+      '{"drawing":3,"saved":1,"base":{"version":1}}',
+      '{"drawing":"mine","saved":1}',
+    ]) {
       localStorage.setItem(key, other);
-      expect(readBoardCopy('anna', 'b1')).toBeNull();
+      expect(drawings(), other).toEqual([]);
     }
   });
 
-  it('goes when it is dropped', () => {
-    keepBoardCopy('anna', 'b1', 'mine');
-    dropBoardCopy('anna', 'b1');
-    expect(readBoardCopy('anna', 'b1')).toBeNull();
+  it('goes when the board holds the same drawing, for then it did arrive', () => {
+    keepBoardCopy('anna', 'b1', 'one', mine('arrived'), 1);
+    keepBoardCopy('anna', 'b1', 'two', mine('lost'), 2);
+    expect(dropArrivedCopies('anna', 'b1', 'arrived').map((copy) => copy.drawing)).toEqual(['lost']);
+    expect(drawings()).toEqual(['lost']);
   });
 });
