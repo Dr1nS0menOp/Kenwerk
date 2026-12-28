@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/pages"
 )
 
 // maxElementsBody holds the elements of one call with their texts, far more than its limit of
@@ -150,13 +151,15 @@ func (s *Server) handleWhiteboardRelease(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleWhiteboardSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		boardToken
+		// Number is that of the save within its session; see pages.HolderSave.
+		Number  int64  `json:"number"`
 		Diagram string `json:"diagram"`
 	}
 	id, ok := s.whiteboardCall(w, r, maxDocumentBody, &in)
 	if !ok {
 		return
 	}
-	saved, err := s.deps.Pages.SaveWhiteboard(r.Context(), s.caller(r), id, in.Token, in.Diagram)
+	saved, err := s.deps.Pages.SaveWhiteboard(r.Context(), s.caller(r), id, pages.HolderSave{Token: in.Token, Number: in.Number, Drawing: in.Diagram})
 	s.answer(w, r, saved, err)
 }
 

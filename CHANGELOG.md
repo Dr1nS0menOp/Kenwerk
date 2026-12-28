@@ -7,9 +7,9 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ### Whiteboards can be changed through the API and MCP (spec 128, wave WB2)
 - The experimental part Whiteboards gets its lock, saves and versions. One person edits a board at a time; someone else who may edit can take over, and what was saved until then is kept as a version. The screen for drawing comes with the next wave
 - Readers see each save at once. The saves of one editing session become one version, and a long session makes one every half hour
-- An API token can replace the drawing of a board, or add notes, texts, shapes, containers and connectors to it in a simple form. MCP gains the tool `add_to_whiteboard`. While someone edits the board such a change is refused, and the answer names who that is
-- With the virus scanner on, a picture placed on a board is scanned first. Until it passes, readers keep the save before it
-- Upgrade impact: three migrations that only add; nodes of the previous release keep running
+- An API token can replace the drawing of a board, or add notes, texts, shapes, containers and connectors to it in a simple form. MCP gains the tool `add_to_whiteboard`. While someone edits the board such a change is refused, and the answer names who that is. Changes by one person go into one version, and a change by someone else first keeps what was there as a version
+- With the virus scanner on, a picture placed on a board is scanned first. Until it passes, readers keep the save before it, and no change through the API replaces the save that waits
+- Upgrade impact: four migrations that only add; nodes of the previous release keep running
 
 ### Fixed: what a walk through the screens found (wave FX41)
 - **People of a space** shows someone who holds a role made for this installation with the name of that role. It said Viewer

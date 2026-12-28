@@ -144,12 +144,9 @@ func (s *Service) RenewWhiteboard(ctx context.Context, c identity.Caller, id uui
 }
 
 // ReleaseWhiteboard ends a session, and answers the version of the board after it. The token is
-// all it needs: who lost the right to edit may still let go.
+// all it needs: who lost the right to edit or to see the board may still let go.
 func (s *Service) ReleaseWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID, token string) (int, error) {
 	if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {
-		return 0, err
-	}
-	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
 		return 0, err
 	}
 	version := 0
@@ -161,13 +158,22 @@ func (s *Service) ReleaseWhiteboard(ctx context.Context, c identity.Caller, id u
 		if _, holds, err := extendLease(ctx, tx, c, id, token); err != nil {
 			return err
 		} else if !holds {
-			return lostBoard(ctx, tx, id)
+			return s.refuseRelease(ctx, tx, c, id)
 		}
 		p, err = s.endBoardSession(ctx, tx, c, p)
 		version = p.CurrentVersion
 		return err
 	})
 	return version, err
+}
+
+// refuseRelease tells who may see the board why their token lets go of nothing: the answer names
+// who holds it.
+func (s *Service) refuseRelease(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) error {
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
+		return err
+	}
+	return lostBoard(ctx, tx, id)
 }
 
 // asHolder runs fn for the person who holds the lock with this token and may still edit the board.

@@ -5,6 +5,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -124,8 +125,9 @@ func (s *Service) readableWhiteboard(ctx context.Context, c identity.Caller, id 
 
 // readersSaveSQL is when the drawing that readers see was saved, and by whom. A rename makes a
 // version too, but saves no drawing. A screen compares the time to learn of a newer save, so it
-// stays the same when a version is made of that save (spec 128, 7.5).
-const readersSaveSQL = `SELECT COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at),
+// stays the same when a version is made of that save (spec 128, 7.5). The number of the version is
+// read with it, so the two belong together.
+const readersSaveSQL = `SELECT (SELECT current_version FROM pages WHERE id = $1), COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_at ELSE w.clean_saved_at END, v.created_at),
 		COALESCE(CASE WHEN w.latest_waits_for = '[]' THEN w.latest_saved_by ELSE w.clean_saved_by END, v.author_id)
 	FROM (SELECT created_at, author_id FROM page_versions WHERE page_id = $1 AND NOT title_only ORDER BY number DESC LIMIT 1) v
 	LEFT JOIN whiteboard_working w ON w.page_id = $1`
@@ -136,8 +138,8 @@ func (s *Service) GetWhiteboard(ctx context.Context, c identity.Caller, id uuid.
 	if err != nil {
 		return Whiteboard{}, err
 	}
-	out := Whiteboard{ID: p.ID, Title: p.Title, SpaceID: p.SpaceID, ParentID: p.ParentID, Version: p.CurrentVersion}
-	if err := s.pool.QueryRow(ctx, readersSaveSQL, id).Scan(&out.SavedAt, &out.SavedBy); err != nil {
+	out := Whiteboard{ID: p.ID, Title: p.Title, SpaceID: p.SpaceID, ParentID: p.ParentID}
+	if err := s.pool.QueryRow(ctx, readersSaveSQL, id).Scan(&out.Version, &out.SavedAt, &out.SavedBy); err != nil {
 		return Whiteboard{}, err
 	}
 	held, isHeld, err := heldBy(ctx, s.pool, id)
@@ -164,28 +166,41 @@ func (s *Service) WhiteboardDrawing(ctx context.Context, c identity.Caller, id u
 	if err != nil {
 		return BoardVersion{}, err
 	}
-	out := BoardVersion{Title: p.Title, Number: p.CurrentVersion}
-	var raw []byte
 	if number == nil {
-		var saved *string
-		err = s.pool.QueryRow(ctx, `SELECT `+readersDrawingSQL+`, v.document FROM page_versions v
-			LEFT JOIN whiteboard_working w ON w.page_id = v.page_id WHERE v.page_id = $1 AND v.number = $2`, id, out.Number).Scan(&saved, &raw)
-		if err != nil {
-			return BoardVersion{}, err
-		}
-		if saved != nil {
-			out.Drawing = *saved
-			return out, nil
-		}
-	} else {
-		v, err := s.version(ctx, c, id, *number)
-		if err != nil {
-			return BoardVersion{}, err
-		}
-		out.Title, out.Number, raw = v.Title, v.Number, v.Document
+		return readersBoard(ctx, s.pool, p.ID)
 	}
-	var ok bool
-	out.Drawing, ok, err = storedDrawing(raw)
+	v, err := s.version(ctx, c, id, *number)
+	if err != nil {
+		return BoardVersion{}, err
+	}
+	return BoardVersion{Title: v.Title, Number: v.Number}.withDrawingOf(v.Document)
+}
+
+// readersBoard is the board as readers see it. One statement reads the number of the version, the
+// version and the saves after it: a session that ends between two would give the drawing before it.
+func readersBoard(ctx context.Context, q db.Querier, id uuid.UUID) (BoardVersion, error) {
+	var out BoardVersion
+	var saved *string
+	var raw []byte
+	err := q.QueryRow(ctx, `SELECT p.title, p.current_version, `+readersDrawingSQL+`, v.document
+		FROM pages p JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version
+		LEFT JOIN whiteboard_working w ON w.page_id = p.id WHERE p.id = $1`, id).Scan(&out.Title, &out.Number, &saved, &raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BoardVersion{}, apperr.NotFound()
+	}
+	if err != nil {
+		return BoardVersion{}, err
+	}
+	if saved != nil {
+		out.Drawing = *saved
+		return out, nil
+	}
+	return out.withDrawingOf(raw)
+}
+
+// withDrawingOf takes the drawing out of a stored version.
+func (out BoardVersion) withDrawingOf(raw json.RawMessage) (BoardVersion, error) {
+	drawing, ok, err := storedDrawing(raw)
 	if err != nil {
 		return BoardVersion{}, err
 	}
@@ -194,6 +209,7 @@ func (s *Service) WhiteboardDrawing(ctx context.Context, c identity.Caller, id u
 	if !ok {
 		return BoardVersion{}, apperr.NotFound()
 	}
+	out.Drawing = drawing
 	return out, nil
 }
 

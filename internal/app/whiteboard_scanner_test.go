@@ -158,6 +158,57 @@ func TestTheSweepShowsASaveWhosePicturePassed(t *testing.T) {
 	b.wantVersions(2)
 }
 
+// A picture that passed makes its save clean before the sweep saw it. A write through the API gives
+// that save its version first, also when the same person writes.
+func TestAWriteThroughTheAPIKeepsASaveWhosePicturePassed(t *testing.T) {
+	for _, sameWriter := range []bool{false, true} {
+		b := newScannedBoard(t)
+		token := b.take(b.editor)
+		b.editor.ok("PUT", b.path+"/working", saveOf(token, pictureBoard("pictured", "a")))
+		b.release(b.editor, token)
+		b.wantVersions(1)
+		b.scan()
+		writer := b.owner
+		if sameWriter {
+			writer = b.editor
+		}
+		writer.ok("PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
+		b.wantVersions(2)
+		if author, _ := b.wantInVersion(2, "pictured"); author != b.editor.id {
+			t.Errorf("version 2 is by %s", author)
+		}
+		b.wantShown("over")
+	}
+}
+
+// While a picture waits or was rejected, its save is in no version, so nothing replaces it but the
+// screen of someone who has it before them.
+func TestASaveThatWaitsForAPictureIsNeverReplacedUnseen(t *testing.T) {
+	b := newScannedBoard(t)
+	token := b.take(b.editor)
+	b.editor.ok("PUT", b.path+"/working", saveOf(token, pictureBoard("pictured", badPicture)))
+	b.release(b.editor, token)
+	refused := func() {
+		t.Helper()
+		wantRefused(b.editor, http.StatusConflict, "pictures_held", "PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
+		wantRefused(b.owner, http.StatusConflict, "pictures_held", "POST", b.path+"/elements", elementsOf("added"))
+		wantRefused(b.owner, http.StatusConflict, "pictures_held", "POST", "/api/v1/pages/"+b.id+"/versions/1/restore", map[string]any{})
+		b.wantVersions(1)
+	}
+	refused()
+	b.scan()
+	refused()
+	session := b.owner.ok("POST", b.path+"/lock", map[string]any{})
+	if !strings.Contains(session["diagram"].(string), "pictured") {
+		t.Fatalf("the save is gone: %v", session["diagram"])
+	}
+	token = session["token"].(string)
+	b.save(b.owner, token, "without")
+	b.release(b.owner, token)
+	b.owner.ok("PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
+	b.wantInVersion(2, "without")
+}
+
 // A picture that waits keeps the last clean save for readers, not the one before the wait began.
 func TestReadersKeepTheLastCleanSaveOverManyThatWait(t *testing.T) {
 	b := newScannedBoard(t)
@@ -197,12 +248,17 @@ func TestARestoreWaitsForTheScannerAndRefusesARejectedPicture(t *testing.T) {
 		t.Fatal("a hidden file is made while the scanner is off")
 	}
 	setScanning(b.admin, true)
-	b.owner.ok("PUT", b.path+"/diagram", map[string]any{"diagram": pictureBoard("again", badPicture)})
+	// The session brings the picture to the scanner and leaves without it, so only the version holds it.
+	token = b.take(b.editor)
+	b.editor.ok("PUT", b.path+"/working", saveOf(token, pictureBoard("again", badPicture)))
+	b.save(b.editor, token, "without")
+	b.release(b.editor, token)
 	restore := "/api/v1/pages/" + b.id + "/versions/2/restore"
-	b.owner.ok("POST", "/api/v1/pages/"+b.id+"/versions/1/restore", map[string]any{})
 	wantRefused(b.owner, http.StatusConflict, "pictures_held", "POST", restore, map[string]any{})
 	b.scan()
 	wantRefused(b.owner, http.StatusConflict, "pictures_held", "POST", restore, map[string]any{})
+	b.wantShown("without")
+	b.owner.ok("POST", "/api/v1/pages/"+b.id+"/versions/1/restore", map[string]any{})
 	b.wantShown("first")
 }
 
@@ -249,6 +305,7 @@ func TestABoardForgetsOldPictures(t *testing.T) {
 	b := newScannedBoard(t)
 	for i := range 23 {
 		b.owner.ok("PUT", b.path+"/diagram", map[string]any{"diagram": pictureBoard("pictured", strings.Repeat("a", i+1))})
+		b.scan()
 	}
 	if n := b.hidden(b.id); n != 21 {
 		t.Fatalf("the board keeps %d pictures, want the one it shows and 20 others", n)
