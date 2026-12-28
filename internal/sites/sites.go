@@ -355,6 +355,10 @@ func (s *Service) SetPages(ctx context.Context, c identity.Caller, id uuid.UUID,
 		return apperr.Conflict("page_not_public", "A page you chose has a restriction, or is not published.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The site first, as when it is deleted: both also lock the rows of its pages.
+		if v, err = lockSite(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM public_site_pages WHERE site_id = $1`, id); err != nil {
 			return err
 		}

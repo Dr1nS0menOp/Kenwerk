@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -59,5 +60,37 @@ func TestTheRegularCheckClosesWhatNoEventClosed(t *testing.T) {
 	}
 	if live, folders := s.openLinks(); live != 0 || folders != 0 {
 		t.Errorf("its public link is open: %d on record, %d folders", live, folders)
+	}
+}
+
+func TestChoosingPagesWhileTheSiteIsDeletedDoesNotDeadlock(t *testing.T) {
+	s := siteSetup(t)
+	s.choose(s.home)
+	const gate = 471147
+	s.sql(`CREATE FUNCTION wait_at_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(471147); RETURN NULL; END $$`)
+	s.sql(`CREATE TRIGGER wait_at_gate BEFORE INSERT ON public_site_pages FOR EACH STATEMENT EXECUTE FUNCTION wait_at_gate()`)
+	tx, _ := s.holder()
+	if _, err := tx.Exec(context.Background(), `SELECT pg_advisory_xact_lock($1)`, gate); err != nil {
+		t.Fatal(err)
+	}
+	chosen, deleted := make(chan int, 1), make(chan int, 1)
+	go func() {
+		status, _ := s.owner.do("PUT", "/api/v1/sites/"+s.site+"/pages", map[string]any{"page_ids": []string{s.home}})
+		chosen <- status
+	}()
+	s.waitForLockWaits(1)
+	go func() {
+		status, _ := s.owner.do("DELETE", "/api/v1/sites/"+s.site, nil)
+		deleted <- status
+	}()
+	s.waitForLockWaits(2)
+	if err := tx.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-chosen; status != http.StatusNoContent {
+		t.Errorf("choosing pages: %d", status)
+	}
+	if status := <-deleted; status != http.StatusNoContent {
+		t.Errorf("deleting the site: %d", status)
 	}
 }
