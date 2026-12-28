@@ -1854,6 +1854,26 @@ mutate "an issuer on plain http is saved" internal/connections/check.go \
   's.replace("if u.Scheme != \"https\" \x26\x26 (u.Scheme != \"http\" || !s.o.Outward.AllowPrivate) {", "if u.Scheme != \"https\" \x26\x26 u.Scheme != \"http\" {")' ./internal/connections -run TestAnInvalidIssuerIsRefused
 mutate "a short metrics token is saved" internal/connections/check.go \
   's.replace("len(p.Value) < minTokenLength ||", "false ||")' ./internal/connections -run TestAMetricsTokenMustBeLongAndSendable
+mutate "the office editor shares Kenwerk's host on another port" internal/config/officeeditor.go \
+  's.replace("strings.EqualFold(u.Hostname(), strings.TrimSuffix(public.Hostname(), \".\"))", "strings.EqualFold(u.Host, public.Host)")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "the office editor goes over plain http beside a site with https" internal/config/officeeditor.go \
+  's.replace("if public.Scheme == \"https\"", "if public.Scheme == \"never\"")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "an office editor in Compose takes a typed address" internal/connections/officeeditor.go \
+  's.replace("if address != \"\" {", "if false {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "a typed address of the office editor does not count as typed" internal/connections/officeeditor.go \
+  's.replace("v.OfficeEditorTyped = r.officeEditor.Placement == PlacementServer", "v.OfficeEditorTyped = false")' $app -run TestTheOfficeEditorIsUsedByEveryNodeWithoutARestart
+mutate "an office editor of an unknown engine is saved" internal/connections/officeeditor.go \
+  's.replace("if ch.Engine != EngineCollabora {", "if false {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "an office editor at an unknown placement is saved" internal/connections/officeeditor.go \
+  's.replace("return \"\", apperr.Invalid(\"The office editor runs in compose or on a server.\")", "return address, nil")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "the server of the office editor has a path" internal/connections/officeeditor.go \
+  's.replace(" || u.Path != \"\" {", " {")' ./internal/connections -run TestAnInvalidOfficeEditorIsRefused
+mutate "an office editor without its host name starts" internal/config/officeeditor.go \
+  's.replace("\t\tl.fail(\"OFFICE_EDITOR_HOST\", errors.New(\"must be set beside KENWERK_OFFICE_EDITOR_URL\"))\n", "")' ./internal/config -run TestAnOfficeEditorThatCannotWorkRefusesTheStart
+mutate "a host name without its office editor starts" internal/config/officeeditor.go \
+  's.replace("\t\tl.fail(\"OFFICE_EDITOR_HOST\", errors.New(\"needs KENWERK_OFFICE_EDITOR_URL\"))\n", "")' ./internal/config -run TestAnOfficeEditorThatCannotWorkRefusesTheStart
+mutate "the office editor of the environment locks nothing" internal/app/connections.go \
+  's.replace("cfg.OfficeEditorURL != \"\"}", "false}")' $app -run TestTheEnvironmentLocksTheOfficeEditor
 mutate "a stored helper reaches any address" internal/app/connections.go \
   's.replace("\tif !stored {\n\t\treturn nil\n\t}", "\tif true {\n\t\treturn nil\n\t}")' $app -run 'TestAStored(Helper|Provider)ReachesOnlyAllowedAddresses'
 mutate "another node never reads the connections again" internal/app/runtime.go \

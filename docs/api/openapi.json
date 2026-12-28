@@ -1300,6 +1300,27 @@
         "x-scope": "admin.settings:write"
       }
     },
+    "/api/v1/admin/connections/office-editor": {
+      "put": {
+        "operationId": "put /api/v1/admin/connections/office-editor",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.settings:write"
+      }
+    },
     "/api/v1/admin/connections/pdf": {
       "put": {
         "operationId": "put /api/v1/admin/connections/pdf",

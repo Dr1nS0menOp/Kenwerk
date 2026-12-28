@@ -652,6 +652,7 @@ PUT /api/v1/admin/connections/drawing                          sensitive permiss
 PUT /api/v1/admin/connections/identity-provider                sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/connections/metrics                          sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/connections/office                           sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
+PUT /api/v1/admin/connections/office-editor                    sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/connections/pdf                              sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/contact                                      sensitive permission:administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/example-space/settings                       session-only permission:administrator scope:admin.content:write classic:admin:write ask

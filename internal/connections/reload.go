@@ -79,6 +79,7 @@ func (s *Service) merge(r row, secrets opened) Values {
 	var v Values
 	s.mergeProvider(&v, r, secrets.clientSecret)
 	s.mergeHelpers(&v, r, secrets)
+	s.mergeOfficeEditor(&v, r)
 	env := s.o.Environment
 	v.DrawingOrigin, v.MetricsToken = r.drawing.URL, secrets.metricsToken
 	if s.locked(PartDrawing) != nil {

@@ -75,6 +75,7 @@ func connectionLocks(cfg config.Config, started []config.Setting) map[string]*se
 		connections.PartOffice:           office,
 		connections.PartDrawing:          {"DRAWING_URL", cfg.DrawingURL != nil},
 		connections.PartMetrics:          {"METRICS_TOKEN", cfg.MetricsToken != ""},
+		connections.PartOfficeEditor:     {"OFFICE_EDITOR_URL", cfg.OfficeEditorURL != ""},
 	}
 	locks := map[string]*settings.Lock{}
 	for part, h := range held {
