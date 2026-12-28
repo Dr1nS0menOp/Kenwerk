@@ -38,6 +38,8 @@ const (
 	checkTimeout = 5 * time.Second
 	// rebuildTimeout bounds a rebuild when the caller has no end of its own.
 	rebuildTimeout = time.Minute
+	// regularCheckTimeout ends a regular check before the next one is due.
+	regularCheckTimeout = 5 * time.Minute
 	// rebuildReserve is what a rebuild leaves of the time of its caller.
 	rebuildReserve = 5 * time.Second
 	// clockSlack covers a change that began before a link was stored and ended after it.
@@ -258,6 +260,17 @@ func (s *Service) Enforce(ctx context.Context) error {
 		failed = append(failed, s.closeUnfit(ctx, v.id, v.verdict, rebuildTime(ctx, len(unfit)-i)))
 	}
 	return errors.Join(failed...)
+}
+
+// CheckRegularly is Enforce without an event. It costs a few short reads for each site and link
+// that is public, and nothing on an installation without a folder for them.
+func (s *Service) CheckRegularly(ctx context.Context) error {
+	if s.options.PublishDir == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, regularCheckTimeout)
+	defer cancel()
+	return s.Enforce(ctx)
 }
 
 // sitesToCheck lists the sites that show something or may do so soon: one with a live build, one

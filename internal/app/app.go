@@ -1072,6 +1072,9 @@ func (a *App) PeriodicTasks() []jobs.Task {
 		{Name: "sweep-temp-files", Every: time.Hour, Run: a.exchange.SweepTempFiles},
 		{Name: "build-sites", Every: time.Minute, Run: a.sites.RunDue},
 		{Name: "build-sites-daily", Every: 24 * time.Hour, Run: a.sites.RunDaily},
+		// For what no event closed: one that was given up, or one that a node of the previous
+		// release handled during an upgrade.
+		{Name: "check-public-sites", Every: 10 * time.Minute, Run: a.sites.CheckRegularly},
 		{Name: "check-helpers", Every: time.Minute, Run: a.checkHelpers},
 		{Name: "check-office-editor", Every: officeCheckEvery, Run: a.checkOfficeEditor},
 		{Name: "sample-database-size", Every: time.Hour, Run: a.sampleDatabaseSize},
