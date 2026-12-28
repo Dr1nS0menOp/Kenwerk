@@ -5,6 +5,7 @@ package sites
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -16,8 +17,6 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 	"github.com/kenwerk/kenwerk/internal/pages"
-	"github.com/kenwerk/kenwerk/internal/permissions"
-	"github.com/kenwerk/kenwerk/internal/spaces"
 )
 
 // publicKinds are what a site can show. A template is no page of the space, and a
@@ -75,19 +74,21 @@ func LiveEverywhere(ctx context.Context, q db.Querier) (sites, links int, err er
 	return sites, links, err
 }
 
-// versionsGone lists what a build shows of a version that was removed since.
-func (s *Service) versionsGone(ctx context.Context, shown map[uuid.UUID]int) (bool, error) {
-	for page, number := range shown {
-		var exists bool
-		err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_versions WHERE page_id = $1 AND number = $2)`, page, number).Scan(&exists)
-		if err != nil {
-			return false, err
-		}
-		if !exists {
-			return true, nil
-		}
+// versionsGone says whether a version that a build shows was removed since.
+func versionsGone(ctx context.Context, q db.Querier, shown map[uuid.UUID]int) (bool, error) {
+	if len(shown) == 0 {
+		return false, nil
 	}
-	return false, nil
+	list := make([]uuid.UUID, 0, len(shown))
+	numbers := make([]int, 0, len(shown))
+	for page, number := range shown {
+		list = append(list, page)
+		numbers = append(numbers, number)
+	}
+	var gone bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM unnest($1::uuid[], $2::int[]) AS s (page_id, number)
+		WHERE NOT EXISTS (SELECT 1 FROM page_versions v WHERE v.page_id = s.page_id AND v.number = s.number))`, list, numbers).Scan(&gone)
+	return gone, err
 }
 
 // Handle reacts to events. A page that may no longer be public leaves at once, and
@@ -120,58 +121,39 @@ func system() identity.Caller {
 
 // Enforce holds every live site and link to the rule. It builds at once, and when
 // that fails it takes the whole site down: a page that may not be public must never
-// wait for someone to fix a build.
+// wait for someone to fix a build. A site that is trouble does not keep the others waiting.
 func (s *Service) Enforce(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT `+siteColumns+` FROM public_sites WHERE live_build > 0 AND withdrawn_at IS NULL`)
+	// Also those without a live build: a first build may be on its way.
+	rows, err := s.pool.Query(ctx, `SELECT id FROM public_sites ORDER BY id`)
 	if err != nil {
 		return err
 	}
-	live, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Site, error) { return scan(r) })
+	list, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return err
 	}
-	for _, v := range live {
-		if err := s.enforceSite(ctx, v); err != nil {
-			return err
-		}
+	var failed []error
+	for _, id := range list {
+		failed = append(failed, s.enforceSite(ctx, id))
 	}
-	return s.enforceLinks(ctx)
+	return errors.Join(append(failed, s.enforceLinks(ctx))...)
 }
 
-func (s *Service) enforceSite(ctx context.Context, v Site) error {
-	// A draft space never has a site: linking it to a published space takes its site down
-	// (spec 073, PUB-610).
-	space, err := spaces.LoadIn(ctx, s.pool, v.SpaceID)
-	if err != nil {
+func (s *Service) enforceSite(ctx context.Context, id uuid.UUID) error {
+	verdict, err := s.settle(ctx, id)
+	if err != nil || verdict == fits || verdict == siteGone {
 		return err
 	}
-	if space.PairRole == permissions.PairDraft {
-		return s.withdraw(ctx, system(), v)
+	if verdict == pagesClosed {
+		if _, err := s.build(ctx, system(), id); err == nil {
+			return nil
+		}
 	}
-	report, err := s.liveReport(ctx, v)
-	if err != nil {
-		return err
+	withdrawn, err := s.withdrawUnfit(ctx, id)
+	if withdrawn {
+		s.options.Log.Error("a site could not be rebuilt and was taken down", "site", id)
 	}
-	shown := make([]uuid.UUID, 0, len(report.Versions))
-	for page := range report.Versions {
-		shown = append(shown, page)
-	}
-	allowed, err := s.mayBePublic(ctx, s.pool, v.SpaceID, shown)
-	if err != nil {
-		return err
-	}
-	gone, err := s.versionsGone(ctx, report.Versions)
-	if err != nil {
-		return err
-	}
-	if len(allowed) == len(shown) && !gone {
-		return nil
-	}
-	if _, err := s.build(ctx, system(), v); err == nil {
-		return nil
-	}
-	s.options.Log.Error("a site could not be rebuilt and was taken down", "site", v.ID)
-	return s.withdraw(ctx, system(), v)
+	return err
 }
 
 // RunDue builds sites whose time has come, on publish after the pause, or daily.
@@ -186,7 +168,7 @@ func (s *Service) RunDue(ctx context.Context) error {
 		return err
 	}
 	for _, v := range due {
-		if _, err := s.build(ctx, system(), v); err != nil {
+		if _, err := s.build(ctx, system(), v.ID); err != nil {
 			s.options.Log.Error("a site build failed", "site", v.ID)
 		}
 	}
