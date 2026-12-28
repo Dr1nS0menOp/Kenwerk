@@ -47,6 +47,9 @@ var OfferedScopes = slices.Concat(identity.ChoosableScopes, identity.ChoosableGr
 
 const scopeOfflineAccess = "offline_access"
 
+// askableScopes are the scopes a request of an app may name.
+func askableScopes() []string { return append(slices.Clone(OfferedScopes), scopeOfflineAccess) }
+
 // derive gives a key for one purpose from the token key.
 func derive(key []byte, purpose string) []byte {
 	mac := hmac.New(sha256.New, key)
@@ -72,7 +75,7 @@ func newClient(id, name, kind string, redirects []string, trustedAdmin bool, res
 		ID: id, RedirectURIs: redirects, Public: true,
 		GrantTypes:    []string{"authorization_code", "refresh_token"},
 		ResponseTypes: []string{"code"},
-		Scopes:        append(slices.Clone(OfferedScopes), scopeOfflineAccess),
+		Scopes:        askableScopes(),
 		Resource:      []string{resource},
 	}, name: name, kind: kind, trustedAdmin: trustedAdmin}
 }
@@ -85,6 +88,16 @@ type metadataClient struct {
 }
 
 func (c *metadataClient) GetResource() oauth2.Arguments { return oauth2.Arguments{c.resource} }
+
+// GetScopes are the scopes the app may ask for. A document that lists none Kenwerk knows says nothing about them
+// (RFC 7591, section 2, leaves the set to the server), so such an app may ask for what an app that
+// an administrator added may. The person still chooses on the consent screen.
+func (c *metadataClient) GetScopes() oauth2.Arguments {
+	if listed := c.Client.GetScopes(); len(listed) > 0 {
+		return listed
+	}
+	return askableScopes()
+}
 
 // GetApplicationType: see client.
 func (c *metadataClient) GetApplicationType() string { return "web" }
@@ -122,7 +135,7 @@ func (s *Service) metadataResolver(o Options) (*cimd.Resolver, error) {
 		Policy:                   s.metadataPolicy,
 		Strategy:                 metadataStrategy{resource: s.resource},
 		ValidatorConfig:          s.config,
-		Scopes:                   append(slices.Clone(OfferedScopes), scopeOfflineAccess),
+		Scopes:                   askableScopes(),
 		GrantTypes:               []string{"authorization_code", "refresh_token"},
 		ResponseTypes:            []string{"code"},
 		TokenEndpointAuthMethods: []string{authMethodNone},
