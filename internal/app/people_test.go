@@ -1016,6 +1016,10 @@ func TestGroupOwnersManageMembersOnly(t *testing.T) {
 	if members := root.ok("GET", "/api/v1/admin/groups/"+group+"/members", nil)["members"].([]any); len(members) != 1 {
 		t.Fatalf("members: %v", members)
 	}
+	owners, _ := root.ok("GET", "/api/v1/admin/groups/"+group+"/members", nil)["owners"].([]any)
+	if len(owners) != 1 || owners[0].(map[string]any)["id"] != owner.id {
+		t.Fatalf("an administrator must see who owns a group: %v", owners)
+	}
 	owner.want(403, "PATCH", "/api/v1/admin/groups/"+group, map[string]any{"name": "x"})
 	other.want(404, "DELETE", "/api/v1/groups/"+group+"/members/"+other.id, nil)
 	owner.ok("DELETE", "/api/v1/groups/"+group+"/members/"+other.id, nil)

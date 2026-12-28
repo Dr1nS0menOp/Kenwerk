@@ -11,6 +11,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - While giving someone a role in a space, a long name disappeared behind the choice of the role. The choice now takes the next line
 - The people of a space no longer make the screen scroll sideways on a phone
 - After Withdraw, the Public link dialog still said that the page was public. It now shows that there is no link
+- Choosing an owner of a group removed the owners it had, and the dialog did not show them. It now shows who owns the group, adds to them, and lets you remove one
 - Upgrade impact: none
 
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
