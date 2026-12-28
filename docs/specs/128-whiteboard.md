@@ -396,7 +396,7 @@ The 4x headroom of blueprint 04.8 (ARC-228 to ARC-241) is about database work. W
 | Action | Class | Queries | Writes | Note |
 |---|---|---|---|---|
 | Opening a whiteboard | Reading | as opening a page, plus 1 for the lock and the working copy | 0 | |
-| A reader's screen left open | Reading | 1 every 30 s (the time of the latest save); the XML only when it changed | 0 | 1,000 open screens cost about 33 light reads a second |
+| A reader's screen left open | Reading | 7 every 30 s, all small: the session, the part and the checks of the right, and one statement for all the answer holds (D101); the XML only when the reader asks for it | 0 | 1,000 open screens cost about 33 light requests a second |
 | Taking or releasing the lock | Saving | 2 (right, conditional statement) | 1 | Once per session; the release also makes the version |
 | Renewing the lock | Saving | 2 | 1 | One every 30 s per editor: 200 boards edited at once cost about 7 small writes a second |
 | A save | Saving | 3 (right and lock, gate, upsert of the working copy) | 1 | At most one per board every 2 to 10 s while drawing. **The row is larger than a page's**: WB0 measured synthetic boards of notes and connectors at about 420 to 450 bytes a cell: 7 KiB for 16 cells, 102 KiB for 251, 333 KiB for 801 and 1,000 KiB for 2,401; gzip makes them 9 to 42 times smaller (23.6 KiB for 2,401 cells) |
@@ -617,6 +617,20 @@ The plan of the wave, checked against the code of 2026-12-27. Files: `internal/p
 
 **How the races are tested,** on PostgreSQL, with a transaction of the test that holds the page while the other side is seen to wait: two takers; a takeover against a save; a renewal and a save against the end of the lease; a release against the sweep; a restore under the lock; a save against the trash, a move and a lost right; two calls of `elements`; a save against a verdict of the scanner; a read against the end of a session. An older save after a newer one is sent in that order. Two nodes are two installations of the app on one database.
 
+### Measured against the code in wave WB3
+
+WB3 comes in two parts. **WB3a** is the screen: drawing, reading, History, Board as text, the `.drawio` and SVG downloads and the create entry. **WB3b** is the stored picture of a board and all that needs it: small pictures in History, comparing side by side, the PNG download, space export, PDF and public sites. Until then an export gives the words of a board without a picture.
+
+- **D99. A drawing counts as saved only when nothing newer exists.** A save carries the newest drawing, and its answer marks that drawing and no other. What is drawn while a save is on its way counts as unsaved and is sent next. The editor is told `modified: false` (D48) only when all of it is stored.
+- **D100. The frame is told the drawing and nothing else of the item.** The title stands in Kenwerk's header, and reasons stand in Kenwerk's notices, not in the editor's status bar.
+- **D101. A reading screen asks one route twice a minute, for 7 small queries.** All the answer holds comes from one statement; the others are the session, the part and the checks of the right. The number is held by a test.
+- **D102. A tab that closes lets go of the board only when nothing is unsaved.** Otherwise a last save is sent when it fits in the 64 KiB a browser takes, and the drawing stays in this browser as a copy that is offered to the same person.
+- **D103. The answer to taking the lock holds `saved_at`,** in the same bytes as the answer to a save. After a lock ran out, the screen takes it again by itself only when nobody else holds it. When the board was saved meanwhile, the person chooses which drawing stays.
+- **D104. `GET /pages/{id}` leaves `document` out for a whiteboard.** The drawing has a route of its own, which gives the latest save. A version still holds its document.
+- **D105. Save, Done and leaving the screen first press the editor's own Save** (`invokeAction` with `save`), the one request that finishes a label being typed. When the editor does not answer within 5 seconds, Done keeps the board and says that the last label may be lost. Closing the tab gives no time to ask.
+- **D106. A link on a board shows as a notice with a real link that names its host,** and the page opens nothing itself: not every browser lets a page open a tab for a press inside a frame. The addresses are those of D53; anything else shows as text.
+- **D107. The SVG is made by the editor and saved by the browser** as a file of no type, so no address of Kenwerk ever shows it.
+
 ## 15. Questions for the product owner
 
 1. *Superseded on 2026-12-20 (draw.io only; first answered: allow both, D4).* Two licences inside Excalidraw, `fractional-indexing` and `pako`.
@@ -657,7 +671,7 @@ Sizes follow blueprint 08, 5.3: S about 3 to 4 hours, M about 6, L about 9. Each
 | 5 | **WB4** | The board in a page: the node `boardEmbed`, its picture per reader with one batched query, the slash menu and insert dialog entries (new as a child item, existing), export and public sites, the page view's query budget | OTH-009, OTH-025 | M | WB3, SG5 | **Opus, the whole wave**: a new node in the document format |
 | 6 | **WB5** | Four starting layouts drawn with general shapes only, importing a drawing file, making a whiteboard from a picture (the Confluence placeholder), the load test of section 11 with its numbers in `limits.md`, the guide pages (draw.io now serves readers too), and the accessibility statement's lines | OTH-026, OTH-063 | M | WB3 | Sonnet. No Opus review: every path reuses the gate, the lock and the upload |
 
-WB3 carries what WB0 added for the screen: D48 to D51, D53 and D56, and the guide text of D54, which WB5 completes. The order is WB0 (done), WB1, WB2, then WB3 once CR1 has landed, then WB4 once SG5 has landed, with WB5 beside it. That makes six waves with the proof: WB0 is S (about 4 hours), WB4 and WB5 are M (12 hours), and WB1 to WB3 are L (27 hours), **about 43 hours** in all, down from about 60 with Excalidraw. Nothing waits for CR3 any more. The Whiteboard entry stays absent until WB3 has landed and the part is on.
+WB3 carries what WB0 added for the screen: D48 to D51, D53 and D56, and the guide text of D54, which WB5 completes. The order is WB0 (done), WB1, WB2, then WB3 once CR1 has landed, then WB4 once SG5 has landed, with WB5 beside it. That makes six waves with the proof: WB0 is S (about 4 hours), WB4 and WB5 are M (12 hours), and WB1 to WB3 are L (27 hours), **about 43 hours** in all, down from about 60 with Excalidraw. Nothing waits for CR3 any more. The Whiteboard entry stays absent until WB3a has landed and the part is on.
 
 ## 17. Accessibility
 
