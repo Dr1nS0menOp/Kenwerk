@@ -21,12 +21,15 @@ type credentialView struct {
 	// Spaces limits the token to these spaces; null is every space its person may see.
 	Spaces    []uuid.UUID `json:"spaces"`
 	Assistant bool        `json:"assistant"`
+	// Parts are the experimental parts that are on, whose tools kenwerk mcp may offer. Only an
+	// assistant's credential is told them.
+	Parts []string `json:"parts,omitempty"`
 }
 
 // handleMyCredential tells a credential what it holds, so a client such as kenwerk mcp offers
 // only the tools it can use (spec 096, AC-13). Every credential reaches it (scope:any); it
-// reads nothing from the database but the instance's switch for assistants: on a read-only instance an
-// assistant's credential is told only the scopes that read.
+// reads nothing from the database but the instance's rules for assistants: on a read-only instance an
+// assistant's credential is told only the scopes that read, and it is told which parts are on.
 func (s *Server) handleMyCredential(w http.ResponseWriter, r *http.Request) {
 	p := PrincipalFrom(r.Context())
 	if !p.ViaToken {
@@ -34,17 +37,18 @@ func (s *Server) handleMyCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scopes, granular := p.Scopes, p.Granted().Names()
+	var parts []string
 	if p.Assistant {
-		mode, err := s.assistantsMode(r.Context())
+		rules, err := s.assistantRules(r.Context())
 		if err != nil {
 			s.internalError(w, r, err)
 			return
 		}
-		scopes, granular = scopesInMode(scopes, mode), scopesInMode(granular, mode)
+		scopes, granular, parts = scopesInMode(scopes, rules.mode), scopesInMode(granular, rules.mode), rules.parts
 	}
 	if scopes == nil {
 		scopes = []string{}
 	}
 	writeJSON(w, http.StatusOK, credentialView{Kind: "token", Scopes: scopes, Granular: granular, Style: p.ScopeStyle(),
-		Spaces: p.Spaces, Assistant: p.Assistant})
+		Spaces: p.Spaces, Assistant: p.Assistant, Parts: parts})
 }

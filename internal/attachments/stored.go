@@ -124,7 +124,7 @@ func (s *Service) AddVersionWhen(ctx context.Context, c identity.Caller, id uuid
 	}
 	var added StoredVersion
 	if err = s.checkIncoming(ctx, in, hooks.Check); err == nil {
-		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err = s.writeWhereItIs(ctx, func(tx pgx.Tx) error {
 			added, err = s.addWhenAllowed(ctx, tx, c, id, in, hooks)
 			return err
 		})

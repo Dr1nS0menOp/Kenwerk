@@ -225,6 +225,11 @@ func (s *Service) settle(ctx context.Context, w waiting, action, finding string)
 		if err != nil {
 			return err
 		}
+		if action == verdictPassed {
+			if err := s.filesLetOut(ctx, tx, []uuid.UUID{attachmentID}); err != nil {
+				return err
+			}
+		}
 		return recordVerdict(ctx, tx, attachmentID, action, map[string]any{"finding": finding})
 	})
 }
@@ -253,6 +258,9 @@ func (s *Service) releaseUnscanned(ctx context.Context) error {
 		}
 		released, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 		if err != nil {
+			return err
+		}
+		if err := s.filesLetOut(ctx, tx, released); err != nil {
 			return err
 		}
 		for _, id := range released {

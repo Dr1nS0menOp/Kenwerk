@@ -77,6 +77,9 @@ type toolSpec struct {
 	run runFunc
 	// plain marks a result that holds no content written by people, such as describe_api's.
 	plain bool
+	// part is the experimental part whose tool this is: while it is off the tool is not there. Empty
+	// is a tool that is always there.
+	part string
 }
 
 // The descriptions of arguments that recur.

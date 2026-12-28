@@ -154,7 +154,7 @@ func (s *Service) NewestCleanVersion(ctx context.Context, q db.Querier, id uuid.
 // so a restore never brings back what the virus scanner holds.
 func (s *Service) MakeCurrentWhen(ctx context.Context, c identity.Caller, id uuid.UUID, number int, hooks VersionHooks) (StoredVersion, error) {
 	var added StoredVersion
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.writeWhereItIs(ctx, func(tx pgx.Tx) error {
 		current, err := s.holdForWrite(ctx, tx, id, hooks)
 		if err != nil {
 			return err
@@ -180,12 +180,34 @@ func (s *Service) MakeCurrentWhen(ctx context.Context, c identity.Caller, id uui
 	return added, err
 }
 
+// errMovedMeanwhile ends a transaction that held the space a file was in before it moved.
+var errMovedMeanwhile = errors.New("attachments: the file moved to another space while the write waited")
+
+// writeWhereItIs runs a write that starts with holdForWrite, and runs it again when the file moved to
+// another space in between. Every new round takes another move, so it ends.
+func (s *Service) writeWhereItIs(ctx context.Context, write func(tx pgx.Tx) error) error {
+	for {
+		if err := pgx.BeginFunc(ctx, s.pool, write); !errors.Is(err, errMovedMeanwhile) {
+			return err
+		}
+	}
+}
+
+// holdSpaceOfFileSQL gives the space of a file, held when it has a limit.
+const holdSpaceOfFileSQL = `WITH held AS (SELECT id FROM spaces WHERE id = (SELECT space_id FROM attachments WHERE id = $1)
+		AND storage_limit_mib > 0 FOR NO KEY UPDATE)
+	SELECT a.space_id, (SELECT count(*) FROM held) FROM attachments a WHERE a.id = $1`
+
 // holdForWrite takes the locks of a write to one file in the order every write takes them: the space
 // when it has a limit, what the module holds, then the file (spec 126, D52). It gives the version
-// that is current then, after the module allowed the write.
+// that is current then, after the module allowed the write. A file that moved while the locks were
+// taken gives errMovedMeanwhile: the write must hold its new space, and only before the other locks.
 func (s *Service) holdForWrite(ctx context.Context, tx pgx.Tx, id uuid.UUID, hooks VersionHooks) (StoredVersion, error) {
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM spaces WHERE id = (SELECT space_id FROM attachments WHERE id = $1)
-		AND storage_limit_mib > 0 FOR NO KEY UPDATE`, id); err != nil {
+	var space uuid.UUID
+	var held int
+	if err := tx.QueryRow(ctx, holdSpaceOfFileSQL, id).Scan(&space, &held); errors.Is(err, pgx.ErrNoRows) {
+		return StoredVersion{}, apperr.NotFound()
+	} else if err != nil {
 		return StoredVersion{}, err
 	}
 	if hooks.Hold != nil {
@@ -200,7 +222,23 @@ func (s *Service) holdForWrite(ctx context.Context, tx pgx.Tx, id uuid.UUID, hoo
 	if err != nil {
 		return StoredVersion{}, err
 	}
+	if current.SpaceID != space {
+		return StoredVersion{}, errMovedMeanwhile
+	}
 	return current, hooks.Allow(ctx, tx, current)
+}
+
+// MayReplace says whether a write may take the place of a version instead of adding one after it. The
+// caller holds the file. What the virus scanner passed stays, because it may reject the new bytes, and
+// what it rejected stays, or its finding would vanish. A verdict that is being written is waited for.
+func (s *Service) MayReplace(ctx context.Context, tx pgx.Tx, v StoredVersion) (bool, error) {
+	var state string
+	err := tx.QueryRow(ctx, "SELECT state FROM file_quarantine WHERE object_key = $1 FOR UPDATE", v.key).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		scanned, err := scanningOn(ctx, tx)
+		return !scanned, err
+	}
+	return state == QuarantinePending, err
 }
 
 // replaceNewest puts a received file in the place of the newest version, which keeps its number. The
