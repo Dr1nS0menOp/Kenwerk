@@ -177,6 +177,10 @@ func TestTheCatalogueFollowsTheRouteTable(t *testing.T) {
 	}
 }
 
+// toolThatAsks is the one tool with a route that waits for approval (spec 105, section 5.4). Every
+// other such route is sent by call_api only.
+const toolThatAsks = "decide_proposals"
+
 var riskyRouteScopes = []string{"content:delete", "content:share", "spaces:manage"}
 
 // toolRoutes is what the routes of one tool say about it.
@@ -201,13 +205,13 @@ func routesOf(t *testing.T, tool mcp.ToolInfo, table map[string]httpapi.Route) t
 			t.Errorf("%s calls %s, which no token reaches", tool.Name, pattern)
 		case mcp.Classify(method, path).Class != mcp.ClassCallAPI:
 			t.Errorf("%s calls %s, which is never done", tool.Name, pattern)
-		case r.Access.Asks():
+		case r.Access.Asks() && tool.Name != toolThatAsks:
 			t.Errorf("%s calls %s, which waits for approval: only call_api sends such a route", tool.Name, pattern)
 		}
 		// A tool needs exactly the granular scopes of its routes (spec 129, D60).
 		out.scopes = append(out.scopes, r.Access.Scope())
 		out.readOnly = out.readOnly && method == http.MethodGet
-		out.destructive = out.destructive || slices.Contains(riskyRouteScopes, r.Access.ClassicScope())
+		out.destructive = out.destructive || r.Access.Asks() || slices.Contains(riskyRouteScopes, r.Access.ClassicScope())
 	}
 	slices.Sort(out.scopes)
 	out.scopes = slices.Compact(out.scopes)
@@ -249,6 +253,10 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 		// markdown is optional since create_page takes a kind, but a page needs it, and
 		// the tool refuses the call before sending it otherwise.
 		out["markdown"] = "x"
+	}
+	if tool.Name == "decide_proposals" {
+		// Neither list is required, but the tool sends nothing until one names a proposal.
+		out["accept"] = []string{id}
 	}
 	return out
 }
