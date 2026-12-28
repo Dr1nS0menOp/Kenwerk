@@ -205,6 +205,12 @@ experimental and off (ADR-055, ADR-056 answer 2).
   api and worker pods of the release in, on port 3310; `clamav-update` takes nothing in. A
   NetworkPolicy acts only on a cluster whose network plugin enforces it, which the operator
   guide says.
+- **D21. An import keeps out a whiteboard with pictures while the part is on.** A picture inside a
+  drawing (spec 128) is no file, so it has no state here and no reader would be kept from it. The
+  whole import is refused with `board_pictures_not_scanned`, also when only an older version has
+  the picture, because every version can be opened. The check is part of the one transaction of
+  the import, where the part is read, so nothing of a refused import stays. The report carries
+  the code as `reason_code`, and says to make the bundle again without that whiteboard.
 
 ## States of a file
 

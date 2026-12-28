@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Whiteboards with pictures in an imported bundle (wave FX44)
+- While the virus scanner is on, an import of a space bundle is refused when a whiteboard in it has pictures inside its drawing, also in an older version. Nothing of the import stays, and the report says what to do. Bundles without such whiteboards, and installations without the scanner, import as before
+- The report of a failed import gains `reason_code`, for programs
+- Upgrade impact: none
+
 ### Fixed: a zip with a very long list of files (wave FX43)
 - A zip lists the files it holds, and Kenwerk read that whole list into memory before it checked how many files there are. An import, a Word file and a file for the virus scanner are now refused while the list is read, so a zip with millions of empty names no longer takes up the memory of the server. The numbers of files that are taken stay the same. The virus scanner also stops at a zip that lists more than 40,000 files and folders together
 - Upgrade impact: none

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/storage"
 )
@@ -27,6 +28,10 @@ type ImportedFile struct {
 	Filename string
 	Author   uuid.UUID
 }
+
+// ScansNewFiles reports whether what comes in now waits for the virus scanner, for an import that
+// brings content no scan sees.
+func ScansNewFiles(ctx context.Context, q db.Querier) (bool, error) { return scanningOn(ctx, q) }
 
 // AddImported stores a file within the transaction that imports its page. The caller
 // has decided who may do this, and removes the returned object if the import fails.

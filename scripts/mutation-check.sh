@@ -1206,6 +1206,14 @@ mutate "a changed file in a bundle is accepted" internal/exchange/bundlein.go \
   's.replace("hex.EncodeToString(sum.Sum(nil)) != e.SHA256", "hex.EncodeToString(sum.Sum(nil)) == \"\"")' $app -run TestOneChangedByteStopsABundle
 mutate "an unknown signer is trusted" internal/exchange/bundlein.go \
   's.replace("return apperr.Conflict(\"unknown_signer\", \"Enter the fingerprint of the instance this bundle comes from.\")", "return nil")' $app -run TestAnUnknownSignerNeedsAFingerprint
+mutate "a bundle brings in pictures of a whiteboard unscanned" internal/pages/imported.go \
+  's.replace("if err != nil || !scans {", "if err != nil || scans {")' $app -run TestABundleWithPicturesOnAWhiteboardIsRefused
+mutate "a bundle with a whiteboard is refused without a scanner" internal/pages/imported.go \
+  's.replace("if err != nil || !scans {", "if _ = scans; err != nil {")' $app -run TestABundleWithPicturesOnAWhiteboardComesInWithoutAScanner
+mutate "a bundle with a whiteboard without pictures is refused" internal/pages/imported.go \
+  's.replace("if !document.HasPictureInside(doc) {", "if !document.HasPictureInside(doc) && !document.IsBoardDocument(doc) {")' $app -run TestABundleWithAWhiteboardWithoutPicturesComesIn
+mutate "only the last version of a whiteboard is looked at for pictures" internal/pages/imported.go \
+  's.replace("if err := checkImportedBoard(ctx, tx, kind, doc); err != nil {", "if err := checkImportedBoard(ctx, tx, kind, doc); err != nil && v.Number == last.Number {")' $app -run TestAPictureInTheHistoryOfAWhiteboard
 mutate "an unmatched restriction opens a page" internal/exchange/bundlein.go \
   's.replace("subjectType, subject = permissions.SubjectUser, in.c.UserID\n", "if !ok {\n\t\t\t\tcontinue\n\t\t\t}\n")' $app -run TestAnUnmatchedRestrictionStaysClosed
 mutate "a bundle skips a page it cannot see" internal/exchange/bundle.go \
