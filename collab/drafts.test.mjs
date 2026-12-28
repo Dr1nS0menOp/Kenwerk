@@ -676,11 +676,11 @@ const LARGE = {
   '8,000 blocks with other words': [8_000, (at) => [`word ${at} one`], (at) => [`other ${at + 1e6} text`]],
   '20,000 blocks with other words': [20_000, (at) => [`word ${at} one`], (at) => [`other ${at + 1e6} text`]],
   '20,000 blocks with a rejected insertion': [20_000, (at) => [`word ${at}`, 'added', 'end'], (at) => [`word ${at}`, 'end']],
-  '14,000 blocks in the place of 50 texts of 400 pieces': [
+  '7,000 blocks in the place of 50 texts of 400 pieces': [
     50,
     () => Array.from({ length: 400 }, (_, at) => (at % 2 ? 'added' : `piece ${at}`)),
     (at) => [`line ${at}`],
-    14_000,
+    7_000,
   ],
 };
 
