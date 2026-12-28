@@ -103,6 +103,9 @@ type Ask struct {
 	Route  string
 	Body   []byte
 	Reason string
+	// Words is a fingerprint of the words the request is about, or nil when it is about none
+	// (spec 105, D122).
+	Words []byte
 	// NeedsSecondFactor and SecretAnswer are what the router says of the route.
 	NeedsSecondFactor bool
 	SecretAnswer      bool
@@ -125,6 +128,7 @@ type Action struct {
 	Body              []byte
 	Digest            []byte
 	Reason            string
+	Words             []byte
 	NeedsSecondFactor bool
 	SecretAnswer      bool
 	Status            string
@@ -194,7 +198,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, a Ask) (Action,
 	now := s.now().UTC()
 	out := Action{ID: ids.New(), UserID: a.UserID, CredentialKind: a.CredentialKind, CredentialID: a.CredentialID,
 		Via: a.Via, AskerName: a.AskerName, ServiceAccount: a.ServiceAccount, Spaces: a.Spaces, Method: a.Method,
-		Path: a.Path, Query: a.Query, Route: a.Route, Body: bytes.Clone(a.Body), Reason: reason,
+		Path: a.Path, Query: a.Query, Route: a.Route, Body: bytes.Clone(a.Body), Reason: reason, Words: a.Words,
 		NeedsSecondFactor: a.NeedsSecondFactor, SecretAnswer: a.SecretAnswer, Status: StatusPending,
 		CreatedAt: now, EndsAt: now.Add(Lifetime)}
 	if out.Body == nil {
@@ -207,11 +211,11 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, a Ask) (Action,
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pending_actions (id, user_id, credential_kind, credential_id, via, asker_name,
 			service_account, space_ids, method, path, query, route, body, digest, reason, needs_second_factor, secret_answer,
-			status, created_at, ends_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+			status, created_at, ends_at, words)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 			out.ID, out.UserID, out.CredentialKind, out.CredentialID, out.Via, out.AskerName, out.ServiceAccount, out.Spaces,
 			out.Method, out.Path, out.Query, out.Route, out.Body, out.Digest, out.Reason, out.NeedsSecondFactor,
-			out.SecretAnswer, out.Status, out.CreatedAt, out.EndsAt); err != nil {
+			out.SecretAnswer, out.Status, out.CreatedAt, out.EndsAt, out.Words); err != nil {
 			return err
 		}
 		details := map[string]any{"method": out.Method, "route": out.Route, "ends_at": out.EndsAt}
@@ -248,13 +252,13 @@ func openBelowLimit(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 
 const actionColumns = `id, user_id, credential_kind, credential_id, via, asker_name, service_account, space_ids, method, path,
 	query, route, body, digest, reason, needs_second_factor, secret_answer, status, created_at, ends_at, decided_at, decided_by,
-	result_status, result_body`
+	result_status, result_body, words`
 
 func scanAction(row pgx.Row) (Action, error) {
 	var a Action
 	err := row.Scan(&a.ID, &a.UserID, &a.CredentialKind, &a.CredentialID, &a.Via, &a.AskerName, &a.ServiceAccount, &a.Spaces,
 		&a.Method, &a.Path, &a.Query, &a.Route, &a.Body, &a.Digest, &a.Reason, &a.NeedsSecondFactor, &a.SecretAnswer, &a.Status,
-		&a.CreatedAt, &a.EndsAt, &a.DecidedAt, &a.DecidedBy, &a.ResultStatus, &a.ResultBody)
+		&a.CreatedAt, &a.EndsAt, &a.DecidedAt, &a.DecidedBy, &a.ResultStatus, &a.ResultBody, &a.Words)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Action{}, apperr.NotFound()
 	}

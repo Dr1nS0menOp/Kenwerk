@@ -64,6 +64,12 @@ func (s *Server) createPending(w http.ResponseWriter, r *http.Request, p *identi
 		s.fail(w, r, err)
 		return
 	}
+	if read := wordsAskedAbout[r.Pattern]; read != nil {
+		if ask.Words, err = read(s, r, p, body); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	action, err := s.deps.Pending.Create(r.Context(), s.caller(r), ask)
 	if err != nil {
 		s.fail(w, r, err)
