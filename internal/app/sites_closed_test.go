@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/config"
+	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 func exists(t *testing.T, path string) bool {
@@ -111,6 +114,75 @@ func TestAnEarlierBuildOfAPurgedPageIsNotKept(t *testing.T) {
 	if !strings.Contains(s.live("welcome.html"), "welcome words") {
 		t.Error("the live build was touched")
 	}
+}
+
+// pairSite is a public site of the published space of a pair.
+func pairSite(t *testing.T, key string) (pubWorld, *siteEnv) {
+	t.Helper()
+	dir := t.TempDir()
+	e := newEnvWith(t, func(c *config.Config) { c.PublishDir = dir })
+	root := e.user("admin@example.com", identity.AllGlobalPermissions...)
+	root.want(http.StatusNoContent, "PUT", "/api/v1/admin/export-policy", map[string]any{"rules": []any{}, "limits": map[string]any{
+		"max_export_mib": 100, "max_import_mib": 100, "public_sites_enabled": true, "public_links_enabled": true}})
+	w := newPubWorld(e, key)
+	s := &siteEnv{env: e, dir: dir, owner: w.admin, admin: root, space: w.published}
+	s.site = w.admin.ok("POST", "/api/v1/spaces/"+w.published+"/sites", map[string]any{"name": siteName, "address": "https://docs.example.org"})["id"].(string)
+	return w, s
+}
+
+// showTwin puts a page of the published space on the site and under a public link.
+func (s *siteEnv) showTwin(twin string) {
+	s.t.Helper()
+	s.choose(twin)
+	s.publish()
+	s.owner.ok("PUT", "/api/v1/pages/"+twin+"/public-link", map[string]any{})
+	s.deliver()
+	if !strings.Contains(s.live("retired.html"), "retired words") {
+		s.t.Fatal("the page is not on the site")
+	}
+}
+
+func (s *siteEnv) wantTwinClosed() {
+	s.t.Helper()
+	if strings.Contains(s.live("retired.html"), "retired words") {
+		s.t.Error("the page is still on the site")
+	}
+	if live, folders := s.openLinks(); live != 0 || folders != 0 {
+		s.t.Errorf("its public link is open: %d on record, %d folders", live, folders)
+	}
+}
+
+func TestATwinThatIsTakenOffLeavesTheSiteAndItsLink(t *testing.T) {
+	w, s := pairSite(t, "TAKEN")
+	page := w.page(w.writer, w.draftHome, "Retired", "retired words")
+	w.release(w.admin, page, "")
+	s.showTwin(w.twin(page))
+	w.runAll(w.admin, runBody{"scope": "take_off", "page_ids": []string{page}}, "Retired")
+	s.deliver()
+	s.wantTwinClosed()
+}
+
+func TestATwinReleasedBelowARestrictionLeavesTheSiteAndItsLink(t *testing.T) {
+	w, s := pairSite(t, "BELOW")
+	closed := w.page(w.writer, w.draftHome, "Closed", "x")
+	page := w.page(w.writer, w.draftHome, "Retired", "retired words")
+	w.release(w.admin, closed, "")
+	w.release(w.admin, page, "")
+	s.showTwin(w.twin(page))
+	w.admin.restrict(w.twin(closed), "view", w.admin.id)
+	s.deliver()
+	if !strings.Contains(s.live("retired.html"), "retired words") {
+		t.Fatal("the page left the site before it was moved")
+	}
+	w.writer.ok("POST", "/api/v1/pages/"+page+"/move", map[string]any{"parent_id": closed})
+	// The event of the move is about the page in the draft space, and comes before the release.
+	s.deliver()
+	if !strings.Contains(s.live("retired.html"), "retired words") {
+		t.Fatal("the page left the site before it was released")
+	}
+	w.release(w.admin, page, "")
+	s.deliver()
+	s.wantTwinClosed()
 }
 
 func TestARebuildThatRunsOutOfTimeTakesTheSiteDownAndKeepsNobodyWaiting(t *testing.T) {
