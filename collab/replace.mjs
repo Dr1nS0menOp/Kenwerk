@@ -15,11 +15,14 @@ const MAX_PIECES = 2000;
 /** The steps one replace may spend on finding which pieces of a text stay. */
 const MAX_STEPS = 300_000;
 
+/** Comparing this many letters takes about as long as a step without any. */
+const LETTERS_PER_STEP = 100;
+
 /**
  * What one replace may ask of the service, which does nothing else meanwhile. `parts` is how many
- * parts the old and the new text may have together. `work` is the number of changes times those
- * parts: one change makes Yjs move the parts that lie after it. A page holds at most 2,000
- * proposals, so 2,000 changes always fit.
+ * blocks and pieces of text the old and the new page may have together. `work` counts the letters of
+ * both, the letters compared, and for every change the new parts and all that the document keeps: one
+ * change makes Yjs move the parts that lie after it, also those of a text that is long gone.
  */
 export const LIMITS = { parts: 50_000, work: 100_000_000 };
 
@@ -35,30 +38,43 @@ export class TooMuchError extends Error {
  * and throws the document away after a TooMuchError: part of the text may then be written.
  */
 export function replaceText(document, json, limits = LIMITS) {
-  const parts = partsOf(document) + nodesIn(json);
-  if (parts > limits.parts) throw new TooMuchError();
-  const budget = { steps: MAX_STEPS, changes: Math.floor(limits.work / Math.max(parts, 1)) };
+  const comes = nodesIn(json);
+  const perChange = partsKept(document) + comes;
+  const budget = { steps: MAX_STEPS, parts: limits.parts, work: limits.work, perChange };
+  spendParts(budget, comes);
   const body = document.getXmlFragment('default');
-  writeChildren(body, body.toArray().map(describeShared), describeContent(json.content), rulesWith(budget), budget);
+  const had = describeChildren(body, (parts) => spendParts(budget, parts));
+  const wanted = describeContent(json.content);
+  spendWork(budget, lettersOf(had) + lettersOf(wanted));
+  writeChildren(body, had, wanted, rulesWith(budget), budget);
 }
 
-function partsOf(document) {
+/** Every part the document holds, with what is left of all that was ever deleted. */
+function partsKept(document) {
   let parts = 0;
   for (const ofOneClient of document.store.clients.values()) parts += ofOneClient.length;
   return parts;
 }
 
 const nodesIn = (node) => (node.content ?? []).reduce((sum, child) => sum + nodesIn(child), 1);
+const lettersOf = (children) => children.reduce((sum, child) => sum + child.words.length, 0);
+
+function spendParts(budget, parts) {
+  budget.parts -= parts;
+  if (budget.parts < 0) throw new TooMuchError();
+}
+
+function spendWork(budget, work) {
+  budget.work -= work;
+  if (budget.work < 0) throw new TooMuchError();
+}
 
 /** Counts a change of the document before it is made. */
-function spendChange(budget) {
-  if (budget.changes <= 0) throw new TooMuchError();
-  budget.changes--;
-}
+const spendChange = (budget) => spendWork(budget, budget.perChange);
 
 /** Whether the document holds the page `json`, whatever the order of fields and the cuts in a text. */
 export function holdsText(document, json) {
-  const shared = describe('doc', {}, document.getXmlFragment('default').toArray().map(describeShared));
+  const shared = describe('doc', {}, describeChildren(document.getXmlFragment('default')));
   return shared.full === describe('doc', {}, describeContent(json.content)).full;
 }
 
@@ -141,9 +157,18 @@ function sharedRuns(text) {
   });
 }
 
-function describeShared(item) {
-  if (item instanceof Y.XmlText) return describeRuns(sharedRuns(item), { item });
-  return describe(item.nodeName, filled(item.getAttributes()), item.toArray().map(describeShared), { item });
+/** The children of a shared element. `count` hears of the parts found, before they are described. */
+function describeChildren(parent, count = () => {}) {
+  const items = parent.toArray();
+  count(items.length);
+  return items.map((item) => {
+    if (!(item instanceof Y.XmlText)) {
+      return describe(item.nodeName, filled(item.getAttributes()), describeChildren(item, count), { item });
+    }
+    const runs = sharedRuns(item);
+    count(runs.length);
+    return describeRuns(runs, { item });
+  });
 }
 
 /** The children of a node of the page. Neighbouring texts are one text in the shared document. */
@@ -244,13 +269,20 @@ function writeText(old, wanted, budget) {
 
 /** A quick look before the search: the new words begin and end with one of the pieces. */
 function canStay(pieces, words, budget) {
-  budget.steps -= pieces.length;
-  if (budget.steps <= 0) return false;
-  const isPart = (piece) => piece !== '';
   return (
-    pieces.some((piece) => isPart(piece) && words.startsWith(piece)) &&
-    pieces.some((piece) => isPart(piece) && words.endsWith(piece))
+    pieces.some((piece) => piece !== '' && isPieceAt(piece, words, 0, budget)) &&
+    pieces.some((piece) => piece !== '' && isPieceAt(piece, words, words.length - piece.length, budget))
   );
+}
+
+/** Whether the words hold the piece at that place. Never, once the steps are spent. */
+function isPieceAt(piece, words, at, budget) {
+  if (budget.steps <= 0) return false;
+  budget.steps--;
+  if (at < 0 || at + piece.length > words.length || piece[0] !== words[at]) return false;
+  budget.steps -= piece.length / LETTERS_PER_STEP;
+  spendWork(budget, piece.length);
+  return words.startsWith(piece, at);
 }
 
 /**
@@ -265,8 +297,7 @@ function piecesThatStay(pieces, words, budget) {
     if (index === pieces.length) return at === words.length;
     const state = index * (words.length + 1) + at;
     if (dead.has(state) || budget.steps <= 0) return false;
-    budget.steps--;
-    if (words.startsWith(pieces[index], at)) {
+    if (isPieceAt(pieces[index], words, at, budget)) {
       stay.add(index);
       if (fits(index + 1, at + pieces[index].length)) return true;
       stay.delete(index);
@@ -294,12 +325,14 @@ const isHighSurrogate = (code) => code >= 0xd800 && code <= 0xdbff;
 /** Replaces what lies between the common start and the common end, as the editor's binding does. */
 function replaceMiddle(text, had, words, budget) {
   const shortest = Math.min(had.length, words.length);
+  spendWork(budget, shortest);
   let head = 0;
-  while (head < shortest && had[head] === words[head]) head++;
+  while (head < shortest && had.charCodeAt(head) === words.charCodeAt(head)) head++;
   // Yjs breaks a character of two halves that is cut in between.
   if (isHighSurrogate(had.charCodeAt(head - 1))) head--;
   let tail = 0;
-  while (tail < shortest - head && had.at(-1 - tail) === words.at(-1 - tail)) tail++;
+  const isSameFromEnd = (back) => had.charCodeAt(had.length - back) === words.charCodeAt(words.length - back);
+  while (tail < shortest - head && isSameFromEnd(tail + 1)) tail++;
   if (isHighSurrogate(had.charCodeAt(had.length - tail - 1))) tail--;
   if (isHighSurrogate(words.charCodeAt(words.length - tail - 1))) tail--;
   tail = Math.max(tail, 0);

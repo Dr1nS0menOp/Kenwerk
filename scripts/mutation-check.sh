@@ -169,14 +169,15 @@ run_collab() {
   # A test that fails halfway can leave a timer or a socket, which would keep the process until its limit.
   if (cd "$dir/collab" && timeout 300 node --test --test-force-exit --test-reporter=tap "${args[@]}" >"$dir/out.txt" 2>&1); then
     echo "MISSED  ${names[i]}"
-  elif grep -a -q -E '^# fail [1-9]' "$dir/out.txt"; then
+  elif grep -a -q -E '^# (fail|cancelled) [1-9]' "$dir/out.txt"; then
+    # Node counts a test that ran into its own time limit as cancelled, and not as failed.
     echo "caught  ${names[i]}"
   else
     echo "BROKEN  ${names[i]} (no test failed: $(grep -a -m1 . "$dir/out.txt"))"
   fi
 }
 
-# run_web <index> <folder>: one frontend mutation in its own copy; prints one result line.
+# run_web<index> <folder>: one frontend mutation in its own copy; prints one result line.
 run_web() {
   local i=$1 dir=$2
   mkdir -p "$dir/web"
@@ -9891,13 +9892,23 @@ mutate_web "a save empties what was typed while it was on its way" src/component
 mutate_collab "a replaced text is new blocks throughout" replace.mjs \
   's.replace("const pairs = pairsOf(had, wanted, rules);", "const pairs = [];")' replace.test.mjs
 mutate_collab "a replace may change as much as it wants" replace.mjs \
-  's.replace("budget.changes--;", "")' replace.test.mjs
+  's.replace("spendWork(budget, budget.perChange)", "undefined")' replace.test.mjs
 mutate_collab "a replace of any size is begun" replace.mjs \
-  's.replace("if (parts \x3e limits.parts) throw new TooMuchError();", "")' replace.test.mjs
+  's.replace("if (budget.parts \x3c 0) throw new TooMuchError();", "")' replace.test.mjs
 mutate_collab "a change counts as little in a large document as in a small one" replace.mjs \
-  's.replace("Math.floor(limits.work / Math.max(parts, 1))", "limits.work")' replace.test.mjs
+  's.replace("const perChange = partsKept(document) + comes;", "const perChange = 1;")' replace.test.mjs
 mutate_collab "one change more than allowed is made" replace.mjs \
-  's.replace("if (budget.changes \x3c= 0)", "if (budget.changes \x3c 0)")' replace.test.mjs
+  's.replace("if (budget.work \x3c 0)", "if (budget.work \x3c -budget.perChange)")' replace.test.mjs
+mutate_collab "the last change that is allowed is refused" replace.mjs \
+  's.replace("if (budget.work \x3c 0)", "if (budget.work \x3c= 0)")' replace.test.mjs
+mutate_collab "a page typed on for long is too large to decide on" replace.mjs \
+  's.replace("parts: limits.parts,", "parts: limits.parts - partsKept(document),")' replace.test.mjs
+mutate_collab "a change costs the same however much was typed before" replace.mjs \
+  's.replace("partsKept(document) + comes;", "comes + comes;")' replace.test.mjs
+mutate_collab "only the new text counts for the size of a replace" replace.mjs \
+  's.replace("=\x3e spendParts(budget, parts)", "=\x3e undefined")' replace.test.mjs
+mutate_collab "comparing letters costs nothing" replace.mjs \
+  's.replace("spendWork(budget, piece.length);", "")' replace.test.mjs
 mutate_collab "a block with a decision in it is taken for the one that went" replace.mjs \
   's.replace("piecesThatStay(piecesOf(old), next.words, budget) !== null", "false")' replace.test.mjs
 mutate_collab "an emptied block loses the text a tab typed in" replace.mjs \
@@ -9968,6 +9979,10 @@ mutate_collab "a refused text is decided on" drafts.mjs \
   's.replace("if (store.isRefused(document)) return \x27changed\x27;", "")' drafts.test.mjs
 mutate_collab "a decision that is too much work is told as one that failed" drafts.mjs \
   's.replace("if (error instanceof TooMuchError) return \x27too_much\x27;", "")' drafts.test.mjs
+mutate_collab "a text refused before a decision waits for the next browser" drafts.mjs \
+  's.replace(" || (store.isRefused(document) \x26\x26 !store.hasUnsaved(document))", "")' drafts.test.mjs
+mutate_collab "a decision drops what was typed after a refused text" drafts.mjs \
+  's.replace("(store.isRefused(document) \x26\x26 !store.hasUnsaved(document))", "store.isRefused(document)")' drafts.test.mjs
 mutate_collab "a read takes typing out of memory that nobody stored" drafts.mjs \
   's.replace("if (!store.hasUnsaved(document)) await hocuspocus", "await hocuspocus")' drafts.test.mjs
 mutate_collab "a browser gets in while a lost store can still commit" drafts.mjs \
