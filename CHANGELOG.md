@@ -29,10 +29,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Upgrade impact: one database function is replaced in one step. A file name or label that is wrong in search already is put right by the next change of a file on that page
 
 ### Fixed: Claude Code could not connect, and an app that asks for everything got everything (wave FX52)
-- Claude Code, and other apps on your own computer that publish their details, can now connect without an administrator adding them. Such an app may come back on any port of your own computer; the rest of its address must be as it published. The consent screen shows the address with its port, and warns. An app an administrator added keeps its exact addresses
+- Claude Code, and other apps on your own computer that publish their details and say there that they are native, can now connect without an administrator adding them. An app that lists an address on your own computer without saying so (`application_type`) is still refused; an administrator can add it. A native app may come back on any port of your own computer; the rest of its address must be as it published. The consent screen shows the address with its port, and warns. An app an administrator added keeps its exact addresses
 - An app that asks for every permission starts with only reading switched on, and with Administration off, also when an administrator trusted it. You switch on what it needs
 - Such an app showed every permission twice, broad and fine, and switching off a fine one did nothing while the broad one stayed on. The screen now shows one of the two, and what is off, the app cannot do
-- The warning about your own computer now also shows for an app that has another address on the internet
+- The warning about your own computer now also shows for an app that has another address on the internet, and speaks of the request in front of you
 - Upgrade impact: none. Connections that exist keep what they were given; end one under Your account, Connected apps, and connect again to give it less
 
 ### Fixed: the connector of claude.ai could not connect (wave FX51)

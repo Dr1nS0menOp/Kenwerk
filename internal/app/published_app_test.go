@@ -69,9 +69,15 @@ func (e *env) tokensThatRead(why string, form url.Values) (access, refresh strin
 	return tokens["access_token"].(string), tokens["refresh_token"].(string)
 }
 
-// callsAsAReader calls /mcp with a token that only reads: it sees the tools that read, and one that writes is refused.
-func (e *env) callsAsAReader(why, access string) {
+// callsAsAReader calls /mcp with a token that only reads: it sees the tools that read, get_page gives the text of page,
+// and a tool that writes is refused.
+func (e *env) callsAsAReader(why, access, page, text string) {
 	e.t.Helper()
+	read, answer := e.mcpMessage(access, "tools/call", "get_page",
+		map[string]any{"name": "get_page", "arguments": map[string]any{"page_id": page}})
+	if read.status != http.StatusOK || strings.Contains(answer, `"isError":true`) || !strings.Contains(answer, text) {
+		e.t.Fatalf("a tool that reads, %s: %d %s", why, read.status, answer)
+	}
 	if status, out := e.mcpStatus(access); status != http.StatusOK || !strings.Contains(out, "get_page") || strings.Contains(out, "delete_page") {
 		e.t.Fatalf("/mcp %s: %d %s", why, status, out)
 	}
@@ -82,19 +88,22 @@ func (e *env) callsAsAReader(why, access string) {
 
 func TestAPublishedAppConnectsCallsRefreshesAndEnds(t *testing.T) {
 	e := newEnv(t)
-	person := e.user("person@example.com", identity.PermUseProduct)
+	person := e.user("person@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	const text = "The coffee machine is on the second floor."
+	space, _ := person.space("DESK")
+	page := person.page(space, nil, "Coffee", text)
 	app := e.publishedApp()
 
 	code := app.publishedCode(person, "content:read")
 	access, refresh := e.tokensThatRead("the exchange of the code", app.publishedCodeForm(code, publishedRedirect))
-	e.callsAsAReader("after the exchange", access)
+	e.callsAsAReader("after the exchange", access, page, text)
 
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {app.clientID}}
 	access, fresh := e.tokensThatRead("a refresh", form)
 	if fresh == refresh {
 		t.Fatal("a refresh gives the same refresh token again")
 	}
-	e.callsAsAReader("after the refresh", access)
+	e.callsAsAReader("after the refresh", access, page, text)
 
 	grants := person.ok("GET", "/api/v1/me/connected-apps", nil)["grants"].([]any)
 	if len(grants) != 1 || grants[0].(map[string]any)["client_name"] != "Claude Code" {

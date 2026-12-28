@@ -306,31 +306,64 @@ test('an administrator makes a granular token for a service account and filters 
   await expect(row).toBeVisible();
 });
 
+/** Adds an app as the signed-in administrator and gives its client id. */
+async function addedApp(page: Page, name: string, redirects: string[]) {
+  const confirmed = await page.request.post('/api/v1/auth/reauth', { data: { password: PASSWORD } });
+  expect(confirmed.ok(), await confirmed.text()).toBeTruthy();
+  const added = await page.request.post('/api/v1/admin/assistants/clients', {
+    data: { name, redirect_uris: redirects },
+  });
+  expect(added.status(), await added.text()).toBe(201);
+  return ((await added.json()) as { client_id: string }).client_id;
+}
+
+/** The address of the consent screen for a request of an app. */
+function consentAddress(clientId: string, redirect: string, scope: string) {
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: redirect,
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    state: 'state-of-the-browser-test',
+    scope,
+  });
+  return `/oauth/authorize?${query.toString()}`;
+}
+
+test('the consent screen warns of this computer for the request it shows, whatever else the app lists', async ({
+  page,
+  browser,
+}) => {
+  await signedIn(page, browser, ['use_product', 'administrator']);
+  const local = 'http://127.0.0.1:33418/callback';
+  const online = 'https://desk.example/callback';
+  const onlyLocal = await addedApp(page, 'Desk assistant', [local]);
+  const both = await addedApp(page, 'Editor assistant', [local, online]);
+  const warning = page.getByText(
+    'This request sends you back to an address on your own computer. Any program on this computer can claim that address, so connect only if you started this yourself.',
+    { exact: true },
+  );
+  for (const clientId of [onlyLocal, both]) {
+    await page.goto(consentAddress(clientId, local, 'content:read'));
+    await expect(page.getByText('Back to this computer', { exact: true })).toBeVisible();
+    await expect(warning).toBeVisible();
+  }
+  await page.goto(consentAddress(both, online, 'content:read'));
+  await expect(page.getByText('desk.example', { exact: true })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+});
+
 test('an app that asks for everything starts with reading, and gets what the person switches on', async ({
   page,
   browser,
 }) => {
   await signedIn(page, browser, ['use_product', 'administrator']);
-  const confirmed = await page.request.post('/api/v1/auth/reauth', { data: { password: PASSWORD } });
-  expect(confirmed.ok(), await confirmed.text()).toBeTruthy();
   const redirect = 'http://127.0.0.1:33418/callback';
-  const added = await page.request.post('/api/v1/admin/assistants/clients', {
-    data: { name: 'Desk assistant', redirect_uris: [redirect] },
-  });
-  expect(added.status(), await added.text()).toBe(201);
-  const app = (await added.json()) as { client_id: string };
+  const clientId = await addedApp(page, 'Desk assistant', [redirect]);
   const discovery = await page.request.get('/.well-known/oauth-authorization-server');
   const { scopes_supported } = (await discovery.json()) as { scopes_supported: string[] };
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: app.client_id,
-    redirect_uri: redirect,
-    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
-    code_challenge_method: 'S256',
-    state: 'state-of-the-browser-test',
-    scope: scopes_supported.join(' '),
-  });
-  await page.goto(`/oauth/authorize?${query.toString()}`);
+  await page.goto(consentAddress(clientId, redirect, scopes_supported.join(' ')));
 
   const may = page.getByRole('group', { name: 'What the app may do' });
   const readOnly = page.getByRole('switch', { name: 'Read only' });
