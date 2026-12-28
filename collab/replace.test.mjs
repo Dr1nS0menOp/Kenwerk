@@ -255,6 +255,16 @@ test('the letters that are compared count, so blocks that begin alike do not hol
   assert.equal(holdsText(doc, alike('new ')), true);
 });
 
+test('all proposals a page may hold can be accepted at once, also in a page of 4,500 paragraphs', () => {
+  const proposals = 2000;
+  const text = (isOpen) => (_, at) =>
+    paragraph(`word ${at} one `, at < proposals && isOpen ? added('added ') : 'added ', words('and an end', { type: 'bold' }));
+  const doc = shared(page(...Array.from({ length: 4500 }, text(true))));
+  const asked = page(...Array.from({ length: 4500 }, text(false)));
+  replaceText(doc, asked);
+  assert.equal(holdsText(doc, asked), true);
+});
+
 const cutUp = (count, pieces) => {
   const content = Array.from({ length: pieces }, (_, at) => words(`w${at} `, ...(at % 2 ? [{ type: 'bold' }] : [])));
   return page(...Array.from({ length: count }, () => paragraph(...content)));
