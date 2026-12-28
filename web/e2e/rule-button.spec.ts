@@ -212,7 +212,7 @@ test('a reader gets the button, and nothing at all once the rule is off', async 
   );
 });
 
-test('a reader whom the rule took the page from is told so', async ({ page, browser }) => {
+test('a reader who lost sight of the page is told that the result cannot be seen', async ({ page, browser }) => {
   const { space, id } = await pageWithButton(page, 'Button hides');
   const email = `${unique('reader')}@example.com`;
   const readerId = await createUser(browser, email);
@@ -231,9 +231,7 @@ test('a reader whom the rule took the page from is told so', async ({ page, brow
     await route.continue();
   });
   await theButton(reader).click();
-  await expect(message(reader)).toContainText(
-    `“${RULE_NAME}” ran, and you can no longer see this page or its result.`,
-  );
+  await expect(message(reader)).toContainText(`You can no longer see the result of “${RULE_NAME}”.`);
   await context.close();
 });
 
