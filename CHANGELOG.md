@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: faults found by using the application as people do (wave FX46)
+- Two people who made a public link of one page at the same moment, or one who clicked twice, could get an error. Now each gets an answer, and the last link stays
+- Upgrade impact: none
+
 ### Fixed: one delete, one place in the trash (wave FX39)
 - Two people who deleted the same space, page, file or comment at the same moment could put it in the trash twice. If it was then restored from one place, deleting the other for good, by hand or when its time ended, removed it while it was in use. Now the second delete finds nothing. Double places that are in the trash already do no harm any more: they only disappear
 - A page that someone deletes while it moves to another space stays where it is, and the person is asked to try again. Before, it could end up in the trash of the space it had left
