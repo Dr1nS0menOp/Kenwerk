@@ -9286,7 +9286,7 @@ mutate_web "a random id needs a site on https" src/random-id.ts \
 # Wave CR4 (spec 127): the AI an administrator connects, and the page a person starts with it. What
 # leaves the installation, who may let it leave, how much, and what comes back.
 mutate "text goes to the AI before the notice was accepted" internal/ai/write.go \
-  's.replace("\tif !accepted {", "\tif false {")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
+  's.replace("\tif !accepted {", "\tif !accepted && false {")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
 mutate "a notice nobody was shown can be accepted" internal/ai/notice.go \
   's.replace("WHERE id = $2 AND notice_id = $3", "WHERE id = $2 AND $3::uuid IS NOT NULL")' ./internal/ai/ -run '^TestNothingIsSentBeforeThePersonAcceptedTheNotice$'
 mutate "a new address keeps the acceptances of the old one" internal/ai/connection.go \
@@ -9335,10 +9335,82 @@ mutate "an answer that broke off becomes a page" internal/ai/openai.go \
   's.replace("\tif errors.Is(err, errStreamEnds) {\n\t\treturn model, nil", "\tif err == nil || errors.Is(err, errStreamEnds) {\n\t\treturn model, nil")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
 mutate "an answer the provider cut counts as whole" internal/ai/openai.go \
   's.replace("\t\t\treturn FailCut\n", "\t\t\treturn errStreamEnds\n")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "an answer the provider filtered counts as whole" internal/ai/openai.go \
+  's.replace("\t\t\treturn FailFiltered\n", "\t\t\treturn errStreamEnds\n")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "an answer that ended for a tool counts as whole" internal/ai/openai.go \
+  's.replace("\t\tdefault:\n\t\t\treturn FailAnswer\n", "\t\tdefault:\n\t\t\treturn errStreamEnds\n")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "an error in the stream of the AI is not seen" internal/ai/openai.go \
+  's.replace("(len(c.Error) > 0 && string(c.Error) != \"null\")", "false")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "an empty error field of the AI ends the answer" internal/ai/openai.go \
+  's.replace("(len(c.Error) > 0 && string(c.Error) != \"null\")", "len(c.Error) > 0")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "an event of the AI that is no JSON is passed over" internal/ai/openai.go \
+  's.replace("json.Unmarshal(data, &c) != nil ||", "(json.Unmarshal(data, &c) != nil && false) ||")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "a second choice of the AI is mixed into the text" internal/ai/openai.go \
+  's.replace("if choice.Index != 0 {", "if false {")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "the last line of a stream of the AI is not known" internal/ai/openai.go \
+  's.replace("if string(data) == \"[DONE]\" {", "if false {")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "the reason stop does not end an answer of the AI" internal/ai/openai.go \
+  's.replace("\t\tcase \"stop\":\n\t\t\treturn errStreamEnds\n", "\t\tcase \"stop\":\n")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "a refused piece does not end the answer of the AI" internal/ai/openai.go \
+  's.replace("if err := emit(choice.Delta.Content); err != nil {", "if err := emit(choice.Delta.Content); err != nil && false {")' ./internal/ai/ -run '^TestARefusalOfAPieceEndsTheAnswer$'
+mutate "the AI is offered tools" internal/ai/openai.go \
+  's.replace("`json:\"stream\"`\n", "`json:\"stream\"`\n\tTools []string `json:\"tools\"`\n")' ./internal/ai/ -run '^TestTheCallHoldsThePromptAndOffersNoTools$'
+mutate "the instructions go to the AI as words of the person" internal/ai/openai.go \
+  's.replace("Role: \"system\"", "Role: \"user\"")' ./internal/ai/ -run '^TestTheCallHoldsThePromptAndOffersNoTools$'
+mutate "the AI is not asked for a stream" internal/ai/openai.go \
+  's.replace("Stream: true", "Stream: false")' ./internal/ai/ -run '^TestTheCallHoldsThePromptAndOffersNoTools$'
+mutate "the AI is asked at another path" internal/ai/openai.go \
+  's.replace("\"/chat/completions\"", "\"/completions\"")' ./internal/ai/ -run '^TestTheCallGoesToThePathOfTheProtocolWithTheKey$'
+mutate "the AI does not hear that the body is JSON" internal/ai/openai.go \
+  's.replace("\treq.Header.Set(\"Content-Type\", \"application/json\")\n", "")' ./internal/ai/ -run '^TestTheCallGoesToThePathOfTheProtocolWithTheKey$'
+mutate "the key goes to the AI in the wrong form" internal/ai/openai.go \
+  's.replace("\"Bearer \"+o.key", "o.key")' ./internal/ai/ -run '^TestTheCallGoesToThePathOfTheProtocolWithTheKey$'
+mutate "an AI without a key gets the header of one" internal/ai/openai.go \
+  's.replace("if o.key != \"\" {", "if true {")' ./internal/ai/ -run '^TestAModelWithoutAKeyIsAskedWithoutOne$'
+mutate "an answer of the AI that is no stream is read as one" internal/ai/openai.go \
+  's.replace("kind != \"text/event-stream\"", "kind == \"\"")' ./internal/ai/ -run '^TestAnAnswerThatIsNoStreamIsAFailure$'
+mutate "a redirect of the AI is read as an answer" internal/ai/openai.go \
+  's.replace("\t}\n\treturn FailAnswer, true\n}", "\t}\n\treturn FailAnswer, false\n}")' ./internal/ai/ -run '^TestARedirectIsNotFollowed$'
+mutate "a key the AI refuses is not named" internal/ai/openai.go \
+  's.replace("return FailKey, true", "return FailRefused, true")' ./internal/ai/ -run '^TestEveryRefusalHasFixedWords$'
+mutate "a limit at the provider of the AI is not named" internal/ai/openai.go \
+  's.replace("return FailLimit, true", "return FailRefused, true")' ./internal/ai/ -run '^TestEveryRefusalHasFixedWords$'
+mutate "an unknown model of the AI is not named" internal/ai/openai.go \
+  's.replace("return FailUnknown, true", "return FailRefused, true")' ./internal/ai/ -run '^TestEveryRefusalHasFixedWords$'
+mutate "a provider of the AI that waits too long is not named" internal/ai/openai.go \
+  's.replace("case status == http.StatusRequestTimeout, status == http.StatusGatewayTimeout:", "case status == http.StatusGatewayTimeout:")' ./internal/ai/ -run '^TestEveryRefusalHasFixedWords$'
+mutate "a fault at the provider of the AI is not named" internal/ai/openai.go \
+  's.replace("return FailUnreachable, true", "return FailRefused, true")' ./internal/ai/ -run '^TestEveryRefusalHasFixedWords$'
+mutate "a request the AI refuses is not named" internal/ai/openai.go \
+  's.replace("return FailRefused, true", "return FailAnswer, true")' ./internal/ai/ -run '^TestEveryRefusalHasFixedWords$'
+mutate "the name of a model holds control characters" internal/ai/openai.go \
+  's.replace("if !unicode.IsPrint(r) {", "if !unicode.IsPrint(r) && false {")' ./internal/ai/ -run '^TestTheNameOfTheModelIsMadeSafeToShow$'
+mutate "the name of a model has no end" internal/ai/openai.go \
+  's.replace("len(runes) > maxModelRunes {", "len(runes) > 10*maxModelRunes {")' ./internal/ai/ -run '^TestTheNameOfTheModelIsMadeSafeToShow$'
+mutate "a stopped request to the AI gets another reason" internal/ai/openai.go \
+  's.replace("case ctx.Err() == nil && errors.As(err, &failure):", "case errors.As(err, &failure):")' ./internal/ai/ -run '^TestStopIsTheReasonWhenAPieceIsRefusedAfterIt$'
+mutate "Stop reads as an AI that does not answer" internal/ai/provider.go \
+  's.replace("return FailStopped\n", "return FailUnreachable\n")' ./internal/ai/ -run '^TestLeavingStopsTheCallToTheProvider$'
+mutate "the end of the time reads as an AI that does not answer" internal/ai/provider.go \
+  's.replace("return FailTimeout\n", "return FailUnreachable\n")' ./internal/ai/ -run '^TestAnEndlessAnswerRunsOutOfTime$'
+mutate "a slow network reads as an AI that does not answer" internal/ai/provider.go \
+  's.replace("errors.As(err, &timeout) && timeout.Timeout():", "errors.As(err, &timeout) && false:")' ./internal/ai/ -run '^TestANetworkThatTakesTooLongIsATimeout$'
+mutate "an unfinished event of the AI is read" internal/ai/events.go \
+  's.replace("\tif limited.N <= 0", "\tif len(data) > 0 {\n\t\treturn handle(data)\n\t}\n\tif limited.N <= 0")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "a comment in the stream of the AI is read as text" internal/ai/events.go \
+  's.replace("if !isData {", "if !isData && false {")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "only the last line of an event of the AI is read" internal/ai/events.go \
+  's.replace("data = append(data, bytes.TrimPrefix", "data = append(data[:0], bytes.TrimPrefix")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "the space after the colon counts as data of the AI" internal/ai/events.go \
+  's.replace("bytes.TrimPrefix(value, []byte(\" \"))", "value")' ./internal/ai/ -run '^TestEveryFormOfAWholeStreamIsRead$'
+mutate "an event of the AI has no end" internal/ai/events.go \
+  's.replace("if len(data)+len(value) > maxLineBytes {", "if false {")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
+mutate "a line of the AI has no end" internal/ai/events.go \
+  's.replace("4096), maxLineBytes)", "4096), 4*maxLineBytes)")' ./internal/ai/ -run '^TestAnAnswerThatIsNotWholeIsAFailure$'
 mutate "a long page goes to the AI whole" internal/ai/text.go \
   's.replace("cutAtHeading(p.text, min(maxPageRunes, left))", "p.text")' ./internal/ai/ -run '^TestLongPagesAreCutAndNamed$'
 mutate "control characters of the AI reach the page" internal/ai/text.go \
-  's.replace("if unicode.IsControl(r) && r != \x27\\n\x27 && r != \x27\\t\x27 {", "if false {")' ./internal/ai/ -run '^TestControlCharactersOfAnAnswerAreLeftOut$'
+  's.replace("if unicode.IsControl(r) && r != \x27\\n\x27 && r != \x27\\t\x27 {", "if unicode.IsControl(r) && false {")' ./internal/ai/ -run '^TestControlCharactersOfAnAnswerAreLeftOut$'
 mutate "the audit log holds what a person asked the AI" internal/ai/write.go \
   's.replace("\"characters_sent\": r.sent}", "\"characters_sent\": r.sent, \"request\": r.in.Request}")' ./internal/ai/ -run '^TestTheAuditLogHoldsCountsAndNoText$'
 mutate "a request to the AI starts without a trace" internal/ai/write.go \
@@ -9352,11 +9424,11 @@ mutate "the AI connection changes without a second factor" internal/httpapi/hand
 mutate "the routes of the AI answer while their part is off" internal/httpapi/handlers_ai.go \
   's.replace("\t\treturn s.experimental(features.ExperimentalAI, next)", "\t\treturn next")' ./internal/app/ -run '^TestTheAIPartStartsOffAndThenNothingAnswers$'
 mutate "the menu asks everyone to connect an AI" internal/httpapi/handlers_ai.go \
-  's.replace("if slices.Contains(permissions, identity.PermSystemAdministrator) {", "if true {")' ./internal/app/ -run '^TestTheMenuNamesTheAIOnlyToWhoMayUseIt$'
+  's.replace("if slices.Contains(permissions, identity.PermSystemAdministrator) {", "if !slices.Contains(permissions, \"\") {")' ./internal/app/ -run '^TestTheMenuNamesTheAIOnlyToWhoMayUseIt$'
 mutate "the text of the AI waits until all of it is there" internal/httpapi/handlers_ai.go \
   's.replace("if err := a.control.Flush(); err != nil &&", "if err := error(nil); err != nil &&")' ./internal/app/ -run '^TestTheFirstPieceArrivesWhileTheAIStillWritesAndStopReachesIt$' -timeout 120s
 mutate "the AI connection reaches this machine" internal/app/ai.go \
-  's.replace("outward.NewService(a.pools, a.ruleCallOptions())", "a.outward")' ./internal/app/ -run '^TestTheAIConnectionNeverReachesThisMachine$'
+  's.replace("outward.NewService(a.pools, a.ruleCallOptions())", "(*outward.Service)(a.outward)")' ./internal/app/ -run '^TestTheAIConnectionNeverReachesThisMachine$'
 mutate "a new master key leaves the key of the AI sealed with the old one" internal/app/keyrotation.go \
   's.replace("WHERE id::text = $1 AND key_sealed = $3`}", "WHERE id::text = $1 AND key_sealed = $3 AND false`}")' ./internal/app/ -run '^TestANewMasterKeySealsTheKeyOfTheAIAgain$'
 mutate "anonymising keeps the use of the AI" internal/identity/lifecycle.go \
