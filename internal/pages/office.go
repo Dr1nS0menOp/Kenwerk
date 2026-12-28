@@ -216,13 +216,6 @@ func (s *Service) OfficeWords(ctx context.Context, id uuid.UUID) (string, error)
 	return words, err
 }
 
-// HoldPageOfFile keeps a page as it is while a new version of its file is written, so the write and a
-// move or a removal of the page take turns, in one order (D52).
-func HoldPageOfFile(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
-	_, err := lockPage(ctx, tx, pageID)
-	return err
-}
-
 // OfficeFileChanged dates the item of a changed file and has its words read again. A file on a page
 // of another kind changes nothing here.
 func OfficeFileChanged(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.UUID) error {

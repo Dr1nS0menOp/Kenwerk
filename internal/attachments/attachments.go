@@ -506,13 +506,16 @@ func (s *Service) AddVersion(ctx context.Context, c identity.Caller, id uuid.UUI
 	}
 	var out Attachment
 	err = s.inPlace(ctx, func(tx pgx.Tx) error {
-		if _, err := s.holdFileToGrow(ctx, tx, id); err != nil {
+		if err := s.holdToGrow(ctx, tx, id); err != nil {
 			return err
 		}
-		if err := s.addReceived(ctx, tx, c, id, in, PlaceNew); err != nil {
+		a, err := get(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		var err error
+		if err := s.addReceived(ctx, tx, c, a, in, PlaceNew); err != nil {
+			return err
+		}
 		out, err = get(ctx, tx, id)
 		return err
 	})
@@ -731,7 +734,9 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 // Purge implements trash.Handler. A file that is not in the trash under this item stays as it is.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
 	// The file before its stored files, as the purge of its page takes them.
-	if err := lockFile(ctx, tx, it.ObjectID); err != nil {
+	if _, err := lockFile(ctx, tx, it.ObjectID); apperr.IsNotFound(err) {
+		return nil // it went with its page
+	} else if err != nil {
 		return err
 	}
 	var ours bool

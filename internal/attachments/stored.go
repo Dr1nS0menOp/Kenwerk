@@ -112,8 +112,6 @@ const (
 type VersionHooks struct {
 	// Check looks at a received file before the transaction starts; nil takes any.
 	Check FileCheck
-	// Hold takes the locks that come before the one on the file; nil takes none.
-	Hold func(ctx context.Context, tx pgx.Tx) error
 	// Place says where the write goes, seen from the current version; nil is always PlaceNew. It is
 	// asked after Allow.
 	Place func(ctx context.Context, tx pgx.Tx, current StoredVersion) (Place, error)
@@ -151,16 +149,20 @@ func (s *Service) AddVersionWhen(ctx context.Context, c identity.Caller, id uuid
 	return added, nil
 }
 
-// lockFile makes writers of one file take turns. It is a statement of its own, so the read after
-// it sees what a write that held the file before has made of it.
-func lockFile(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	_, err := tx.Exec(ctx, "SELECT 1 FROM attachments WHERE id = $1 FOR NO KEY UPDATE", id)
-	return err
+// lockFile makes writers of one file take turns, and gives the page the file is on then. It is a statement of
+// its own, so the read after it sees what a write that held the file before has made of it.
+func lockFile(ctx context.Context, tx pgx.Tx, id uuid.UUID) (uuid.UUID, error) {
+	var page uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT page_id FROM attachments WHERE id = $1 FOR NO KEY UPDATE", id).Scan(&page)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return page, apperr.NotFound()
+	}
+	return page, err
 }
 
 // getHeld locks a file until tx ends and reads it.
 func getHeld(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Attachment, error) {
-	if err := lockFile(ctx, tx, id); err != nil {
+	if _, err := lockFile(ctx, tx, id); err != nil {
 		return Attachment{}, err
 	}
 	return get(ctx, tx, id)
@@ -180,7 +182,7 @@ func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Call
 	if place == PlaceOfNewest {
 		err = s.replaceNewest(ctx, tx, c, before, in)
 	} else {
-		err = s.addReceived(ctx, tx, c, id, in, place)
+		err = s.addReceived(ctx, tx, c, before.Attachment, in, place)
 	}
 	if err != nil {
 		return StoredVersion{}, err
@@ -193,17 +195,16 @@ func (s *Service) addWhenAllowed(ctx context.Context, tx pgx.Tx, c identity.Call
 }
 
 // addReceived makes a file in storage the next version of one that exists, and announces it unless it
-// goes on with work that was. The caller holds that one.
-func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, in incoming, place Place) error {
-	a, err := s.changeable(ctx, tx, c, id)
-	if err != nil {
+// goes on with work that was. The caller took that one with holdToGrow, and a is the file as it is since.
+func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, in incoming, place Place) error {
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, a.PageID, permissions.AttachmentAdd, uuid.Nil); err != nil {
 		return err
 	}
-	if err := requireRoom(ctx, tx, a.SpaceID, in.size); err != nil {
+	if err := checkRoom(ctx, tx, a.SpaceID, in.size); err != nil {
 		return err
 	}
 	if err := tx.QueryRow(ctx, `UPDATE attachments SET current_version = current_version + 1, updated_at = now()
-		WHERE id = $1 RETURNING current_version`, id).Scan(&a.Version); err != nil {
+		WHERE id = $1 RETURNING current_version`, a.ID).Scan(&a.Version); err != nil {
 		return err
 	}
 	add := s.addVersion
@@ -213,5 +214,5 @@ func (s *Service) addReceived(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	if err := add(ctx, tx, c, a, in); err != nil {
 		return err
 	}
-	return s.fileChanged(ctx, tx, c, a.PageID, id)
+	return s.fileChanged(ctx, tx, c, a.PageID, a.ID)
 }

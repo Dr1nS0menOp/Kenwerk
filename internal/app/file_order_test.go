@@ -125,6 +125,32 @@ func TestAnOfficeSaveAndAnUploadOfThatFileInASpaceWithALimitBothEnd(t *testing.T
 	c.e.wantRows(1, "SELECT count(*) FROM attachments WHERE page_id = $1 AND current_version = 3", c.page)
 }
 
+// Whoever holds a trash item can want its file, and whoever holds a file its page. So a move that waits for
+// the one holds nothing that comes after it.
+func TestAMoveTakesTheTrashThenTheFilesThenThePage(t *testing.T) {
+	const files, pages = "SELECT id::text FROM attachments FOR UPDATE SKIP LOCKED", "SELECT id::text FROM pages FOR UPDATE SKIP LOCKED"
+	for held, free := range map[string]map[string]string{
+		"trash_items": {"the file in the trash": files, "the page": pages},
+		"attachments": {"the page": pages},
+	} {
+		t.Run(held, func(t *testing.T) {
+			c := newCollabTeam(t)
+			target, _ := c.editor.space("DST")
+			file := c.trashedFile()
+			tx, pid := c.e.holding("SELECT 1 FROM " + held + " FOR UPDATE")
+			moved := c.movesTo(target)
+			c.e.blockedBy(pid)
+			for what, query := range free {
+				if rows := c.e.unlockedRows(query); !slices.Contains(rows, file) && !slices.Contains(rows, c.page) {
+					t.Errorf("the move waits for %s and holds %s", held, what)
+				}
+			}
+			c.e.letGo(tx)
+			awaitStatus(t, moved, "the move", http.StatusOK)
+		})
+	}
+}
+
 func TestAMoveWaitsForAChangeOfAFileThatCameFirst(t *testing.T) {
 	for _, change := range fileChanges {
 		t.Run(change.name, func(t *testing.T) {

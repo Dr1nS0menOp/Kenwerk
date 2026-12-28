@@ -1651,7 +1651,7 @@ mutate "a move skips add on the target" internal/attachments/moves.go \
 mutate "a copy skips add on the target" internal/attachments/moves.go \
   's.replace("c.UserID, target, permissions.AttachmentAdd, uuid.Nil); err != nil {\n\t\treturn Attachment{}, err", "c.UserID, target, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\treturn Attachment{}, err")' $app -run TestACopyDoesNotTellWhatAPageItMayNotChangeHolds
 mutate "a move overwrites a file with the same name" internal/attachments/moves.go \
-  's.replace("if taken {\n\t\t\treturn errNameTaken()", "if taken && len(a.Filename) < 0 {\n\t\t\treturn errNameTaken()")' $app -run TestAMoveDoesNotOverwriteAFileWithTheSameName
+  's.replace("if taken {\n\t\t\treturn errNameTaken()", "if taken && len(a.Filename) < 0 {\n\t\t\treturn errNameTaken()").replace("return takenOr(err)", "return err")' $app -run TestAMoveDoesNotOverwriteAFileWithTheSameName
 mutate "a blocked type looks at the name only" internal/attachments/kinds.go \
   's.replace("found := []string{extension, detectedExtensions[contentType]}", "found := []string{extension}")' $app -run TestABlockedFileTypeIsRefusedByNameAndByContent
 mutate "a program named as a picture gets through" internal/attachments/kinds.go \
@@ -5211,9 +5211,9 @@ mutate "a move locks the proposals of its pages in no fixed order" internal/prop
 mutate "a move takes the trash of its pages last" internal/pages/move.go \
   's.replace("if err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "").replace(" FOR UPDATE SKIP LOCKED)`", ")`")' $app -run '^TestAMoveAndTheTrashOfItsPageBothEnd$'
 mutate "a move does not hold the trash of its pages" internal/pages/move.go \
-  's.replace("if err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveAndThePurgeOfThePictureAboveItsPageBothEnd$'
+  's.replace("if err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveTakesTheTrashThenTheFilesThenThePage$'
 mutate "a move takes the trash of its pages after the pages" internal/pages/move.go \
-  's.replace("\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "").replace("\tif err := s.attachments.MoveToSpace(", "\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n\tif err := s.attachments.MoveToSpace(")' $app -run '^TestAMoveAndThePurgeOfThePictureAboveItsPageBothEnd$'
+  's.replace("\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "").replace("\tif err := s.attachments.MoveToSpace(", "\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n\tif err := s.attachments.MoveToSpace(")' $app -run '^TestAMoveTakesTheTrashThenTheFilesThenThePage$'
 mutate "a move locks the trash of its pages in no fixed order" internal/pages/move.go \
   's.replace("trashOfPages+\" ORDER BY id FOR UPDATE\"", "trashOfPages+\" FOR UPDATE\"")' $app -run '^TestAMoveLocksTheTrashItemsOfItsPagesInTheOrderOfTheirIDs$'
 mutate "a move waits for a trash item that came later" internal/pages/move.go \
@@ -5249,11 +5249,11 @@ mutate "a page purge leaves its comments in the trash" internal/pages/move.go \
 mutate "a page purge waits for a trash item that came later" internal/pages/move.go \
   's.replace("trashOfPages+\" FOR UPDATE SKIP LOCKED)\", pageIDs)", "trashOfPages+\" FOR UPDATE)\", pageIDs)")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
 mutate "a file purge queues the stored files before it holds the file" internal/attachments/attachments.go \
-  's.replace("\tif err := lockFile(ctx, tx, it.ObjectID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
+  's.replace("\tif _, err := lockFile(ctx, tx, it.ObjectID); apperr.IsNotFound(err) {\n\t\treturn nil // it went with its page\n\t} else if err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAPagePurgeAndThePurgeOfAFileTrashedMeanwhileBothEnd$'
 mutate "an upload locks its page only after it added the file" internal/attachments/attachments.go \
   's.replace("return a, s.holdPageIn(ctx, tx, pageID, spaceID)", "return a, nil")' $app -run '^TestAnUploadUnderWayAndThePurgeOfItsPageBothEnd$'
 mutate "a new version locks its file only at the end" internal/attachments/stored.go \
-  's.replace("\tif err := lockFile(ctx, tx, id); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAnOlderVersionMadeCurrentAndAPurgeBothEnd$'
+  's.replace("\tif _, err := lockFile(ctx, tx, id); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestAnOlderVersionMadeCurrentAndAPurgeBothEnd$'
 mutate "a version is removed without holding its file" internal/attachments/versions.go \
   's.replace(/(DeleteVersion\(ctx[^]*?a, err := )s\.holdFile/, "$1get")' $app -run '^TestARemovedVersionAndAPurgeBothEnd$'
 mutate "many files are locked in no fixed order" internal/attachments/locks.go \
@@ -5261,7 +5261,7 @@ mutate "many files are locked in no fixed order" internal/attachments/locks.go \
 mutate "many files are deleted without holding their space first" internal/attachments/locks.go \
   's.replace("\tfor _, id := range spaces {", "\tfor _, id := range spaces[:0] {")' $app -run '^TestADeleteOfManyFilesAndThePurgeOfTheirSpaceBothEnd$'
 mutate "many files are locked one by one between what a delete writes" internal/attachments/details.go \
-  's.replace("\t\tif err := s.lockFiles(ctx, tx, list); err != nil {\n\t\t\treturn err\n\t\t}\n", "").replace("a, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn a, err\n\t}\n\tif !belongs(a)", "a, err := getHeld(ctx, tx, id)\n\tif err != nil {\n\t\treturn a, err\n\t}\n\tif !belongs(a)")' $app -run '^TestADeleteOfManyFilesAndANewVersionOfOneBothEnd$'
+  's.replace("\t\tif err := s.lockFiles(ctx, tx, list); err != nil {\n\t\t\treturn err\n\t\t}\n", "").replace("a, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn a, err\n\t}\n\tif !belongs(a)", "a, err := getHeld(ctx, tx, id)\n\tif err != nil {\n\t\treturn a, err\n\t}\n\tif !belongs(a)")' $app -run '^TestADeleteOfManyFilesLocksThemInTheOrderOfTheirIDs$'
 mutate "a file gets a new name before its page is held" internal/attachments/versions.go \
   's.replace(/(Service\) Update\(ctx[^]*?a, err := )s\.holdFile/, "$1getHeld")' $app -run '^TestAChangeOfAFileAndANewFileOnItsPageBothEnd$'
 mutate "an older version is made current without holding its space" internal/attachments/versions.go \
@@ -5276,8 +5276,8 @@ mutate "a file moves to a space that it does not hold" internal/attachments/lock
   's.replace("\t\tif err := s.holdSpace(ctx, tx, id); err != nil {", "\t\tif id == to {\n\t\t\tcontinue\n\t\t}\n\t\tif err := s.holdSpace(ctx, tx, id); err != nil {")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
 mutate "a new version by its id takes its turn at a full space after its file" internal/attachments/locks.go \
   's.replace("\tif err := lockRoom(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestTwoNewVersionsInASpaceWithALimitBothEnd$'
-mutate "an office save takes its page after what it writes" internal/attachments/stored.go \
-  's.replace("s.holdFileToGrow(ctx, tx, id)", "getHeld(ctx, tx, id)")' $app -run '^TestAnOfficeSaveAndANewFileOnItsPageBothEnd$'
+mutate "an office save takes its page after what it writes" internal/attachments/office.go \
+  's.replace("if err := s.holdToGrow(ctx, tx, id); err != nil {", "if _, err := getHeld(ctx, tx, id); err != nil {")' $app -run '^TestAnOfficeSaveAndANewFileOnItsPageBothEnd$'
 mutate "a file that moves takes its turn at a full space after the pages" internal/attachments/locks.go \
   's.replace("if id == to \x26\x26 from != to {", "if false {")' $app -run '^TestAFileMoveToASpaceWithALimitAndAnUploadThereBothEnd$'
 mutate "a file that moves takes the later space first" internal/attachments/locks.go \
@@ -5345,7 +5345,7 @@ mutate "a file stays in the space its page has left" internal/attachments/locks.
 mutate "an upload keeps a publish that shows its file waiting" internal/attachments/attachments.go \
   's.replace("AND status = \x27active\x27 FOR NO KEY UPDATE`, pageID, name)", "AND status = \x27active\x27 FOR UPDATE`, pageID, name)")' $app -run '^TestAnUploadAndAPublishThatShowsTheFileBothEnd$'
 mutate "a move takes the pages before the files" internal/pages/move.go \
-  's.replace("\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveWaitsForAChangeOfAFileThatCameFirst$'
+  's.replace("\tif err := attachments.HoldOfPages(ctx, tx, tree); err != nil {\n\t\treturn Page{}, err\n\t}\n", "")' $app -run '^TestAMoveTakesTheTrashThenTheFilesThenThePage$'
 mutate "a comment deleted during a move stays in the trash of the old space" internal/comments/comments.go \
   's.replace("\tif err := trash.PutInSpace(ctx, tx, item, v.spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestADeleteDuringAMoveEndsInTheTrashOfTheNewSpace$'
 mutate "a file deleted during a move stays in the trash of the old space" internal/attachments/attachments.go \
@@ -8382,8 +8382,12 @@ mutate "a fetch of the keys ends with its call" internal/officedocs/wopi.go \
   's.replace("w.fetch(context.WithoutCancel(ctx))", "w.fetch(ctx)")' $office -run '^TestAFetchOfTheKeysOutlivesTheCallThatStartedIt$'
 mutate "a reader of a controlled page opens a version that is not approved" internal/attachments/stored.go \
   's.replace("if pinnedVersion \x26\x26 number != a.Version {", "if false \x26\x26 pinnedVersion \x26\x26 number != a.Version {")' $app -run '^TestAReaderOfAControlledPageOpensOnlyTheApprovedVersion$'
-mutate "two saves of one version both see it as the newest" internal/attachments/stored.go \
-  's.replace("SELECT 1 FROM attachments WHERE id = $1 FOR NO KEY UPDATE", "SELECT 1 FROM attachments WHERE id = $1")' $app -run '^TestTwoSavesOfOneVersionAtOnceDoNotBothGoThrough$'
+mutate "a write to a file does not wait for the write before it" internal/attachments/stored.go \
+  's.replace("SELECT page_id FROM attachments WHERE id = $1 FOR NO KEY UPDATE", "SELECT page_id FROM attachments WHERE id = $1")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheFileBeforeThePage$'
+mutate "a write takes the page of a file before the file" internal/attachments/locks.go \
+  's.replace("\tpage, err := lockFile(ctx, tx, id)\n", "\tseen, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif _, err := s.holdPage(ctx, tx, seen.PageID); err != nil {\n\t\treturn err\n\t}\n\tpage, err := lockFile(ctx, tx, id)\n")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheFileBeforeThePage$'
+mutate "two saves of one version both see it as the newest" internal/attachments/office.go \
+  's.replace("if err := s.holdToGrow(ctx, tx, id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestTwoSavesOfOneVersionAtOnceDoNotBothGoThrough$'
 mutate "a refused save leaves its bytes behind" internal/attachments/stored.go \
   's.replace("return StoredVersion{}, errors.Join(err, storage.QueueRolledBack(ctx, s.pool, []string{in.key}))", "return StoredVersion{}, err")' $app -run '^TestASaveIsDecidedAgainAfterItsBody$'
 mutate "a save holds on to the login of someone else" internal/identity/identity.go \
@@ -8875,10 +8879,8 @@ mutate "a save that replaces a version has no limit" internal/attachments/office
   's.replace("if more := in.size - newest.Size; more > 0 {", "if more := in.size - newest.Size; more > 0 \x26\x26 false {")' $app -run '^TestASaveThatReplacesAVersionKeepsToTheLimitOfTheSpace$'
 mutate "a copy is measured by the newest version" internal/attachments/limits.go \
   's.replace("v.number = ` + copiedVersionSQL + `", "v.number = a.current_version")' $app -run '^TestACopyNeedsRoomForTheVersionItTakes$'
-mutate "a save holds the space an item left" internal/attachments/office.go \
-  's.replace("if current.SpaceID != space {", "if current.SpaceID != space \x26\x26 false {")' $app -run '^TestASaveTakesTheSpaceOfAnItemThatMovedBeforeThePage$'
-mutate "an upload and a restore take the page after the file" internal/officedocs/items.go \
-  's.replace("return pages.HoldPageOfFile(ctx, tx, item.ID)", "return nil")' $app -run '^TestAnUploadAndARestoreNeverLockThemselvesAgainstAMove$'
+mutate "a save holds the space an item left" internal/attachments/locks.go \
+  's.replace("if now != spaceID {", "if now != spaceID \x26\x26 false {")' $app -run '^TestASaveTakesTheSpaceOfAnItemThatMovedBeforeThePage$'
 mutate "the words of a file cross a rename" internal/pages/office.go \
   's.replace("\"SELECT 1 FROM pages WHERE id = $1 FOR NO KEY UPDATE\"", "\"SELECT 1 FROM pages WHERE id = $1\"")' $app -run '^TestARenameDuringTheReadingOfAFileKeepsTheNewWords$'
 mutate "the file of an office document is changed without the right to edit the page" internal/officedocs/items.go \
@@ -8916,8 +8918,8 @@ mutate "a rename loses the words of an office document" internal/pages/office.go
   's.replace("\tif p.Kind != KindOffice {\n\t\treturn document.Text(doc), nil\n\t}", "\tif true {\n\t\treturn document.Text(doc), nil\n\t}")' $app -run '^TestTheWordsOfAnOfficeDocumentAreFoundAndFollowItsFile$'
 mutate "the pass over the texts loses the words of an office document" internal/pages/search_text.go \
   's.replace("if officeWords != nil {", "if false \x26\x26 officeWords != nil {")' $app -run '^TestThePassOverTheTextsKeepsTheWordsOfOfficeDocuments$'
-mutate "a save takes the page after the file" internal/attachments/office.go \
-  's.replace("\tif hooks.Hold != nil {", "\tif false \x26\x26 hooks.Hold != nil {")' $app -run '^TestASaveNeverLocksItselfAgainstWhatElseHappensToTheItem$'
+mutate "a save takes the page after what it writes" internal/attachments/office.go \
+  's.replace("if err := s.holdToGrow(ctx, tx, id); err != nil {", "if _, err := getHeld(ctx, tx, id); err != nil {")' $app -run '^TestASaveNeverLocksItselfAgainstWhatElseHappensToTheItem$'
 # The test makes its files as large as the limit, so the limit itself stays and its use goes too far.
 mutate "an archive is read without a limit" internal/officefile/words.go \
   's.replace("N: r.budget + 1}", "N: 4 * maxUnpackedBytes}")' $officefiles -run '^TestAFileThatUnpacksToTooMuchIsNotReadToItsEnd$'
