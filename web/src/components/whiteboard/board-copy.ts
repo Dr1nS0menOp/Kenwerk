@@ -68,8 +68,6 @@ export function dropBoardCopy(person: string, board: string, id: string): void {
  */
 export function dropArrivedCopies(person: string, board: string, stored: string): BoardCopy[] {
   const copies = readBoardCopies(person, board);
-  copies
-    .filter((copy) => copy.drawing === stored)
-    .forEach((copy) => dropBoardCopy(person, board, copy.id));
+  copies.filter((copy) => copy.drawing === stored).forEach((copy) => dropBoardCopy(person, board, copy.id));
   return copies.filter((copy) => copy.drawing !== stored);
 }
