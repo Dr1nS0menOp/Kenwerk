@@ -2415,8 +2415,16 @@ mutate "a password set through a reset link goes unmentioned" internal/identity/
   's.replace("return s.tellOfChange(ctx, tx, u.ID)", "return nil")' $app -run TestAPersonIsToldOfEveryChangeToTheirSignIn
 mutate "a reset by link goes unmentioned" internal/identity/lifecycle.go \
   's.replace("return s.tellOfChange(ctx, tx, u.ID)", "return nil")' $app -run TestAResetMailGoesThroughTheQueueWithItsLinkSealed
-mutate "the login flow cookie has no secure prefix" internal/httpapi/server.go \
-  's.replace("s.flowCookie = \"__Secure-\" + oidcCookie", "s.flowCookie = oidcCookie")' $app -run TestTheLoginFlowCookieIsSecureByNameOnHTTPS
+mutate "the login flow cookie is not bound to the host" internal/httpapi/server.go \
+  's.replace("s.flowCookie, s.flowCookiePath = \"__Host-\"+oidcCookie, \"/\"", "s.flowCookie, s.flowCookiePath = \"__Secure-\"+oidcCookie, \"/\"")' $app -run '^TestAFlowCookieThatIsNotBoundToTheHostIsRefusedOnHTTPS$'
+mutate "the login flow cookie leaves the root on https" internal/httpapi/server.go \
+  's.replace("s.flowCookie, s.flowCookiePath = \"__Host-\"+oidcCookie, \"/\"", "s.flowCookie = \"__Host-\" + oidcCookie")' $app -run '^TestTheLoginFlowCookieIsBoundToTheHostOnHTTPS$'
+mutate "a login also takes the flow cookie under its old name" internal/httpapi/handlers_identity.go \
+  's.replace("r.Cookie(s.flowCookie); err == nil {\n\t\tbinding = c.Value\n\t}", "r.Cookie(s.flowCookie); err == nil {\n\t\tbinding = c.Value\n\t} else if c, err := r.Cookie(\"__Secure-\" + oidcCookie); err == nil {\n\t\tbinding = c.Value\n\t}")' $app -run '^TestAFlowCookieThatIsNotBoundToTheHostIsRefusedOnHTTPS$'
+mutate "a login through the provider is not bound to the browser" internal/httpapi/handlers_identity.go \
+  's.replace("\ts.setFlowCookie(w, binding)\n", "\t_ = binding\n")' $app -run '^TestTheLoginFlowCookieIsBoundToTheHostOnHTTPS$'
+mutate "a signing step at the provider is not bound to the browser" internal/httpapi/handlers_signing.go \
+  's.replace("\ts.setFlowCookie(w, binding)\n", "\t_ = binding\n")' $app -run '^TestTheIdentityProviderMustConfirmAfterTheSigningStepBegan$'
 mutate_collab "a browser names itself in its cursor" presence.mjs \
   's.replace("states.set(clientID, { ...state, user: { id: user.id, name: user.name } });", "")' presence.test.mjs
 mutate_collab "a connection without a person keeps its cursor" presence.mjs \

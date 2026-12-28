@@ -156,10 +156,7 @@ func (s *Server) handleSigningAtProvider(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "oidc_unavailable", "The identity provider cannot be reached. Try again shortly.")
 		return
 	}
-	// As for a login: Lax, so it comes back on the redirect from the provider.
-	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
-	http.SetCookie(w, &http.Cookie{Name: s.flowCookie, Value: binding, Path: "/api/v1/auth/oidc", HttpOnly: true,
-		Secure: s.deps.Config.SecureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	s.setFlowCookie(w, binding)
 	// The address is the provider's own login page from its discovery document; the token of
 	// the request is kept in the stored flow and never becomes part of it, as at login.
 	// codeql[go/unvalidated-url-redirection]

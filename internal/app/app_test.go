@@ -86,7 +86,24 @@ func (e *env) createUser(email string, perms ...string) {
 
 func (e *env) client() *http.Client {
 	jar, _ := cookiejar.New(nil)
-	return &http.Client{Jar: jar}
+	return &http.Client{Jar: behindTLS{jar}}
+}
+
+// behindTLS is a cookie jar that takes every address for https, as a browser sees an installation
+// behind a proxy that ends TLS. The test server speaks plain http, over which a jar would hold
+// back the Secure cookies of an installation with an https address.
+type behindTLS struct{ http.CookieJar }
+
+func (j behindTLS) SetCookies(u *url.URL, cookies []*http.Cookie) {
+	j.CookieJar.SetCookies(overHTTPS(u), cookies)
+}
+
+func (j behindTLS) Cookies(u *url.URL) []*http.Cookie { return j.CookieJar.Cookies(overHTTPS(u)) }
+
+func overHTTPS(u *url.URL) *url.URL {
+	secure := *u
+	secure.Scheme = "https"
+	return &secure
 }
 
 func (e *env) do(c *http.Client, method, path, body string, headers ...string) (*http.Response, string) {
