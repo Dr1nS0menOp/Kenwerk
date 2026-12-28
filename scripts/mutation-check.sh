@@ -9724,12 +9724,16 @@ mutate_web "a page out of the cache for Back does not ask who is signed in" src/
   's.replace("if (event.persisted) void", "if (!event.persisted) void")' src/person-cache.test.ts
 mutate_web "a server that cannot be reached takes the screen of a tab away" src/person-cache.ts \
   's.replace("return !(error instanceof ApiError && error.status === 401);", "return false;")' src/person-cache.test.ts
+mutate_web "a failure to ask who is signed in takes the screen away" src/person-cache.ts \
+  's.replace("if (asked.data) return", "if (asked.data && !asked.error) return")' src/person-cache.test.ts
 mutate_web "a tab sends as the next person before anyone chose" src/request-person.ts \
   's.replace("    setChanged(true);\n    return false;", "    person = next;\n    return false;")' src/person-cache.test.ts
 mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \
   's.replace("  }\n  throw broken;\n}", "  }\n  return { page_id: \x27\x27, space_id: \x27\x27, title: \x27\x27 };\n}")' src/ai-stream.test.ts
 mutate_web "a slow save is overtaken by the next one" src/save-queue.ts \
-  's.replace("this.last.then(send)", "send()")' src/save-queue.test.ts
+  's.replace("this.last.then(() => {", "Promise.resolve().then(() => {")' src/save-queue.test.ts
+mutate_web "a draft that waited is saved for the next person" src/save-queue.ts \
+  's.replace("if (requestPerson() !== person) throw", "if (false) throw")' src/save-queue.test.ts
 mutate_web "a refused save stops every save after it" src/save-queue.ts \
   's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
 

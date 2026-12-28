@@ -161,6 +161,63 @@ test('a comment one person typed is not posted by the next', async ({ page, brow
   expect(await comments.text()).not.toContain('Words of the first person');
 });
 
+test('a draft that waits for a slow one is not saved for the next person', async ({ page, browser }) => {
+  const { email, id } = await sharedPage(page, browser, '/edit');
+  await expect(page.locator('.prose.editing')).toBeVisible();
+  let sent = 0;
+  let answer = () => {};
+  await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    sent += 1;
+    await new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await route.abort();
+  });
+  await page.locator('.prose.editing').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' Slow words.');
+  await expect.poll(() => sent).toBe(1);
+  await page.keyboard.type(' Later words.');
+  await logOut(page);
+  await signInHere(page, email);
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+  answer();
+  // The waiting draft would go out at once now.
+  await page.waitForTimeout(1_000);
+  expect(sent, 'drafts sent').toBe(1);
+  const kept = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
+  expect(kept).toContain('Later words.');
+});
+
+test('a screen with unsaved text stays when asking who is signed in fails', async ({ page, browser }) => {
+  await sharedPage(page, browser, '');
+  await expect(page.getByRole('heading', { name: 'Shared page' })).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(page.locator('#comment-box')).toBeFocused();
+  await page.keyboard.type('Words not sent yet');
+  let asked = 0;
+  await page.route('**/api/v1/me', (route) => {
+    asked += 1;
+    return route.abort();
+  });
+  // The app asks again when the connection returns, once its last answer is a few seconds old.
+  await expect
+    .poll(
+      async () => {
+        await page.context().setOffline(true);
+        await page.context().setOffline(false);
+        return asked;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
+  // It gives up after two more attempts.
+  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+  await page.waitForTimeout(1_000);
+  await expect(page.locator('#comment-box')).toContainText('Words not sent yet');
+});
+
 for (const [way, comeBack] of Object.entries({
   'is shown again': () => document.dispatchEvent(new Event('visibilitychange')),
   'comes back after Back': () =>

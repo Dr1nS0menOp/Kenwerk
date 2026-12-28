@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { acceptPerson, endPerson } from './request-person';
 import { SaveQueue } from './save-queue';
 
 /** A request that is answered when the test says so. */
@@ -20,6 +21,26 @@ function heldRequest(name: string, sent: string[]) {
 const everyTurnTaken = () => new Promise((resolve) => setTimeout(resolve));
 
 describe('SaveQueue', () => {
+  beforeEach(() => {
+    endPerson();
+    acceptPerson('anna');
+  });
+
+  it('refuses what one person asked for once the tab went to the next', async () => {
+    const sent: string[] = [];
+    const queue = new SaveQueue();
+    const slow = heldRequest('slow', sent);
+    const next = heldRequest('next', sent);
+    void queue.run(slow.send);
+    const refusal = expect(queue.run(next.send)).rejects.toThrow('Someone else signed in');
+    await everyTurnTaken();
+    endPerson();
+    acceptPerson('bob');
+    slow.answer();
+    await refusal;
+    expect(sent).toEqual(['slow']);
+  });
+
   it('sends a request at once when nothing is under way', async () => {
     const sent: string[] = [];
     const only = heldRequest('only', sent);

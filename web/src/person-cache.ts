@@ -74,6 +74,20 @@ export function askWhenShown(client: QueryClient): void {
   });
 }
 
+/** What the app knows about whoever uses it. */
+type Session =
+  { is: 'loading' } | { is: 'over' } | { is: 'unknown'; error: unknown } | { is: 'open'; me: Me };
+
+/**
+ * Reads the answer to `GET /me`. A later failure other than a refusal, such as a connection that
+ * just came back, keeps the last answer: the screen stays, with what was typed on it.
+ */
+export function sessionOf(asked: { data: Me | undefined; error: unknown }): Session {
+  if (asked.error instanceof ApiError && asked.error.status === 401) return { is: 'over' };
+  if (asked.data) return { is: 'open', me: asked.data };
+  return asked.error ? { is: 'unknown', error: asked.error } : { is: 'loading' };
+}
+
 /** Makes the client of the app, whose answers go with the person they were given to. */
 export function createPersonClient(defaultOptions: DefaultOptions): QueryClient {
   const queryCache = new QueryCache({
