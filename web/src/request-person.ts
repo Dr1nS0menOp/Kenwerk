@@ -44,11 +44,8 @@ export const hasPersonChanged = () => hasChanged;
 
 /** The same, for a screen that follows it. */
 export function usePersonChanged(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    hasPersonChanged,
-  );
+  return useSyncExternalStore((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }, hasPersonChanged);
 }
