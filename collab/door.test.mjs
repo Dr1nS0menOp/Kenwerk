@@ -43,6 +43,42 @@ test('a browser that never came is forgotten after thirty seconds', async () => 
   assert.equal(door.someoneIsOnTheirWay('page'), false);
 });
 
+test('a browser whose socket closed is on its way to no page', async () => {
+  const door = createDoor();
+  await door.admit('page', 'one', 'ticket', allow);
+  await door.admit('other', 'one', 'ticket', allow);
+  await door.admit('other', 'two', 'ticket', allow);
+  door.left('one');
+  assert.equal(door.someoneIsOnTheirWay('page'), false);
+  assert.equal(door.someoneIsOnTheirWay('other'), true);
+});
+
+test('a browser that closed while the API was asked, or at the door, is not let through', async () => {
+  const door = createDoor();
+  let isOpen = true;
+  const open = await door.close('page');
+  const waiting = door.admit('page', 'socket', 'ticket', allow, () => isOpen);
+  await wait(5);
+  isOpen = false;
+  open();
+  assert.equal(await waiting, null);
+  assert.equal(door.someoneIsOnTheirWay('page'), false);
+});
+
+test('a load that failed turns away who waited for it, and nobody who comes later', async () => {
+  const door = createDoor();
+  await door.admit('page', 'one', 'ticket', allow);
+  await door.admit('page', 'two', 'ticket', allow);
+  door.turnedAway('page');
+  // They may still start a load of their own in this step.
+  assert.equal(door.someoneIsOnTheirWay('page'), true);
+  await door.admit('page', 'three', 'ticket', allow);
+  await wait(5);
+  assert.equal(door.someoneIsOnTheirWay('page'), true);
+  door.arrived('page', 'three');
+  assert.equal(door.someoneIsOnTheirWay('page'), false);
+});
+
 test('a browser waits at a closed door and is asked again with its new ticket', async () => {
   const door = createDoor();
   const open = await door.close('page');

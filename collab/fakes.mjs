@@ -175,6 +175,8 @@ export async function startService(t, options = {}) {
     api.server.closeAllConnections();
     browsers.forEach((browser) => browser.leave());
     await Promise.race([service.close(), wait(2_000)]);
+    // Typing the API did not take keeps its document in memory, whose timer keeps the process alive.
+    service.server.hocuspocus.documents.forEach((document) => document.destroy());
     api.server.closeAllConnections();
     api.server.close();
   });

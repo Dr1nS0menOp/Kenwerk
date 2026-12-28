@@ -166,7 +166,8 @@ run_collab() {
   fi
   local -a args
   eval "args=(${argv[i]})"
-  if (cd "$dir/collab" && timeout 300 node --test --test-reporter=tap "${args[@]}" >"$dir/out.txt" 2>&1); then
+  # A test that fails halfway can leave a timer or a socket, which would keep the process until its limit.
+  if (cd "$dir/collab" && timeout 300 node --test --test-force-exit --test-reporter=tap "${args[@]}" >"$dir/out.txt" 2>&1); then
     echo "MISSED  ${names[i]}"
   elif grep -a -q -E '^# fail [1-9]' "$dir/out.txt"; then
     echo "caught  ${names[i]}"
@@ -5146,7 +5147,7 @@ mutate "an older browser gets the shared text" internal/pages/share_proposals.go
 mutate "a draft shows proposals of others to someone who may no longer edit" internal/pages/share_proposals.go \
   's.replace("if !may.Allowed {", "if !may.Allowed \x26\x26 false {")' $app -run '^TestSomeoneWhoMayNoLongerEditReadsNoOneElsesProposalInTheirDraft$'
 mutate "a draft brings a decided proposal into the shared draft" internal/pages/share_proposals.go \
-  's.replace("return settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
+  's.replace("return proposals.Settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
 mutate "a publish that says nothing of proposals drops those of the draft" internal/pages/share_proposals.go \
   's.replace("if !s.together() \x26\x26 document.HasProposals(w.working) \x26\x26 holdsAll(w.working, stored) {", "if false {")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
 mutate "a draft kept after a publish names someone else" internal/pages/share_proposals.go \
@@ -5277,7 +5278,7 @@ mutate "a script removes a draft that holds proposals" internal/pages/share_prop
 mutate "a draft takes a proposal an older release would lose" internal/pages/versions.go \
   's.replace("return s.features.RefuseWhileOlderReleaseRuns(ctx, features.ExperimentalSuggestMode)", "return nil")' $app -run '^TestADraftTakesNoNewProposalWhileAnOlderReleaseRuns$'
 mutate "the shared text holds what was decided since" internal/pages/share_proposals.go \
-  's.replace("return document.Marshal(settle(text, uuid.Nil, standings))", "_ = standings\n\treturn document.Marshal(text)")' $app -run '^TestTheSharedTextHoldsNothingThatWasDecidedSince$'
+  's.replace("return document.Marshal(proposals.Settle(text, uuid.Nil, standings))", "_ = standings\n\treturn document.Marshal(text)")' $app -run '^TestTheSharedTextHoldsNothingThatWasDecidedSince$'
 mutate "nobody hears that a second text holds proposals" internal/pages/share_proposals.go \
   's.replace("now.alsoTyped, err = holdsOtherOpen(", "_, err = holdsOtherOpen(")' $app -run '^TestThePersonIsToldThatASecondTextHoldsProposals$'
 mutate "an author does not hear that their older words came back" internal/pages/share_proposals.go \
@@ -9888,13 +9889,21 @@ mutate "a label that waited writes the names from before the wait" internal/db/m
 mutate_web "a save empties what was typed while it was on its way" src/components/save-reset.tsx \
   's.replace("if (left[field] === sent[field]) delete left[field];", "delete left[field];")' src/components/save-reset.test.ts
 mutate_collab "a replaced text is new blocks throughout" replace.mjs \
-  's.replace("const pairs = align(had, wanted, rules);", "const pairs = [];")' replace.test.mjs
+  's.replace("const pairs = pairsOf(had, wanted, rules);", "const pairs = [];")' replace.test.mjs
+mutate_collab "a replace may change as much as it wants" replace.mjs \
+  's.replace("budget.changes--;", "")' replace.test.mjs
+mutate_collab "a replace of any size is begun" replace.mjs \
+  's.replace("if (parts \x3e limits.parts) throw new TooMuchError();", "")' replace.test.mjs
+mutate_collab "a change counts as little in a large document as in a small one" replace.mjs \
+  's.replace("Math.floor(limits.work / Math.max(parts, 1))", "limits.work")' replace.test.mjs
+mutate_collab "one change more than allowed is made" replace.mjs \
+  's.replace("if (budget.changes \x3c= 0)", "if (budget.changes \x3c 0)")' replace.test.mjs
 mutate_collab "a block with a decision in it is taken for the one that went" replace.mjs \
   's.replace("piecesThatStay(piecesOf(old), next.words, budget) !== null", "false")' replace.test.mjs
 mutate_collab "an emptied block loses the text a tab typed in" replace.mjs \
   's.replace("wanted.length === 0 \x26\x26 had.length === 1", "false")' replace.test.mjs
 mutate_collab "a replaced text keeps a setting that went" replace.mjs \
-  's.replace("if (!(name in wanted.attributes)) element.removeAttribute(name);", ";")' replace.test.mjs
+  's.replace("item.removeAttribute(name);", "")' replace.test.mjs
 mutate_collab "a replaced text keeps a mark that went" replace.mjs \
   's.replace("for (const key of keys) change[key] = null;", "")' replace.test.mjs
 mutate_collab "a replaced text keeps the old settings of a mark" replace.mjs \
@@ -9932,9 +9941,15 @@ mutate_collab "a door is closed twice at once" door.mjs \
 mutate_collab "a refused decision is stored without the decision" store.mjs \
   's.replace("res = await put(document.name, body, options);", "res = await put(document.name, body, options); if (res.status === 400) res = await put(document.name, { ...body, decision: undefined }, options);")' store.test.mjs
 mutate_collab "a text that was given up is stored as typing" store.mjs \
-  's.replace("if (givenUp.has(document)) return \x27skipped\x27;", "")' store.test.mjs
+  's.replace("if (givenUp.has(document) || ", "if (")' store.test.mjs
 mutate_collab "a text the API cannot take is sent" store.mjs \
-  's.replaceAll("if (!fitsTheStore(state)) return \x27refused\x27;", "")' store.test.mjs
+  's.replace("if (!fitsTheStore(state)) return refuse(document, change);", "").replace("if (!fitsTheStore(state)) return \x27refused\x27;", "")' store.test.mjs
+mutate_collab "a document that holds nothing new is stored again" store.mjs \
+  's.replace(" || !hasUnsaved(document)) return \x27skipped\x27;", ") return \x27skipped\x27;")' store.test.mjs
+mutate_collab "a document holds something new because somebody once wrote on its page" store.mjs \
+  's.replace("(changes.get(document) ?? 0) \x3e (settled.get(document) ?? 0)", "authors.has(document.name)")' store.test.mjs
+mutate_collab "what is typed while a store runs counts as stored" store.mjs \
+  's.replace("settled.set(document, change);\n    return outcome;", "settled.set(document, changes.get(document));\n    return outcome;")' store.test.mjs
 mutate_collab "a decision whose fate nobody knows counts as failed at once" store.mjs \
   's.replace(/if \(NO_ANSWER_OF_THE_API.*\n/, "\n")' store.test.mjs
 mutate_collab "a closed proposal is told as a changed text" store.mjs \
@@ -9946,7 +9961,15 @@ mutate_collab "a text is replaced under the hands of who edits it" drafts.mjs \
 mutate_collab "a decision takes the place of a text nobody read" drafts.mjs \
   's.replace(" || markOf(document) !== asked.mark", "")' drafts.test.mjs
 mutate_collab "a decision does not store what was typed before it" drafts.mjs \
-  's.replace("if (!(await storeRest(document))) return \x27failed\x27;", "")' drafts.test.mjs
+  's.replace("const isStored = await storeRest(document);", "const isStored = true;")' drafts.test.mjs
+mutate_collab "typing that could not be stored does not stop a decision" drafts.mjs \
+  's.replace("if (!isStored) return \x27failed\x27;", "").replace("store.hasUnsaved(document) || markOf(", "markOf(")' drafts.test.mjs
+mutate_collab "a refused text is decided on" drafts.mjs \
+  's.replace("if (store.isRefused(document)) return \x27changed\x27;", "")' drafts.test.mjs
+mutate_collab "a decision that is too much work is told as one that failed" drafts.mjs \
+  's.replace("if (error instanceof TooMuchError) return \x27too_much\x27;", "")' drafts.test.mjs
+mutate_collab "a read takes typing out of memory that nobody stored" drafts.mjs \
+  's.replace("if (!store.hasUnsaved(document)) await hocuspocus", "await hocuspocus")' drafts.test.mjs
 mutate_collab "a browser gets in while a lost store can still commit" drafts.mjs \
   's.replace("await wait(Math.max(0, noLaterThan - Date.now()));", "")' drafts.test.mjs
 mutate_collab "the server reads and replaces with the door open" drafts.mjs \
@@ -9954,9 +9977,11 @@ mutate_collab "the server reads and replaces with the door open" drafts.mjs \
 mutate_collab "a replace does not note what ended" drafts.mjs \
   's.replace("noteEnded(document.getMap(\x27meta\x27), asked.ended);", "")' drafts.test.mjs
 mutate_collab "the note of what ended grows for ever" drafts.mjs \
-  's.replace(".slice(-MAX_ENDED)", "")' drafts.test.mjs
+  's.replace(".slice(-Math.max(MAX_ENDED, ended.length))", "")' drafts.test.mjs
+mutate_collab "a large decision leaves proposals out of the note" drafts.mjs \
+  's.replace("Math.max(MAX_ENDED, ended.length)", "MAX_ENDED")' drafts.test.mjs
 mutate_collab "a text that does not read back is sent" drafts.mjs \
-  's.replace("if (!write(document, asked)) return \x27failed\x27;", "write(document, asked);")' drafts.test.mjs
+  's.replace("if (!write(document, asked, limits)) return \x27failed\x27;", "write(document, asked, limits);")' drafts.test.mjs
 mutate_collab "a replace waits for ever for its turn" drafts.mjs \
   's.replace("Promise.race([locked, tooLate])", "locked")' drafts.test.mjs
 mutate_collab "a turn that came too late is never given back" drafts.mjs \
@@ -9983,6 +10008,18 @@ mutate_collab "a draft with a replaced text has no mark" drafts.mjs \
   's.replace("Y.encodeSnapshot(Y.snapshot(document))", "document.getMap(\x27meta\x27).get(\x27replaced\x27) ? \x27\x27 : Y.encodeSnapshot(Y.snapshot(document))")' drafts.test.mjs
 mutate_collab "a refused text stays with its writer" service.mjs \
   's.replace("payload.document.getConnections().forEach((c) =\x3e c.close(CLOSE_REFUSED_STATE));", "")' service.test.mjs
+mutate_collab "the writer of a refused text is named with the next one" service.mjs \
+  's.replace("authors.delete(documentName);", "")' service.test.mjs
+mutate_collab "the service accepts another spelling of a page id" service.mjs \
+  's.replace("if (!isPageId(documentName)) throw new Error(\x27not the id of a page\x27);", "")' service.test.mjs
+mutate_collab "a browser whose load failed holds off decisions" service.mjs \
+  's.replace("door.turnedAway(payload.documentName);", "")' drafts.test.mjs
+mutate_collab "a browser that left at the door holds off decisions" door.mjs \
+  's.replace("if (!answer || !isOpen(socketId)) return null;", "if (!answer) return null;")' drafts.test.mjs
+mutate_collab "a browser whose socket closed stays on its way" door.mjs \
+  's.replace("for (const documentName of [...onTheirWay.keys()]) arrived(documentName, socketId);", "")' door.test.mjs
+mutate_collab "a failed load takes off a browser that came later" door.mjs \
+  's.replace("waiting.forEach((socketId) =\x3e arrived(documentName, socketId))", "onTheirWay.delete(documentName)")' door.test.mjs
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
