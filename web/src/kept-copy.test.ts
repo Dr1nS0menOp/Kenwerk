@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropCopy, forgetCopy, keepCopy, keptCopies } from './kept-copy';
+import { dropCopy, forgetCopy, keepCopy, keepReplaced, keptCopies } from './kept-copy';
 
 describe('the copy the browser keeps of a text', () => {
   const stored = new Map<string, string>();
@@ -51,6 +51,12 @@ describe('the copy the browser keeps of a text', () => {
     keepCopy('page', copy('typed now'), null);
     dropCopy('page', copy('from before'));
     expect(keptCopies('page')).toEqual([copy('typed now')]);
+  });
+  it('stays when another text took its place while it was being saved', () => {
+    keepCopy('page', copy('replaced'), null);
+    keepReplaced('page', copy('replaced', 'later'));
+    forgetCopy('page', copy('replaced'));
+    expect(keptCopies('page')).toEqual([copy('replaced', 'later')]);
   });
   it('is not mixed up with the copy of another page', () => {
     stored.set('page-2', copy('this'));
