@@ -8,6 +8,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Two people who made a public link of one page at the same moment, or one who clicked twice, could get an error. Now each gets an answer, and the last link stays
 - Sharing a page without a notification said that people were told. It now says that nobody was told
 - When an invitation by mail failed while sharing a page, sending again told everyone else a second time. Now only what failed is sent again
+- While giving someone a role in a space, a long name disappeared behind the choice of the role. The choice now takes the next line
 - Upgrade impact: none
 
 ### Whiteboards can be changed through the API and MCP (spec 128, wave WB2)

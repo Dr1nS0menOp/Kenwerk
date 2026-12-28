@@ -126,6 +126,25 @@ test('someone holds several roles, and each opens to show what it gives', async 
   await checkAccessibility(page);
 });
 
+test('the name of the person who gets a role can be read beside the choice of the role', async ({
+  page,
+  browser,
+}) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'Readable choice');
+  const name = unique('reader');
+  await createNamedUser(browser, `${name}@example.com`, name);
+  await page.goto(`/spaces/${space.key}/settings?section=people`);
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await page.getByPlaceholder('Give a role to').fill(name);
+  await page.getByRole('option', { name: new RegExp(`${name}@example.com`) }).click();
+  const sentence = page.getByText(`Give ${name} a role`, { exact: true });
+  const lines = await sentence.evaluate((e) => {
+    return e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight);
+  });
+  expect(Math.round(lines)).toBe(1);
+});
+
 test('a combination without a name shows as it is, and an administrator names it', async ({
   page,
   browser,
