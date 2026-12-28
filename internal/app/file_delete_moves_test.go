@@ -49,16 +49,37 @@ func TestADeleteOfAFileThatMovesMeanwhileIsOneOfItsNewPage(t *testing.T) {
 					t.Errorf("the %s names the page %s, want %s", what, page, target)
 				}
 			}
-			events, err := audit.List(t.Context(), c.e.app.Pool(), audit.Filter{Action: "attachment.trashed", Limit: 10})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(events) != 1 || events[0].Details["page_id"] != target || events[0].SpaceID != space {
-				t.Errorf("the audit log has %v, want one event of the new page", events)
-			}
+			c.wantOneDeleteAudited(space, target)
 			c.wantTrashedIn(space, "attachments", file)
 		})
 	}
+}
+
+// wantOneDeleteAudited checks that the audit log has one delete of a file, of the given page.
+func (c collabTeam) wantOneDeleteAudited(space, page string) {
+	c.e.t.Helper()
+	events, err := audit.List(c.e.t.Context(), c.e.app.Pool(), audit.Filter{Action: "attachment.trashed", Limit: 10})
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Details["page_id"] != page || events[0].SpaceID != space {
+		c.e.t.Errorf("the audit log has %v, want one event of the new page", events)
+	}
+}
+
+// The page of the file goes to the trash while the delete waits. The file stays with its page.
+func TestADeleteOfAFileThatWaitedWhileItsPageWentToTheTrashIsRefused(t *testing.T) {
+	c := newCollabTeam(t)
+	file := c.uploaded("part.txt", "words")
+	tx, pid := c.e.holding("SELECT 1 FROM attachments FOR UPDATE")
+	deleted := c.deletes("/api/v1/attachments/" + file)
+	c.e.blockedBy(pid)
+	item := c.trashed(c.page)
+	c.e.letGo(tx)
+	awaitStatus(t, deleted, "the delete", http.StatusNotFound)
+	c.e.wantRows(0, "SELECT count(*) FROM trash_items WHERE object_id = $1", file)
+	c.editor.want(http.StatusNoContent, "POST", "/api/v1/trash/"+item+"/restore", nil)
+	c.e.wantRows(1, "SELECT count(*) FROM attachments WHERE id = $1 AND status = 'active'", file)
 }
 
 // The rights that count are those on the page the file is on by then.
