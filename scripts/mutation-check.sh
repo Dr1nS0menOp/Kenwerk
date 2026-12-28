@@ -1046,6 +1046,8 @@ mutate "mail goes out without TLS" internal/mail/smtp.go \
   's.replace("return errors.New(\"mail: the server does not offer STARTTLS\")", "return errors.Join()")' ./internal/mail/
 mutate "sharing gives access" internal/sharing/sharing.go \
   's.replace("missing = append(missing, person)\n\t\t\t\tcontinue\n", "if err := s.perms.GrantEditor(ctx, tx, c, space.ID, person); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tcontinue\n")' $app -run TestSharingOnlyNotifies
+mutate "a share without a notice counts people as told" internal/sharing/sharing.go \
+  's.replace("if !in.Notify {\n\t\t\t\tcontinue\n", "if !in.Notify {\n\t\t\t\tout.Notified++\n\t\t\t\tcontinue\n")' $app -run TestSharingWithoutANoticeTellsNobody
 mutate "a page manager can widen a whole space" internal/sharing/sharing.go \
   's.replace("if effect == EffectSpaceGrant {\n\t\treturn permissions.SpaceAdminister", "if len(effect) < 0 {\n\t\treturn permissions.SpaceAdminister")' $app -run TestAllowingOpensTheSpaceAndEveryRestriction
 mutate "a closed page still takes comments" internal/pages/look.go \
