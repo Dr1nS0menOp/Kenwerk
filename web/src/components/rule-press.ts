@@ -71,14 +71,19 @@ async function start(ruleId: string, pageId: string): Promise<StartedRun | undef
   }
 }
 
+/** What a person is told of a run: its state, or that the rule took the page out of their sight. */
+type Told = RunState | 'hidden';
+
 /** Asks what became of a run until it ended, or for as long as someone would wait. */
-async function outcomeOf(ruleId: string, run: StartedRun): Promise<RunState> {
+async function outcomeOf(ruleId: string, run: StartedRun): Promise<Told> {
   let state = run.state;
   for (let asked = 0; isUnderWay(state) && asked < MAX_QUESTIONS; asked++) {
     await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
     try {
       state = (await api.poll<StartedRun>(`/rules/${ruleId}/runs/${run.run_id}/outcome`)).state;
-    } catch {
+    } catch (error) {
+      // A rule can delete, restrict or move the page, and its run is then hidden with it.
+      if (error instanceof ApiError && error.status === NOT_FOUND) return 'hidden';
       // The run started, so an answer that does not come is no failure of the rule: it stays "running".
       return state;
     }
@@ -99,8 +104,8 @@ export function useRunRule(pageId: string) {
     // A node of the previous release takes the press and says nothing of its run.
     if (!run || isUnderWay(run.state)) toast({ message: t('rules2.started') });
     if (!run) return;
-    const state = await outcomeOf(rule.id, run);
-    toast({ message: t(`rules2.outcome_${isUnderWay(state) ? 'running' : state}`, { name: rule.name }) });
+    const told = await outcomeOf(rule.id, run);
+    toast({ message: t(`rules2.outcome_${told === 'queued' ? 'running' : told}`, { name: rule.name }) });
     await Promise.all(CHANGED_BY_A_RUN.map((part) => client.invalidateQueries({ queryKey: [part, pageId] })));
   };
 
