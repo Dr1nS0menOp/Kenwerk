@@ -121,6 +121,30 @@ The backup service and `scripts/backup.sh` note each complete backup in the audi
 
 Before a node migrates a database that holds data, it writes `system.upgrade_started` to the audit log: the highest migration before, the one it migrates to, its version, and when the last backup was noted. If an upgrade goes wrong in a way a rollback cannot fix, restore the backup that this marker names, as in [backup-restore.md](backup-restore.md), and start the version you had.
 
+## Newest main, on a test installation
+
+Every landing on main is published as images on ghcr.io, some minutes later: `kenwerk`, `kenwerk-backup` and `kenwerk-collab`, tagged `main-<first 8 of the commit>`. The tag `main` names the newest. **They are untested builds, not releases, and only for test installations.** The database only moves forward: once a build has migrated it, there is no way back to an older release except restoring a backup from before. They exist for amd64 only; on arm64, build from the sources.
+
+1. **Make a backup first**, with the images you run now: `docker compose run --rm backup once`.
+2. Take the sources of the same commit, for its `compose.yaml`: `git fetch && git checkout <commit>`.
+3. Name the images in `.env`, always of one commit:
+
+   ```
+   KENWERK_IMAGE=ghcr.io/dr1ns0menop/kenwerk:main-<first 8 of the commit>
+   KENWERK_BACKUP_IMAGE=ghcr.io/dr1ns0menop/kenwerk-backup:main-<first 8 of the commit>
+   ```
+
+   With the profile `collab`, name its image in a `compose.override.yaml`, under `services:`, `collab:`, `image:`.
+4. `docker compose pull kenwerk backup && docker compose up -d --wait`, without `--build`. With the profile, add `--profile collab` to both and `collab` to the pull. `docker compose exec kenwerk kenwerk version` then prints the tag.
+
+The images are signed as those of a release are, but under the name of their own workflow, so the check of a release in [install.md](install.md#checking-what-you-downloaded) refuses them. To check one:
+
+```sh
+cosign verify ghcr.io/dr1ns0menop/kenwerk:main-<first 8 of the commit> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/Dr1nS0menOp/Kenwerk/.github/workflows/main-images.yml@refs/heads/main"
+```
+
 ## Experimental parts after an upgrade
 
 Since migration 0054 (ADR-043, spec 069), automation rules, databases, bundles between instances and restore from the console are experimental and off on a new installation. The upgrade keeps on what the installation already used, once, from the traces each part leaves:
