@@ -938,6 +938,24 @@ func TestTasksFollowTheDocument(t *testing.T) {
 	anna.want(400, "GET", "/api/v1/me/tasks?tab=secret", nil)
 }
 
+func TestSharingWithoutANoticeTellsNobody(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	reader := e.user("reader@example.com", identity.PermUseProduct)
+	space, _ := owner.space("ENG")
+	owner.grant(space, "user", reader.id, permissions.TemplateViewer)
+	page := owner.page(space, nil, "Page", "x")
+
+	people := []map[string]any{{"type": "user", "id": reader.id}}
+	got := owner.ok("POST", "/api/v1/pages/"+page+"/share", map[string]any{"people": people, "message": "", "notify": false})
+	if got["notified"].(float64) != 0 || len(got["no_access"].([]any)) != 0 {
+		t.Fatalf("nobody was told, so nobody may be counted: %v", got)
+	}
+	if reader.unread() != 0 {
+		t.Fatal("a share without a notice must not notify")
+	}
+}
+
 func TestSharingOnlyNotifies(t *testing.T) {
 	e := newEnv(t)
 	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)

@@ -564,6 +564,20 @@ test('sharing tells people but gives nobody access', async ({ page, browser }) =
   await third.context().close();
 });
 
+test('sharing without a notification says that nobody was told', async ({ page, browser }) => {
+  const { other, pageId, name } = await team(page, browser);
+  await openPage(page, pageId);
+  await page.getByRole('button', { name: 'Share' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share this page' });
+  await dialog.getByRole('textbox', { name: /^Add people/ }).fill(name);
+  await dialog.getByRole('button', { name: new RegExp(name) }).click();
+  await dialog.getByLabel('Send a notification').uncheck();
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Nobody was told.');
+  expect(await notificationsOf(other, 'share')).toEqual([]);
+  await other.context().close();
+});
+
 test('asking for access only exists where the space allows it', async ({ page, browser }) => {
   const { other, pageId, spaceId } = await team(page, browser, null);
   const hidden = await page.request.put(`/api/v1/spaces/${spaceId}/access-answer`, {

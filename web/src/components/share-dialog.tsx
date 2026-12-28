@@ -364,7 +364,7 @@ export function ShareDialog({
       for (const email of chosen.emails) {
         await api.post(`/pages/${page.id}/invitation-requests`, { email, note: message });
       }
-      return { ...told, invited: chosen.emails.length };
+      return { ...told, asked: chosen.people.length, invited: chosen.emails.length };
     },
     onSuccess: () => {
       setChosen({ people: [], emails: [] });
@@ -382,6 +382,7 @@ export function ShareDialog({
       {share.data && (
         <p role="status" className="note">
           {share.data.notified > 0 && t('share.sent', { count: share.data.notified })}
+          {share.data.asked > 0 && share.data.notified === 0 && t('share.nobodyTold')}
           {share.data.invited > 0 && ` ${t('share.inviteWaiting')}`}
           {share.data.no_access.length > 0 &&
             ` ${t('share.noAccess', { names: share.data.no_access.map((p) => p.name).join(', ') })}`}
