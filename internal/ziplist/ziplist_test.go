@@ -7,11 +7,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,20 +21,20 @@ import (
 
 // listing is a file that is only the list of a zip: entries that hold nothing, each with a name of
 // nameBytes, and an end that claims a number of them.
-func listing(entries, nameBytes int, claimed uint16) []byte {
+func listing(entries uint32, nameBytes, claimed uint16) []byte {
 	var out bytes.Buffer
 	header := make([]byte, 46)
 	copy(header, "PK\x01\x02")
-	binary.LittleEndian.PutUint16(header[28:], uint16(nameBytes))
+	binary.LittleEndian.PutUint16(header[28:], nameBytes)
 	for range entries {
 		out.Write(header)
-		out.WriteString(strings.Repeat("a", nameBytes))
+		out.WriteString(strings.Repeat("a", int(nameBytes)))
 	}
 	end := make([]byte, 22)
 	copy(end, "PK\x05\x06")
 	binary.LittleEndian.PutUint16(end[8:], claimed)
 	binary.LittleEndian.PutUint16(end[10:], claimed)
-	binary.LittleEndian.PutUint32(end[12:], uint32(out.Len()))
+	binary.LittleEndian.PutUint32(end[12:], entries*(46+uint32(nameBytes)))
 	return append(out.Bytes(), end...)
 }
 
@@ -50,19 +51,19 @@ func (m *measured) ReadAt(p []byte, offset int64) (int, error) {
 }
 
 func TestAListWithinTheLimitIsRead(t *testing.T) {
-	for _, entries := range []int{0, 1, 99, 100} {
+	for _, entries := range []uint16{0, 1, 99, 100} {
 		// The names put the start of an entry across two reads of the list sooner or later.
-		file := listing(entries, 7, uint16(entries))
+		file := listing(uint32(entries), 7, entries)
 		archive, err := ziplist.NewReader(bytes.NewReader(file), int64(len(file)), 100)
-		if err != nil || len(archive.File) != entries {
+		if err != nil || len(archive.File) != int(entries) {
 			t.Errorf("%d entries: %v", entries, err)
 		}
 	}
 }
 
 func TestAListPastTheLimitIsRefused(t *testing.T) {
-	for _, entries := range []int{101, 1_000, 5_000} {
-		file := listing(entries, 7, uint16(entries))
+	for _, entries := range []uint16{101, 1_000, 5_000} {
+		file := listing(uint32(entries), 7, entries)
 		if archive, err := ziplist.NewReader(bytes.NewReader(file), int64(len(file)), 100); !errors.Is(err, ziplist.ErrTooMany) || archive != nil {
 			t.Errorf("%d entries: %v", entries, err)
 		}
@@ -73,15 +74,39 @@ func TestAListPastTheLimitIsRefused(t *testing.T) {
 // entries that claim to be one are read by it, and must be counted here.
 func TestALongListIsNotReadToItsEndWhateverItClaims(t *testing.T) {
 	const entries = 1<<16 + 1
-	for _, claimed := range []uint16{1, 100} {
-		file := &measured{ReaderAt: bytes.NewReader(listing(entries, 1, claimed))}
+	for _, tc := range []struct {
+		claimed  uint16
+		most     int
+		mostRead int64
+	}{
+		{claimed: 1, most: 100, mostRead: 256 << 10},
+		{claimed: 100, most: 100, mostRead: 256 << 10},
+		// The whole list fits in the bytes that 10,000 entries may take, so only their number ends it.
+		{claimed: 1, most: 10_000, mostRead: 1 << 20},
+	} {
+		file := &measured{ReaderAt: bytes.NewReader(listing(entries, 1, tc.claimed))}
 		size := int64(entries*47 + 22)
-		if _, err := ziplist.NewReader(file, size, 100); !errors.Is(err, ziplist.ErrTooMany) {
-			t.Fatalf("a list that claims %d entries: %v", claimed, err)
+		if _, err := ziplist.NewReader(file, size, tc.most); !errors.Is(err, ziplist.ErrTooMany) {
+			t.Fatalf("a list that claims %d entries, at most %d: %v", tc.claimed, tc.most, err)
 		}
-		if file.read > 256<<10 {
-			t.Errorf("%d of %d bytes were read of a list that claims %d entries", file.read, size, claimed)
+		if file.read > tc.mostRead {
+			t.Errorf("%d of %d bytes were read of a list that claims %d entries, at most %d", file.read, size, tc.claimed, tc.most)
 		}
+	}
+}
+
+// archive/zip reads a list 4,096 bytes at a time. Here every eighth entry begins across two of those
+// reads, so a count that missed them would read an eighth more before it stops.
+func TestAnEntryThatBeginsAcrossTwoReadsIsCounted(t *testing.T) {
+	const firstBytes, entryBytes, entries, endBytes = 4_094, 512, 5_000, 22
+	raw := slices.Concat(listing(1, firstBytes-46, 1)[:firstBytes], listing(entries, entryBytes-46, 1))
+	binary.LittleEndian.PutUint32(raw[len(raw)-endBytes+12:], firstBytes+entries*entryBytes)
+	file := &measured{ReaderAt: bytes.NewReader(raw)}
+	if _, err := ziplist.NewReader(file, int64(len(raw)), 2_000); !errors.Is(err, ziplist.ErrTooMany) {
+		t.Fatalf("got %v", err)
+	}
+	if file.read > 1_900_000 {
+		t.Errorf("%d of %d bytes were read", file.read, len(raw))
 	}
 }
 
@@ -134,34 +159,42 @@ func TestWhatIsNoZipIsRefusedAsBefore(t *testing.T) {
 
 // Every zip that comes from outside goes through this package, so no other code opens one itself.
 func TestNoOtherCodeOpensAZip(t *testing.T) {
-	root := filepath.Join("..", "..")
+	repository := os.DirFS(filepath.Join("..", ".."))
 	seen := 0
 	for _, folder := range []string{"internal", "cmd"} {
-		err := filepath.WalkDir(filepath.Join(root, folder), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
+		for _, name := range sourcesIn(t, repository, folder) {
 			seen++
-			raw, err := os.ReadFile(path)
+			raw, err := fs.ReadFile(repository, name)
 			if err != nil {
-				return err
+				t.Fatal(err)
 			}
-			own := filepath.Base(filepath.Dir(path)) == "ziplist"
-			for _, opens := range []string{"zip.NewReader(", "zip.OpenReader("} {
-				if !own && bytes.Contains(bytes.ReplaceAll(raw, []byte("gzip."), nil), []byte(opens)) {
-					return fmt.Errorf("%s opens a zip itself; use ziplist.NewReader", path)
-				}
+			if opensZip(raw) && path.Dir(name) != "internal/ziplist" {
+				t.Errorf("%s opens a zip itself; use ziplist.NewReader", name)
 			}
-			return nil
-		})
-		if err != nil {
-			t.Error(err)
 		}
 	}
 	if seen < 100 {
 		t.Fatalf("only %d files were looked at", seen)
 	}
+}
+
+// sourcesIn lists the Go files of a folder that are not tests.
+func sourcesIn(t *testing.T, repository fs.FS, folder string) []string {
+	t.Helper()
+	var sources []string
+	err := fs.WalkDir(repository, folder, func(name string, _ fs.DirEntry, err error) error {
+		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			sources = append(sources, name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sources
+}
+
+func opensZip(source []byte) bool {
+	source = bytes.ReplaceAll(source, []byte("gzip."), nil)
+	return bytes.Contains(source, []byte("zip.NewReader(")) || bytes.Contains(source, []byte("zip.OpenReader("))
 }
