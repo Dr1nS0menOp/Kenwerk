@@ -5,7 +5,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ## Unreleased
 
 ### Fixed: Markdown keeps values in their column and says what it cannot hold (wave FX56)
-- In a table with merged cells, an assistant and an export saw values under the wrong column. Each value now stays in its own place, and `{merged left}` or `{merged up}` marks the places a merged cell covers. Markdown with these marks gives the merged cells back
+- In a table with merged cells, an assistant and an export saw values under the wrong column. Each value now stays in its own place. An export leaves the other places of a merged cell empty; an assistant sees `{merged left}` or `{merged up}` there, and the cells stay merged when it writes the page back
 - A footnote of one word or one address lost its text when Markdown was read. The text of every footnote is now kept, as a paragraph after its mark
 - An assistant is told what a page holds that Markdown cannot show, and what a change of the page took away. A pasted text and a comment say what could not be kept
 - A line break, a list or code in a table cell no longer breaks the row, and backslashes and `&amp;` in Markdown no longer end up in the text

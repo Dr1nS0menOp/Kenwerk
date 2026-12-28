@@ -40,8 +40,8 @@ func normalized(t *testing.T, blocks string) Node {
 // readBack writes a document as Markdown and reads that again, through the gate.
 func readBack(t *testing.T, n Node) (string, Node, []string) {
 	t.Helper()
-	markdown := ToMarkdown(n, nil)
-	back, warnings := FromMarkdown([]byte(markdown), nil)
+	markdown := ToMarkdownWithMerges(n, nil)
+	back, warnings := FromMarkdownWithMerges([]byte(markdown), nil)
 	raw, err := Marshal(back)
 	if err != nil {
 		t.Fatal(err)
@@ -131,13 +131,45 @@ func TestTextThatLooksLikeAMergedCellStaysText(t *testing.T) {
 	}
 }
 
+// Whatever a person types in a cell stays what they typed, also where a mark would be a merge.
+func TestWordsAPersonTypedNeverBecomeAMerge(t *testing.T) {
+	for _, words := range []string{"{merged left}", "{merged up}", " {merged left} ", "{merged left} {merged up}", `\{merged up}`, "{Merged left}", "&#123;merged left}"} {
+		for _, marks := range []string{`[]`, `[{"type":"bold"}]`, `[{"type":"code"}]`} {
+			typed := `"content":[{"type":"paragraph","content":[{"type":"text","text":` + quoted(t, words) + `,"marks":` + marks + `}]}]}`
+			body, head := `{"type":"tableCell",`+typed, `{"type":"tableHeader",`+typed
+			first := normalized(t, tableOf(rowOf(headOf("A"), head), rowOf(cellOf("1"), body), rowOf(body, cellOf("2"))))
+			markdown, again, warnings := readBack(t, first)
+			if raw := asJSON(t, again); strings.Contains(raw, "span") || len(warnings) != 0 || strings.Count(BlockText(again), strings.TrimSpace(words)) < 3 {
+				t.Errorf("%q with marks %s became %s\n%s%v", words, marks, raw, markdown, warnings)
+			}
+		}
+	}
+}
+
+// Only a reader who writes the text back asks for the marks. An export, a paste, an import and an
+// answer of an AI provider use the plain converter: it writes none and takes them for words.
+func TestThePlainConverterKnowsNoMergeMarks(t *testing.T) {
+	merged := normalized(t, tableOf(rowOf(headOf("A"), headOf("B")), rowOf(spanned(TypeTableCell, "1", 2, 2)), rowOf(), rowOf(cellOf("3"), cellOf("4"))))
+	if got, want := ToMarkdown(merged, nil), "| A | B |\n| --- | --- |\n| 1 |  |\n|  |  |\n| 3 | 4 |\n"; got != want {
+		t.Errorf("written as\n%s\nwant\n%s", got, want)
+	}
+	if text := Text(merged); strings.Contains(text, "merged") {
+		t.Errorf("the search text holds a mark: %q", text)
+	}
+	source := "| A | B |\n| --- | --- |\n| 1 | {merged left} |\n| {merged up} | 2 |\n"
+	read, warnings := FromMarkdown([]byte(source), nil)
+	if raw := asJSON(t, read); strings.Contains(raw, "span") || len(warnings) != 0 || ToMarkdown(read, nil) != source {
+		t.Errorf("words became a merge: %v %s", warnings, raw)
+	}
+}
+
 func TestAMergeMarkThatFollowsNoCellIsReported(t *testing.T) {
 	for name, source := range map[string]string{
 		"left in the first column":    "| A | B |\n| --- | --- |\n| {merged left} | 1 |\n",
 		"up in the first row":         "| {merged up} | B |\n| --- | --- |\n| 1 | 2 |\n",
 		"up below half a merged cell": "| A | B |\n| --- | --- |\n| 1 | {merged left} |\n| {merged up} | 2 |\n",
 	} {
-		n, warnings := FromMarkdown([]byte(source), nil)
+		n, warnings := FromMarkdownWithMerges([]byte(source), nil)
 		if len(warnings) != 1 || !strings.Contains(warnings[0], "merged cell") {
 			t.Errorf("%s: warnings %v", name, warnings)
 		}

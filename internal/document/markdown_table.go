@@ -12,8 +12,9 @@ import (
 )
 
 // Markdown has no merged cells, so a merged cell is written once and each other place it covers
-// holds a mark that says where its value stands. Every value then keeps its own column and row,
-// and reading the marks back gives the same table (spec 096, wave FX56).
+// stays empty. Every value then keeps its own column and row. An assistant, which writes the text
+// back, gets a mark in those places that says where the value stands, and reading the marks back
+// gives the same table (spec 096, D75).
 const (
 	mergedLeft = "{merged left}"
 	mergedUp   = "{merged up}"
@@ -140,7 +141,7 @@ func ownCells(line []placed) int {
 	return n
 }
 
-// gridRow writes one row: the text of its cells, and a mark in every other place they cover.
+// gridRow writes one row: the text of its cells, and a mark or nothing in every other place they cover.
 func (w *mdWriter) gridRow(line []placed, columns []int) []string {
 	var row []string
 	for _, p := range line {
@@ -151,6 +152,9 @@ func (w *mdWriter) gridRow(line []placed, columns []int) []string {
 			mark = mergedLeft
 		}
 		for len(row) < to {
+			if !w.merges {
+				mark = ""
+			}
 			row = append(row, mark)
 		}
 	}
@@ -200,8 +204,8 @@ func (w *mdWriter) cell(cell Node) string {
 		}
 	}
 	text := strings.ReplaceAll(strings.Join(lines, "<br>"), "|", `\|`)
-	if isMergeMark(text) {
-		return `\` + text
+	if w.merges && isMergeMark(text) {
+		return strings.Replace(text, "{", `\{`, 1)
 	}
 	return text
 }
@@ -248,7 +252,7 @@ func (c *converter) tableRow(row ast.Node) []readCell {
 	var cells []readCell
 	for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
 		// An escaped mark is text, so the source decides and not what it means.
-		if source := strings.TrimSpace(c.lines(cell)); isMergeMark(source) {
+		if source := strings.TrimSpace(c.lines(cell)); c.merges && isMergeMark(source) {
 			cells = append(cells, readCell{mark: source, node: Node{Type: kind, Content: []Node{{Type: TypeParagraph}}}})
 			continue
 		}

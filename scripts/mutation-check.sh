@@ -1823,7 +1823,11 @@ mutate "a place a merged cell covers holds no mark" internal/document/markdown_t
 mutate "a merged cell is read back as one cell" internal/document/markdown_table.go \
   's.replace("cell.node.Attrs = spanAttrs(wide, tall)", "_ = spanAttrs(wide, tall)")' ./internal/document -run '^TestMergedCellsKeepEveryValueInItsColumnAndRow$'
 mutate "text that looks like a merge mark becomes a merge" internal/document/markdown_table.go \
-  's.replace("return `\\` + text", "return text")' ./internal/document -run '^TestTextThatLooksLikeAMergedCellStaysText$'
+  's.replace("return strings.Replace(text, \"{\", `\\{`, 1)", "return text")' ./internal/document -run '^TestTextThatLooksLikeAMergedCellStaysText$'
+mutate "a paste or an import takes typed words for a merge" internal/document/markdown_table.go \
+  's.replace("c.merges \x26\x26 isMergeMark(source)", "isMergeMark(source)")' ./internal/document -run '^TestThePlainConverterKnowsNoMergeMarks$'
+mutate "an export shows the marks of merged cells" internal/document/markdown_table.go \
+  's.replace("if !w.merges {", "if false {")' ./internal/document -run '^TestThePlainConverterKnowsNoMergeMarks$'
 mutate "a merge mark that follows no cell goes without a word" internal/document/markdown_table.go \
   's.replace("stray++", "_ = stray")' ./internal/document -run '^TestAMergeMarkThatFollowsNoCellIsReported$'
 mutate "values beyond the header go without a word" internal/document/markdown_table.go \

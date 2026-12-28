@@ -55,11 +55,21 @@ type LinkResolver func(destination string) (href string, ok bool)
 
 // FromMarkdownLinked is FromMarkdown for a set of files, whose links lead to each other.
 func FromMarkdownLinked(source []byte, attachments AttachmentResolver, links LinkResolver) (Node, []string) {
+	return convert(&converter{src: source, attachments: attachments, links: links})
+}
+
+// FromMarkdownWithMerges is FromMarkdown for text that ToMarkdownWithMerges wrote: its marks become
+// merged cells again. Everywhere else such words are text a person typed.
+func FromMarkdownWithMerges(source []byte, attachments AttachmentResolver) (Node, []string) {
+	return convert(&converter{src: source, attachments: attachments, merges: true})
+}
+
+func convert(c *converter) (Node, []string) {
+	source := c.src
 	if tooHardToParse(source) {
 		block := Node{Type: TypeCodeBlock, Content: textNode(string(source), nil)}
 		return Node{Type: TypeDoc, Content: []Node{block}}, []string{"This text holds a block too large to read as Markdown, so it is kept as plain text."}
 	}
-	c := &converter{src: source, attachments: attachments, links: links}
 	root := markdownParser.Parse(text.NewReader(source))
 	doc := Node{Type: TypeDoc, Content: c.blocks(root)}
 	if len(doc.Content) == 0 {
@@ -105,7 +115,9 @@ type converter struct {
 	src         []byte
 	attachments AttachmentResolver
 	links       LinkResolver
-	warnings    []string
+	// merges reads the marks of merged cells (FromMarkdownWithMerges).
+	merges   bool
+	warnings []string
 	// definitions are the labels of the link definitions, and used those a link asked for.
 	definitions []string
 	used        map[string]bool
@@ -576,7 +588,16 @@ type AttachmentTarget func(id uuid.UUID) string
 
 // ToMarkdown writes a document as GitHub-flavoured Markdown.
 func ToMarkdown(doc Node, target AttachmentTarget) string {
-	w := &mdWriter{target: target, mergeMarks: new(int)}
+	return write(doc, &mdWriter{target: target, mergeMarks: new(int)})
+}
+
+// ToMarkdownWithMerges is ToMarkdown for a reader who may write the text back: a place that a merged
+// cell covers holds a mark, where ToMarkdown leaves it empty. FromMarkdownWithMerges reads them.
+func ToMarkdownWithMerges(doc Node, target AttachmentTarget) string {
+	return write(doc, &mdWriter{target: target, mergeMarks: new(int), merges: true})
+}
+
+func write(doc Node, w *mdWriter) string {
 	w.blocks(doc.Content, "")
 	return strings.TrimRight(w.b.String(), "\n") + "\n"
 }
@@ -584,7 +605,9 @@ func ToMarkdown(doc Node, target AttachmentTarget) string {
 type mdWriter struct {
 	b      strings.Builder
 	target AttachmentTarget
-	// mergeMarks counts the marks of merged cells in the whole document (maxMergeMarks).
+	// merges writes a mark in each place a merged cell covers.
+	merges bool
+	// mergeMarks counts the places merged cells cover in the whole document (maxMergeMarks).
 	mergeMarks *int
 	// inCell writes for a cell of a table, which is one line.
 	inCell bool
@@ -592,7 +615,7 @@ type mdWriter struct {
 
 // nested is a writer for a part of the same document.
 func (w *mdWriter) nested() *mdWriter {
-	return &mdWriter{target: w.target, mergeMarks: w.mergeMarks, inCell: w.inCell}
+	return &mdWriter{target: w.target, mergeMarks: w.mergeMarks, merges: w.merges, inCell: w.inCell}
 }
 
 // destination returns where a node's attachment lives in the export.
