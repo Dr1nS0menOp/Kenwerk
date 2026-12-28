@@ -2820,6 +2820,12 @@ a.byline-part:hover {
   white-space: nowrap;
 }
 
+/* The sentence keeps its own width and moves the choice to the next line when both do not fit.
+   Squeezed beside it, the name of the person disappeared behind the choice. */
+.give-role > .spread {
+  flex-basis: auto;
+}
+
 /* Customise sidebar: one row per entry, with a handle, a checkbox and More (NAV-138). */
 .customise-heading {
   margin-block: var(--space-3) var(--space-1);
