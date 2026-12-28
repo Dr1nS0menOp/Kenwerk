@@ -3,32 +3,63 @@
 package document
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
-// placeCollector reads a text in its order and adds, for each proposal, the place it stands in. A place
-// is told by the words near it and not by a number of the page, so typing elsewhere does not move it.
+// Surroundings gives, for each named proposal that a text holds, a fingerprint of the blocks around it
+// and of its place: the block that holds its words, and for a block that itself comes, goes or changes,
+// that block and the one before it. The same words in another sentence have another one. A place is told
+// by the words near it and not by a number of the page, so typing elsewhere does not move it. A whole
+// line that moves under other words, or under an equal heading elsewhere, therefore stays the same.
+//
+// The text is read once, and of what is near a proposal only a sum is kept: many proposals in a long
+// text would otherwise each keep all of it.
+func Surroundings(n Node, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	c := placeCollector{wordingCollector: wordingCollector{parts: map[string][]byte{}}, named: map[string]bool{},
+		seen: map[string]int{}, rows: map[string]int{}}
+	for _, id := range ids {
+		c.named[id.String()] = true
+	}
+	c.children(n, cell{})
+	return c.fingerprints()
+}
+
+// placeCollector reads a text in its order and adds what is around the named proposals. All words it
+// holds are sums, and "" stands for none.
 type placeCollector struct {
-	*wordingCollector
-	// seen counts the blocks so far by their words, which tells two places with the same words near
-	// them apart.
-	seen map[string]int
+	wordingCollector
+	named map[string]bool
+	// seen counts the blocks so far by their words, and rows the rows of tables by the words that start
+	// them, which tells two places with the same words near them apart.
+	seen, rows map[string]int
 	// heading is the last heading, before the last block with words, and empty how many blocks without
 	// words came after that one.
 	heading, before string
 	empty           int
 }
 
-// cell is where a block stands in a table: the words that start its row and its column, and the number
-// of the column from 1. It is empty outside a table.
+// cell is where a block stands in a table: the words that start its row and its column, the number of
+// the column from 1, and how many rows before it start the same. It is empty outside a table.
 type cell struct {
 	row, column string
-	number      int
+	number, nth int
 }
 
-func (c *placeCollector) read(n Node, at cell) {
-	if _, id, ok := nodeProposal(n); ok {
+func (c *placeCollector) children(n Node, at cell) {
+	for i := range n.Content {
+		c.child(n, i, at)
+	}
+}
+
+func (c *placeCollector) child(parent Node, i int, at cell) {
+	n := parent.Content[i]
+	if _, id, ok := nodeProposal(n); ok && c.named[id] {
+		c.addSum(id, parent.Content[max(i-1, 0):i+1])
 		c.place(id, "", at)
 	}
 	switch {
@@ -37,91 +68,137 @@ func (c *placeCollector) read(n Node, at cell) {
 	case holdsWords(n):
 		c.block(n, at)
 	default:
-		for _, child := range n.Content {
-			c.read(child, at)
-		}
+		c.children(n, at)
 	}
 }
 
 func (c *placeCollector) table(n Node) {
 	var columns []string
 	for i, row := range n.Content {
-		if _, id, ok := nodeProposal(row); ok {
+		if _, id, ok := nodeProposal(row); ok && c.named[id] {
+			c.addSum(id, n.Content[max(i-1, 0):i+1])
 			c.place(id, "", cell{})
 		}
-		start := ""
+		start, nth := "", 0
 		for j, one := range row.Content {
-			at := cell{row: start, number: j + 1}
+			if j == 0 {
+				bare := c.words(one, withoutProposals)
+				nth = c.rows[bare]
+				c.rows[bare]++
+			}
 			if i == 0 {
-				columns = append(columns, c.words(one))
-			} else if j < len(columns) {
+				columns = append(columns, c.words(one, withProposals))
+			}
+			at := cell{row: start, number: j + 1, nth: nth}
+			if i > 0 && j < len(columns) {
 				at.column = columns[j]
 			}
+			c.before, c.empty = start, 0 // what stands beside or above a cell is not before its words
+			c.child(row, j, at)
 			if j == 0 {
-				start = c.words(one)
-			} else if start != "" {
-				c.before, c.empty = start, 0 // the start of the row says more than the cell beside it
+				start = c.words(one, withProposals)
 			}
-			c.read(one, at)
 		}
 	}
 }
 
-// block adds the place of each proposal in the words of a block, told by the rest of its words.
+// block adds the block and the place of each proposal in its words. The place is told by the rest of
+// the words.
 func (c *placeCollector) block(n Node, at cell) {
-	placed := map[string]bool{}
+	inWords := map[string]bool{}
 	for _, child := range n.Content {
 		for _, id := range proposalsOn(child) {
-			if !placed[id] {
-				placed[id] = true
-				c.place(id, c.wordsWithout(n, id), at)
+			if c.named[id] {
+				inWords[id] = true
 			}
 		}
 	}
-	words := c.words(n)
+	words, rest := c.words(n, withProposals), c.words(n, withoutProposals)
+	if len(inWords) > 0 {
+		whole := c.sumOf(n)
+		for id := range inWords {
+			c.parts[id] = append(c.parts[id], whole...)
+			c.place(id, rest, at)
+		}
+	}
 	if words == "" {
 		c.empty++
 		return
 	}
 	c.seen[words]++
+	if rest != "" && rest != words {
+		c.seen[rest]++
+	}
 	c.before, c.empty = words, 0
 	if n.Type == TypeHeading {
 		c.heading = words
 	}
 }
 
-// place adds where a proposal stands. rest is what its block says without it. When that is nothing, the
-// last words before it tell the place, which in a table are those that start the row.
+// place adds where a proposal stands. rest is what its block says without proposals. When that is
+// nothing, the last words before it tell the place, which in a table are those that start the row.
 func (c *placeCollector) place(id, rest string, at cell) {
 	near, empty := rest, 0
 	if near == "" {
 		near, empty = c.before, c.empty
 	}
 	c.add(id, Node{Attrs: map[string]any{"near": near, "seen": c.seen[near], "empty": empty, "heading": c.heading,
-		"row": at.row, "column": at.column, "number": at.number}})
+		"row": at.row, "column": at.column, "number": at.number, "nth": at.nth}})
 }
 
-// words are the words of a node, with what is no text in them written out.
-func (c *placeCollector) words(n Node) string { return c.wordsWithout(n, "") }
+func (c *placeCollector) addSum(id string, part any) {
+	c.parts[id] = append(c.parts[id], c.sumOf(part)...)
+}
 
-func (c *placeCollector) wordsWithout(n Node, id string) string {
+// sumOf is a sum of fixed size of a part of the text, with everything it holds.
+func (c *placeCollector) sumOf(part any) string {
+	raw, err := json.Marshal(part)
+	if err != nil {
+		c.err = err
+		return ""
+	}
+	return sumOfWords(string(raw))
+}
+
+func sumOfWords(words string) string {
+	sum := sha256.Sum256([]byte(words))
+	return hex.EncodeToString(sum[:])
+}
+
+// wordChoice says whether the words of a block count with those that are proposed in it.
+type wordChoice string
+
+const (
+	withProposals    wordChoice = "with"
+	withoutProposals wordChoice = "without"
+)
+
+// words is a sum of the words of a node, with what is no text in them written out, or "" for none.
+func (c *placeCollector) words(n Node, choice wordChoice) string {
 	var b strings.Builder
+	c.write(&b, n, choice)
+	if b.Len() == 0 {
+		return ""
+	}
+	return sumOfWords(b.String())
+}
+
+func (c *placeCollector) write(b *strings.Builder, n Node, choice wordChoice) {
 	for _, child := range n.Content {
 		switch {
-		case id != "" && contains(proposalsOn(child), id):
+		case choice == withoutProposals && len(proposalsOn(child)) > 0:
 		case child.Type == TypeText:
 			b.WriteString(child.Text)
-		case contains(inlineTypes, child.Type) || !holdsWords(child) && len(child.Content) == 0:
+		case len(child.Content) > 0:
+			c.write(b, child, choice)
+		case !holdsWords(child):
 			raw, err := json.Marshal(child)
 			if err != nil {
 				c.err = err
 			}
 			b.Write(raw)
-		default:
-			b.WriteString(c.wordsWithout(child, id))
 		}
 	}
-	return b.String()
 }
 
 // holdsWords says whether a node is a block of words, also when it has none.

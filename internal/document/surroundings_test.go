@@ -4,6 +4,7 @@ package document_test
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -23,11 +24,12 @@ func aroundFirst(t *testing.T, blocks string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	around, err := document.Surroundings(n)
+	first := uuid.MustParse(proposalID(1))
+	around, err := document.Surroundings(n, []uuid.UUID{first})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return around[uuid.MustParse(proposalID(1))]
+	return around[first]
 }
 
 func TestTheSurroundingsOfAProposalAreItsOwnBlocks(t *testing.T) {
@@ -108,6 +110,7 @@ func TestTheSurroundingsOfAProposalSayWhereItStandsInATable(t *testing.T) {
 	second := []string{say("Plan B"), empty, empty}
 	table := tableOf(head, []string{say("Plan A"), only, empty}, second)
 	last := tableOf(head, []string{say("Plan A"), say("no"), only}, second)
+	unnamed := tableOf(head, []string{only, say("a")}, []string{empty, say("b")})
 	inCell := func(first, then string) string {
 		return tableOf([]string{say("x"), say("For") + "," + first + "," + say("Against") + "," + then})
 	}
@@ -118,7 +121,9 @@ func TestTheSurroundingsOfAProposalSayWhereItStandsInATable(t *testing.T) {
 		"other words before it in its cell": {inCell(only, empty), inCell(empty, only), false},
 		"the row has another start":         {tableOf(head, []string{say("Plan A"), price}), tableOf(head, []string{say("Plan C"), price}), false},
 		"the column has another start":      {table, tableOf([]string{say("Plan"), say("May"), say("July")}, []string{say("Plan A"), only, empty}, second), false},
+		"the first cell of another row":     {unnamed, tableOf(head, []string{empty, say("a")}, []string{only, say("b")}), false},
 
+		"typing at the end of the row above":   {unnamed, tableOf([]string{say("Plan"), say("June"), say("August")}, []string{only, say("a")}, []string{empty, say("b")}), true},
 		"typing in a later cell of the row":    {table, tableOf(head, []string{say("Plan A"), only, say("later")}, second), true},
 		"typing in an earlier cell of the row": {last, tableOf(head, []string{say("Plan A"), say("yes"), only}, second), true},
 		"typing in another row":                {table, tableOf(head, []string{say("Plan A"), only, empty}, []string{say("Plan B"), say("no"), empty}), true},
@@ -144,4 +149,39 @@ func TestTheSurroundingsOfAProposalSayWhereItStands(t *testing.T) {
 		"blocks far before the words": {sections, say("New.") + "," + empty + "," + sections, true},
 		"another line of the page":    {sections, headingOf("A") + "," + status + "," + headingOf("B") + "," + say("Status: later"), true},
 	})
+}
+
+// Many proposals beside long words must not each keep those words: an assistant can ask about a page as
+// often as its limits allow. The bound is on memory, since time says little on a busy computer.
+func TestTheSurroundingsOfManyProposalsInALongTextStaySmall(t *testing.T) {
+	const words, proposed, most = 1 << 20, 500, 32 << 20
+	long := plainRun(strings.Repeat("word ", words/5))
+	runs, blocks, ids := []string{}, []string{}, []uuid.UUID{}
+	for n := 1; n <= proposed; n++ {
+		run := `{"type":"text","text":"x","marks":[` + insertion(proposalID(n), proposalID(9999)) + `]}`
+		runs, blocks = append(runs, run, plainRun("y")), append(blocks, paragraphOf(run))
+		ids = append(ids, uuid.MustParse(proposalID(n)))
+	}
+	for name, text := range map[string]string{
+		"in the same block":     paragraphOf(long + "," + strings.Join(runs, ",")),
+		"in the heading above":  `{"type":"heading","attrs":{"level":2},"content":[` + long + `]},` + strings.Join(blocks, ","),
+		"at the start of a row": tableOf([]string{paragraphOf(long), strings.Join(blocks, ",")}),
+	} {
+		n, err := document.NormalizeWorking([]byte(`{"type":"doc","content":[` + text + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, named := range [][]uuid.UUID{ids[:1], ids} {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			around, err := document.Surroundings(n, named)
+			runtime.ReadMemStats(&after)
+			if err != nil || len(around) != len(named) {
+				t.Fatalf("%s: %d of %d, %v", name, len(around), len(named), err)
+			}
+			if used := after.TotalAlloc - before.TotalAlloc; used > most {
+				t.Errorf("long words %s, %d named: %d MB allocated, want at most %d", name, len(named), used>>20, most>>20)
+			}
+		}
+	}
 }

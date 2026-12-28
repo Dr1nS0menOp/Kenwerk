@@ -65,7 +65,11 @@ func (s *Server) createPending(w http.ResponseWriter, r *http.Request, p *identi
 		return
 	}
 	if read := wordsAskedAbout[r.Pattern]; read != nil {
-		if ask.Words, err = read(s, r, p, body); err != nil {
+		// The cheap limit first: the words are read from the whole text of a page.
+		if err = s.deps.Pending.RoomFor(r.Context(), p.User.ID); err == nil {
+			ask.Words, err = read(s, r, p, body)
+		}
+		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
