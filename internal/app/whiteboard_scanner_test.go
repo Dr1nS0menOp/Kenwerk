@@ -220,16 +220,24 @@ func TestASaveThatWaitsForAPictureIsNeverReplacedUnseen(t *testing.T) {
 	token := b.take(b.editor)
 	b.editor.ok("PUT", b.path+"/working", saveOf(token, pictureBoard("pictured", badPicture)))
 	b.release(b.editor, token)
-	refused := func() {
+	// Only of a rejected picture does the answer say how to go on: one that waits needs nobody.
+	refused := func(namesWayOut bool) {
 		t.Helper()
-		wantRefused(b.editor, http.StatusConflict, "pictures_held", "PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")})
-		wantRefused(b.owner, http.StatusConflict, "pictures_held", "POST", b.path+"/elements", elementsOf("added"))
-		wantRefused(b.owner, http.StatusConflict, "pictures_held", "POST", "/api/v1/pages/"+b.id+"/versions/1/restore", map[string]any{})
+		for _, answer := range []string{
+			b.editor.want(http.StatusConflict, "PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("over")}),
+			b.owner.want(http.StatusConflict, "POST", b.path+"/elements", elementsOf("added")),
+			b.owner.want(http.StatusConflict, "POST", "/api/v1/pages/"+b.id+"/versions/1/restore", map[string]any{}),
+		} {
+			refusalDetails(t, "pictures_held", answer)
+			if strings.Contains(answer, "take the lock and save the whiteboard without the rejected picture") != namesWayOut {
+				t.Errorf("names the way out: want %v: %s", namesWayOut, answer)
+			}
+		}
 		b.wantVersions(1)
 	}
-	refused()
+	refused(false)
 	b.scan()
-	refused()
+	refused(true)
 	session := b.owner.ok("POST", b.path+"/lock", map[string]any{})
 	if !strings.Contains(session["diagram"].(string), "pictured") {
 		t.Fatalf("the save is gone: %v", session["diagram"])
