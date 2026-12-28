@@ -185,6 +185,8 @@ jobs:
         run: make e2e-shards
       - name: a failed image pull is tried again only when that can help
         run: bash scripts/pull-images-test.sh
+      - name: the image tag main moves only for the newest commit of main
+        run: bash scripts/point-main-test.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod

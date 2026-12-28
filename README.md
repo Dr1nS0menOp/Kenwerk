@@ -52,7 +52,7 @@ For a real installation, read [the install guide](docs/operations/install.md).
 
 ## Deploy
 
-> The buttons and modules pull the released images and chart from ghcr.io, so **they work from the first release on**. None is published yet. Every template is checked in CI, but none has been run on a cloud yet: try it in a scratch account first ([spec 099](docs/specs/099-deploy-anywhere.md)).
+> The buttons and modules pull the released images and chart from ghcr.io. Every release so far is a pre-release. Every template is checked in CI, but none has been run on a cloud yet: try it in a scratch account first ([spec 099](docs/specs/099-deploy-anywhere.md)).
 
 | Where | How | What you get |
 |---|---|---|

@@ -107,6 +107,8 @@ A pull request starts 18 jobs at once, and GitHub runs 20 at a time for a free a
 | An image that cannot be pulled is tried again only when the network or the registry failed, four times at most; a wrong digest fails at once | `scripts/pull-images.sh`, its test | Push, pull request | `bash scripts/pull-images-test.sh` | job `web` |
 | The Helm chart, the Terraform module (OpenTofu and Terraform), the Azure template (Bicep) and the AWS template (cfn-lint) are valid, and the database role step works against PostgreSQL | `scripts/deploy-check.sh`, tools pinned by version and sha256 | Push | `bash scripts/deploy-check.sh` (on the host, needs Docker) | job `deploy` |
 | A release comes only from a tag on `main`, has a CHANGELOG section, and is signed with SLSA provenance and SBOMs | GoReleaser, cosign, syft | A tag `vX.Y.Z` | none | `.github/workflows/release.yml` |
+| The image tag `main` moves only for the newest commit of main, and only when all three images are there | `scripts/point-main.sh`, its test | Push, pull request | `bash scripts/point-main-test.sh` | job `web` |
+| The server and backup images of a landing start and report `main-<first 8 of the commit>` as their version; all three are signed | `docker run`, cosign | Push to main | none | `.github/workflows/main-images.yml` |
 | The CI steps pass in a fresh clone of what is committed | `scripts/ci-local.sh` | By hand | `scripts/dev sh scripts/ci-local.sh` | the script |
 
 ### Slow checks

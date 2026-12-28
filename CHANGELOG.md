@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: images of the newest main, for test installations
+- Every change that lands on main is now published as signed images on ghcr.io, with the tags `main-<first 8 of the commit>` and `main`, so a test installation can pull it instead of building it. They are untested and only for Intel and AMD processors (amd64); a real installation stays on releases. [Upgrading](docs/operations/upgrade.md#newest-main-on-a-test-installation) says how
+- Upgrade impact: none
+
 ### Fixed: a new installation with Docker Compose reported a failure (wave FX54)
 - `docker compose up -d --wait` on a new installation ended with "container is unhealthy", although Kenwerk came up a moment later. While the backup service was still making the tables, the server stopped and started again a few times. It now waits until the tables are ready
 - On a slow machine the same command gave up before the tables were ready, or let Kenwerk start before the database took connections. Both now get the time they need

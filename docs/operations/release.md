@@ -25,6 +25,8 @@ A pushed tag `vX.Y.Z` on `main` runs `.github/workflows/release.yml` (spec 057),
 
 The same tag also runs `.github/workflows/pdf-image.yml`, which builds the image of the PDF helper (`deploy/pdf`), scans it, and publishes it as `ghcr.io/<owner>/kenwerk-pdf:vX.Y.Z`, signed and attested. It also runs every Monday, and can be run by hand, to publish a helper with newer security updates between releases; such a build is tagged with its date. Each build is published only when its scan finds no fixable High or Critical problem, and `current` always points at the newest. The weekly build was approved by the product owner on 2026-11-28.
 
+Every push to main runs `.github/workflows/main-images.yml`. It publishes the images `kenwerk`, `kenwerk-backup` and `kenwerk-collab` with the tags `main-<first 8 of the commit>` and `main`, for test installations ([upgrade.md](upgrade.md#newest-main-on-a-test-installation)). They are not releases: that workflow never writes a version tag or `latest`. It deletes nothing, so `main-*` images pile up under the repository's Packages.
+
 **The first release only:** packages that a workflow pushes to ghcr.io start private. Make `kenwerk`, `kenwerk-backup`, `kenwerk-collab`, `kenwerk-pdf` and `charts/kenwerk` public under the repository's Packages, or no button, chart or template can pull them (spec 099).
 
 It leaves a **draft** release with the notes of that version from `CHANGELOG.md`. CI's `release-dry-run` builds the same files on every push to main, and checks that two builds are the same byte for byte.
