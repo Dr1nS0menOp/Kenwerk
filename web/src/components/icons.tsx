@@ -222,6 +222,10 @@ export const IconTick = line('M5 13l4 4L19 7');
 /** An open circle: a step not taken yet (ADM-128). */
 export const IconOpenCircle = line('M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14z');
 export const IconSheet = line('M4 4h16v16H4zM4 10h16M4 15h16M10 4v16');
+/** A whiteboard: a board on two legs, with a shape joined to another. */
+export const IconWhiteboard = line(
+  'M3 4h18v13H3zM6 8h5v4H6zM11 10h3M14 10a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM9 17l-2 4M15 17l2 4',
+);
 export const IconArchive = line('M4 5h16v4H4zM6 9v10h12V9M10 13h4');
 export const IconVerified = line('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6');
 export const IconBlog = line('M5 4h14v16H5zM8 8h8M8 12h8M8 16h5');

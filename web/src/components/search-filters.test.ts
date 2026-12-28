@@ -57,6 +57,15 @@ describe('the kind filter offers what the installation has on (spec 087, D6)', (
     expect(offeredKinds(NOTHING_ON)).toEqual(['page', 'post', 'comment']);
   });
 
+  it('offers Whiteboard only while whiteboards are on', () => {
+    expect(offeredKinds({ ...NOTHING_ON, whiteboards: true })).toEqual([
+      'page',
+      'post',
+      'whiteboard',
+      'comment',
+    ]);
+  });
+
   it('offers every kind in its order while databases are on', () => {
     expect(offeredKinds({ ...NOTHING_ON, databases: true })).toEqual(['page', 'post', 'database', 'comment']);
   });

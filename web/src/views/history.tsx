@@ -16,6 +16,7 @@ import { Signatures } from '../components/signatures';
 import { Link, navigate, useLocation } from '../router';
 import { DiffDocument } from '../components/editor/diff-view';
 import { DocumentView } from '../components/editor/editor';
+import { BoardVersion } from '../components/whiteboard/board-version';
 import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
 import { useDates } from '../dates';
 import { TableBox } from '../components/table-box';
@@ -77,7 +78,18 @@ export const comparisonQuery = (
 });
 
 /** Opens on what changed in this version, because that is why people come here. */
-function VersionDialog({ pageId, number, onClose }: { pageId: string; number: number; onClose: () => void }) {
+function VersionDialog({
+  pageId,
+  number,
+  isBoard,
+  onClose,
+}: {
+  pageId: string;
+  number: number;
+  /** A whiteboard has no text to compare with the version before it. */
+  isBoard: boolean;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const dates = useDates();
   const [clean, setClean] = useState(false);
@@ -85,16 +97,19 @@ function VersionDialog({ pageId, number, onClose }: { pageId: string; number: nu
     queryKey: ['version', pageId, number],
     queryFn: () => api.get<Version>(`/pages/${pageId}/versions/${number}`),
   });
-  const comparison = useQuery({ ...comparisonQuery(pageId, number - 1, number), enabled: number > 1 });
+  const comparison = useQuery({
+    ...comparisonQuery(pageId, number - 1, number),
+    enabled: number > 1 && !isBoard,
+  });
   // An administrator can remove the version before this one, and then there is nothing to compare with.
   const previousGone = comparison.error instanceof ApiError && comparison.error.code === 'version_removed';
-  const hasPrevious = number > 1 && !previousGone;
+  const hasPrevious = number > 1 && !previousGone && !isBoard;
   const shown = version.data;
   return (
     <Dialog title={t('history.version', { number })} onClose={onClose} wide>
       <ErrorNote error={version.error ?? (previousGone ? null : comparison.error)} />
-      {!shown?.document && <Loading />}
-      {shown?.document && (
+      {!shown && !version.error && <Loading />}
+      {shown && (
         <>
           <p role="status" className="note">
             {t('history.oldVersion', {
@@ -111,14 +126,16 @@ function VersionDialog({ pageId, number, onClose }: { pageId: string; number: nu
               </button>
             </p>
           )}
-          {hasPrevious && !clean ? (
+          {isBoard ? (
+            <BoardVersion pageId={pageId} number={number} />
+          ) : hasPrevious && !clean ? (
             comparison.data ? (
               <Changes comparison={comparison.data} />
             ) : (
               <Loading />
             )
           ) : (
-            <DocumentView document={shown.document} plain />
+            shown.document && <DocumentView document={shown.document} plain />
           )}
         </>
       )}
@@ -271,7 +288,8 @@ export function HistoryView({ pageId }: { pageId: string }) {
     setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p.slice(-1), n]));
   const pair = [...picked].sort((a, b) => a - b);
   const canEdit = page.data?.can['page.edit'];
-  const canCompare = (q.data?.versions.length ?? 0) > 1;
+  const isBoard = page.data?.kind === 'whiteboard';
+  const canCompare = !!page.data && !isBoard && (q.data?.versions.length ?? 0) > 1;
   return (
     <>
       <h1>{t('history.title')}</h1>
@@ -370,7 +388,9 @@ export function HistoryView({ pageId }: { pageId: string }) {
       {removing !== null && (
         <RemoveVersionDialog pageId={pageId} number={removing} onClose={() => setRemoving(null)} />
       )}
-      {shown !== null && <VersionDialog pageId={pageId} number={shown} onClose={() => setShown(null)} />}
+      {shown !== null && page.data && (
+        <VersionDialog pageId={pageId} number={shown} isBoard={isBoard} onClose={() => setShown(null)} />
+      )}
     </>
   );
 }

@@ -19,11 +19,12 @@ import {
   IconTable,
   IconTask,
   IconTick,
+  IconWhiteboard,
 } from './icons';
 
 const MARK_ICON_SIZE = 16;
 
-export type PageKindName = 'page' | 'home' | 'post' | 'database' | 'folder' | 'link';
+export type PageKindName = 'page' | 'home' | 'post' | 'database' | 'whiteboard' | 'folder' | 'link';
 export type FileKindName = 'picture' | 'pdf' | 'document' | 'slides' | 'sheet' | 'file';
 
 /** What a list knows of a page: its kind, whether it is a space's home page, its emoji. */
@@ -33,7 +34,7 @@ export interface PageKindFacts {
   emoji?: string;
 }
 
-const PAGE_KINDS: readonly PageKindName[] = ['post', 'database', 'folder', 'link'];
+const PAGE_KINDS: readonly PageKindName[] = ['post', 'database', 'whiteboard', 'folder', 'link'];
 
 /** The kind a list shows for a page; a kind it does not know shows as a page. */
 export function pageKindOf(item: PageKindFacts): PageKindName {
@@ -76,6 +77,7 @@ const PAGE_ICONS: Record<PageKindName, ComponentType<{ size?: number }>> = {
   home: IconHome,
   post: IconBlog,
   database: IconSheet,
+  whiteboard: IconWhiteboard,
   folder: IconFolder,
   link: IconLink,
 };
@@ -97,7 +99,7 @@ function Mark({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The mark of a page, a blog post, a database, a folder or a link. */
+/** The mark of a page, a blog post, a database, a whiteboard, a folder or a link. */
 export function KindMark({ item }: { item: PageKindFacts }) {
   const { t } = useTranslation();
   const kind = pageKindOf(item);

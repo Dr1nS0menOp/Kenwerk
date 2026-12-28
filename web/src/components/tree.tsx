@@ -29,6 +29,7 @@ import {
   IconEye,
   IconFolder,
   IconSheet,
+  IconWhiteboard,
   IconSmartLink,
   IconLink,
   IconLocate,
@@ -436,6 +437,8 @@ function RowIcon({ node }: { node: TreeNode }) {
       <IconFolder size={ROW_ICON_SIZE} />
     ) : node.kind === 'database' ? (
       <IconSheet size={ROW_ICON_SIZE} />
+    ) : node.kind === 'whiteboard' ? (
+      <IconWhiteboard size={ROW_ICON_SIZE} />
     ) : (
       <IconPage size={ROW_ICON_SIZE} />
     );
