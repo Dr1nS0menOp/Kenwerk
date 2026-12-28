@@ -13,7 +13,9 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/collab"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
+	"github.com/kenwerk/kenwerk/internal/features"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
@@ -58,13 +60,17 @@ func (s *Service) PublishLive(ctx context.Context) error {
 	for _, id := range due {
 		if err := s.publishLiveDocument(ctx, id); err != nil {
 			failed = errors.Join(failed, err)
-			if _, err := s.pool.Exec(ctx, "UPDATE live_documents SET due_at = now() + make_interval(secs => $2) WHERE page_id = $1 AND due_at IS NOT NULL",
-				id, liveRetry.Seconds()); err != nil {
-				failed = errors.Join(failed, err)
-			}
+			failed = errors.Join(failed, postponeLive(ctx, s.pool, id))
 		}
 	}
 	return failed
+}
+
+// postponeLive leaves a document due and tries it again after liveRetry.
+func postponeLive(ctx context.Context, q db.Querier, id uuid.UUID) error {
+	_, err := q.Exec(ctx, "UPDATE live_documents SET due_at = now() + make_interval(secs => $2) WHERE page_id = $1 AND due_at IS NOT NULL",
+		id, liveRetry.Seconds())
+	return err
 }
 
 func (s *Service) publishLiveDocument(ctx context.Context, id uuid.UUID) error {
@@ -234,7 +240,11 @@ func (s *Service) writeLiveVersion(ctx context.Context, tx pgx.Tx, writer identi
 		}
 		return endRoundsOnPublish(ctx, sp, p.ID, out.CurrentVersion, title, raw)
 	})
-	if _, refused := apperr.As(err); refused {
+	if refusal, refused := apperr.As(err); refused {
+		// The end of an upgrade is no change of the document, so it stays due (spec 121, D198).
+		if refusal.Code == features.CodeOlderReleaseRunning {
+			return "", postponeLive(ctx, tx, p.ID)
+		}
 		return PauseRefused, nil
 	}
 	if err != nil {

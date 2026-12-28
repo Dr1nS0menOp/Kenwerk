@@ -20,6 +20,7 @@ import {
   type TemplateField,
   type TemplateSummary,
 } from '../api';
+import { randomId } from '../random-id';
 import { navigate } from '../router';
 import {
   checkAnswer,
@@ -683,7 +684,7 @@ export function TemplateForm({
   const [summaryShown, setSummaryShown] = useState(0);
   const [focusAfter, setFocusAfter] = useState('');
   const summaryRef = useRef<HTMLDivElement>(null);
-  const [requestKey] = useState(() => crypto.randomUUID());
+  const [requestKey] = useState(randomId);
   const creator = me.data?.user.id ?? '';
   const start = useMemo(
     () => (creator ? startingAnswers(fields, today, creator) : null),

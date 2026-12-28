@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Space, type TemplateSummary } from '../api';
 import { useCapabilities } from '../capabilities';
+import { randomId } from '../random-id';
 import { DocumentView } from './editor/editor';
 import { CloseFormDialog, startPage, TemplateForm } from './template-form';
 import { Dialog, ErrorNote, Loading } from './ui';
@@ -150,7 +151,7 @@ export function TemplateGallery({
         full,
         space,
         { parent_id: parent, answers: {}, replaces: replaces ?? null },
-        crypto.randomUUID(),
+        randomId(),
       );
       if (outcome.kind === 'made') onClose();
       else setQueued(true);

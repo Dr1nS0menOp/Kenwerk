@@ -561,6 +561,15 @@ func newMentions(before []uuid.UUID, doc document.Node) mentionsOf {
 	return mentionsOf{stored: append(slices.Clone(current), currentGroups...), people: isNew(current), groups: isNew(currentGroups)}
 }
 
+// checkVersionText refuses a text that the page cannot hold: one of another kind of item, or one
+// with a first rule button while the previous release still runs.
+func (s *Service) checkVersionText(ctx context.Context, tx pgx.Tx, p Page, doc document.Node) error {
+	if err := checkDocumentKind(p.Kind, doc); err != nil {
+		return err
+	}
+	return s.refuseFirstButton(ctx, tx, p, doc)
+}
+
 // appendVersion writes the next version and updates the page and search index. On a
 // controlled page that readers see approved, the version waits for review instead: the
 // page row, search and links keep the approved version (spec 064, DOC-310). The Page
@@ -572,7 +581,7 @@ func (s *Service) appendVersion(ctx context.Context, tx pgx.Tx, c identity.Calle
 		// here, so unapproved words never reach a reader (spec 105, principle 1).
 		return Page{}, errVersionWithProposal
 	}
-	if err := checkDocumentKind(p.Kind, doc); err != nil {
+	if err := s.checkVersionText(ctx, tx, p, doc); err != nil {
 		return Page{}, err
 	}
 	if err := tasks.AssignIDs(ctx, tx, p.ID, &doc); err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 )
@@ -145,6 +146,62 @@ func TestARuleChangedWhileAPressWaitsIsNotStarted(t *testing.T) {
 	}
 }
 
+// The page is judged with the rule: hidden or moved while a press waited, it is not acted on (D208).
+func TestAPageHiddenOrMovedWhileAPressWaitsIsNotActedOn(t *testing.T) {
+	for name, change := range map[string]func(owner *user, page, other string){
+		"hidden": func(owner *user, page, _ string) { owner.restrict(page, "view", owner.id) },
+		"moved": func(owner *user, page, other string) {
+			owner.ok("POST", "/api/v1/pages/"+page+"/move", map[string]any{"space_id": other, "parent_id": nil})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			owner, reader, space, page := ruleTeam(t, e)
+			other, _ := owner.space("OTH")
+			owner.grant(other, "user", reader.id, permissions.TemplateViewer)
+			rule := owner.rule(space, "Label now", addsLabel())
+			tx, pid := e.holder()
+			ctx := context.Background()
+			if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE id = $1 FOR UPDATE", rule); err != nil {
+				t.Fatal(err)
+			}
+			sent := e.sendAsync(reader.c, "/api/v1/rules/"+rule+"/run", mustJSON(t, map[string]any{"page_id": page}))
+			e.blockedBy(pid)
+			change(owner, page, other)
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if status := e.awaitAnswer(sent, "the press"); status != http.StatusNotFound {
+				t.Fatalf("a press on a page %s meanwhile: %d", name, status)
+			}
+			e.wantRows(0, "SELECT count(*) FROM automation_runs WHERE rule_id = $1", rule)
+		})
+	}
+}
+
+// A press waits for a move that is under way, so it is judged by the space the page ends in.
+func TestAPressWaitsForAMoveOfItsPage(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	other, _ := owner.space("OTH")
+	owner.grant(other, "user", reader.id, permissions.TemplateViewer)
+	rule := owner.rule(space, "Label now", addsLabel())
+	tx, pid := e.holder()
+	ctx := context.Background()
+	if _, err := tx.Exec(ctx, "UPDATE pages SET space_id = $2, parent_id = NULL WHERE id = $1", page, other); err != nil {
+		t.Fatal(err)
+	}
+	sent := e.sendAsync(reader.c, "/api/v1/rules/"+rule+"/run", mustJSON(t, map[string]any{"page_id": page}))
+	e.blockedBy(pid)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if status := e.awaitAnswer(sent, "the press"); status != http.StatusNotFound {
+		t.Fatalf("a press on a page that moved: %d", status)
+	}
+	e.wantRows(0, "SELECT count(*) FROM automation_runs WHERE rule_id = $1", rule)
+}
+
 // Whatever stops a press, a reader gets the same answer, so it says nothing about the rule (D201).
 func TestAReaderIsNotToldWhyARuleDoesNotStart(t *testing.T) {
 	e := newEnv(t)
@@ -240,6 +297,28 @@ func TestTheOutcomeSaysWhenAStepWasLeftOutOrARunFailed(t *testing.T) {
 	e.sql("UPDATE automation_runs SET state = 'failed', report = 'a secret reason' WHERE id = $1", run)
 	if out := reader.want(http.StatusOK, "GET", "/api/v1/rules/"+partly+"/runs/"+run+"/outcome", nil); !strings.Contains(out, `"failed"`) || strings.Contains(out, "secret") {
 		t.Fatalf("a failed run: %s", out)
+	}
+}
+
+// A sweep that stopped before the end of its scope is done, and its report says why (D203).
+func TestASweepThatStoppedBeforeItsEndRanInPart(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	e.app.Automation().LimitSweeps(automation.SweepLimits{Batch: 2, Pages: 1})
+	manyPages(owner, space, 3)
+	rule := owner.sweepOn(space, "Mark", manualRule(forEachStep(scopeOf("space"), labelStep("seen"))))
+	press := uuid.NewString()
+	_, run, _ := reader.press(rule, page, press)
+	e.settle()
+	wantSweep(t, e, rule, sweepEnded{state: "done", report: "limit_of_pages", looked: 1})
+	for _, report := range []string{"limit_of_pages", "limit_of_actions", "rule_off", "rule_changed"} {
+		e.sql("UPDATE automation_runs SET report = $2 WHERE id = $1", run, report)
+		if got := reader.outcome(rule, run); got != "partly" {
+			t.Errorf("a sweep that stopped with %s is told as %q", report, got)
+		}
+		if _, _, got := reader.press(rule, page, press); got != "partly" {
+			t.Errorf("a repeat of the press, stopped with %s: %q", report, got)
+		}
 	}
 }
 

@@ -130,6 +130,10 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 			return err
 		}
 	}
+	// An imported page is new, so a button in what it shows is its first (spec 121, D198).
+	if err := s.refuseFirstButton(ctx, tx, Page{ID: in.ID}, current); err != nil {
+		return err
+	}
 	if kind == KindTemplate {
 		return nil
 	}

@@ -118,6 +118,43 @@ test('a double click runs the rule once, and the keyboard reaches the button', a
   expect(await runsOf(page, rule)).toBe(2);
 });
 
+test('the message says that a rule runs only once the server took the press', async ({ page }) => {
+  const { id } = await pageWithButton(page, 'Button waits');
+  await page.goto(`/pages/${id}`);
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route('**/api/v1/rules/*/run', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const sent = page.waitForRequest('**/api/v1/rules/*/run');
+  await theButton(page).click();
+  await sent;
+  await expect(theButton(page)).toHaveAttribute('aria-disabled', 'true');
+  await expect(message(page)).not.toContainText('The rule is running.');
+  letGo();
+  await expect(message(page)).toContainText('The rule is running.');
+  await expect(message(page)).toContainText('ran.', { timeout: 30_000 });
+});
+
+test('the button and the More menu run a rule on a site without https', async ({ page }) => {
+  // What a browser leaves out of a page on plain http that is not on localhost.
+  await page.addInitScript(() => Reflect.deleteProperty(Crypto.prototype, 'randomUUID'));
+  const { rule, id } = await pageWithButton(page, 'Button on http');
+  await page.goto(`/pages/${id}`);
+  expect(await page.evaluate(() => 'randomUUID' in crypto)).toBe(false);
+  await theButton(page).click();
+  await expect(message(page)).toContainText('ran.', { timeout: 30_000 });
+  expect(await runsOf(page, rule)).toBe(1);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: /^Run a rule/ }).click();
+  await page.getByRole('menuitem', { name: RULE_NAME }).click();
+  await expect(message(page)).toContainText('ran.', { timeout: 30_000 });
+  expect(await runsOf(page, rule)).toBe(2);
+});
+
 test('the message says when a rule failed or could not start', async ({ page }) => {
   const { rule, id } = await pageWithButton(page, 'Button fails');
   await page.goto(`/pages/${id}`);
