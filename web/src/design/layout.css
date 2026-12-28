@@ -2826,6 +2826,17 @@ a.byline-part:hover {
   flex-basis: auto;
 }
 
+/* On a phone the name takes the first line, and what can be done with the person the next. */
+@media (max-width: 50rem) {
+  .member-row:has(> .role-choice) {
+    flex-wrap: wrap;
+  }
+
+  .member-row:has(> .role-choice) > .member-text {
+    flex-basis: calc(100% - 4rem);
+  }
+}
+
 /* Customise sidebar: one row per entry, with a handle, a checkbox and More (NAV-138). */
 .customise-heading {
   margin-block: var(--space-3) var(--space-1);
