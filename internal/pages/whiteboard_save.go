@@ -207,7 +207,7 @@ func (s *Service) writeFreeBoard(ctx context.Context, c identity.Caller, id uuid
 			if err != nil {
 				return err
 			}
-			out, err = s.storeSave(ctx, tx, c, p, boardSave{board: board, stored: stored})
+			out, err = s.storeSave(ctx, tx, c, p, boardSave{board: board, stored: stored, inSeries: true})
 			return err
 		})
 	})
@@ -236,16 +236,18 @@ func (s *Service) openFreeBoard(ctx context.Context, tx pgx.Tx, c identity.Calle
 			return p, errBoardChanged
 		}
 	}
-	return s.keepWorkOfOthers(ctx, tx, c, p)
+	return s.keepEarlierWork(ctx, tx, c, p)
 }
 
-// keepWorkOfOthers makes a version of what no later write of the caller belongs to: a session whose
-// lease ran out, a save that waited for a picture, and the writes of another person. A save that
-// still waits can have no version yet, so nothing may replace it (D89).
-func (s *Service) keepWorkOfOthers(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page) (Page, error) {
+// keepEarlierWork makes a version of what the write of the caller does not join: all that a session
+// left, whoever it was of, the writes of another person, and a save that waited for a picture. Only
+// the writes of one person through the API go together. A save that still waits can have no version
+// yet, so nothing may replace it (D89).
+func (s *Service) keepEarlierWork(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page) (Page, error) {
 	var closes bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM whiteboard_locks WHERE page_id = $1)
-			OR EXISTS (SELECT 1 FROM whiteboard_working WHERE page_id = $1 AND changed AND (latest_waits_for <> '[]' OR latest_saved_by <> $2))`,
+			OR EXISTS (SELECT 1 FROM whiteboard_working WHERE page_id = $1 AND changed
+				AND (NOT in_series OR latest_waits_for <> '[]' OR latest_saved_by <> $2))`,
 		p.ID, c.UserID).Scan(&closes); err != nil || !closes {
 		return p, err
 	}
@@ -297,13 +299,15 @@ func (s *Service) withPictures(ctx context.Context, id uuid.UUID, board document
 type boardSave struct {
 	board  document.Board
 	stored attachments.NewBoardPictures
+	// inSeries is a write without a session, which the next one of the same person may join.
+	inSeries bool
 }
 
 // storeSaveSQL makes a save the latest one. A save that waits for a picture first keeps the clean
 // save before it for readers; one that waits for nothing is the clean save itself (D79).
 const storeSaveSQL = `INSERT INTO whiteboard_working AS w (page_id, latest_drawing, latest_saved_by, latest_saved_at, latest_waits_for,
-		base_version, changed, session_started_at, contributors, save_number)
-	VALUES ($1, $2, $3, clock_timestamp(), $4, $5, true, clock_timestamp(), ARRAY[$3::uuid], 1)
+		base_version, changed, session_started_at, contributors, save_number, in_series)
+	VALUES ($1, $2, $3, clock_timestamp(), $4, $5, true, clock_timestamp(), ARRAY[$3::uuid], 1, $6)
 	ON CONFLICT (page_id) DO UPDATE SET
 		clean_drawing = CASE WHEN EXCLUDED.latest_waits_for = '[]' THEN NULL
 			WHEN w.latest_waits_for <> '[]' THEN w.clean_drawing WHEN w.changed THEN w.latest_drawing END,
@@ -317,7 +321,7 @@ const storeSaveSQL = `INSERT INTO whiteboard_working AS w (page_id, latest_drawi
 		session_started_at = CASE WHEN w.changed THEN w.session_started_at ELSE EXCLUDED.session_started_at END,
 		contributors = CASE WHEN NOT w.changed THEN EXCLUDED.contributors
 			WHEN $3 = ANY (w.contributors) THEN w.contributors ELSE w.contributors || $3::uuid END,
-		changed = true, save_number = w.save_number + 1, retry_at = NULL
+		changed = true, in_series = EXCLUDED.in_series, save_number = w.save_number + 1, retry_at = NULL
 	RETURNING latest_saved_at`
 
 // storeSave writes a save to the working copy of a board whose page the transaction holds.
@@ -337,7 +341,7 @@ func (s *Service) storeSave(ctx context.Context, tx pgx.Tx, c identity.Caller, p
 		return WhiteboardSave{}, err
 	}
 	out := WhiteboardSave{Pictures: waits}
-	if err := tx.QueryRow(ctx, storeSaveSQL, p.ID, save.board.Drawing, c.UserID, raw, p.CurrentVersion).Scan(&out.SavedAt); err != nil {
+	if err := tx.QueryRow(ctx, storeSaveSQL, p.ID, save.board.Drawing, c.UserID, raw, p.CurrentVersion, save.inSeries).Scan(&out.SavedAt); err != nil {
 		return WhiteboardSave{}, err
 	}
 	for i := range out.Pictures {
