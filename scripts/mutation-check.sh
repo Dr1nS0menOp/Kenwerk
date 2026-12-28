@@ -10200,6 +10200,12 @@ mutate "an approval ends when other words of the page change" internal/proposals
   's.replace("h := sha256.New()\n", "h := sha256.New()\n\th.Write(raw)\n")' $app -run '^TestOtherWordsOfThePageMayChangeWhileARequestWaits$'
 mutate "an approval holds for the same words in another sentence" internal/proposals/server.go \
   's.replace("h.Write([]byte(surroundings[id]))", "_ = surroundings")' $app -run '^TestAProposalThatMovedToAnotherSentenceIsNotDecided$'
+mutate "an approval holds for the same words in another row" internal/document/wordings.go \
+  's.replace("places.read(n, cell{})", "_ = places")' $app -run '^TestAProposalThatMovedToAnotherRowIsNotDecided$'
+mutate "the start of a row does not tell where a proposal stands" internal/document/places.go \
+  's.replace("c.before, c.empty = start, 0 //", "_ = start //").replace("\"row\": at.row, ", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStands$'
+mutate "a block that moves between two first places stays where it was" internal/document/places.go \
+  's.replace("near, empty = c.before, c.empty", "near, empty = \"\", 0")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStands$'
 mutate "the text the service left has no unpublished words" internal/pages/share_proposals.go \
   's.replace("if shared.leftBehind {\n\t\twords", "if false {\n\t\twords")' $app -run '^TestAcceptedWordsOfTheSharedDraftAreOfferedOnceTheServiceIsGone$'
 mutate "accepted words are forgotten once the service is gone" internal/collab/collab.go \
