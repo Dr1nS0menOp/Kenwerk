@@ -10198,6 +10198,8 @@ mutate "an approval holds for words that changed since" internal/proposals/serve
   's.replace("if !bytes.Equal(now, r.Seen) {", "if false \x26\x26 !bytes.Equal(now, r.Seen) {")' $app -run '^TestWordsThat(ChangedSinceTheRequest|ChangeWhileTheApprovedRequestRuns)AreNotDecided$'
 mutate "an approval ends when other words of the page change" internal/proposals/server.go \
   's.replace("h := sha256.New()\n", "h := sha256.New()\n\th.Write(raw)\n")' $app -run '^TestOtherWordsOfThePageMayChangeWhileARequestWaits$'
+mutate "an approval holds for the same words in another sentence" internal/proposals/server.go \
+  's.replace("h.Write([]byte(surroundings[id]))", "_ = surroundings")' $app -run '^TestAProposalThatMovedToAnotherSentenceIsNotDecided$'
 mutate "an approved run is not held to what was seen" internal/httpapi/handlers_proposals.go \
   's.replace("if p.Approved != nil {\n\t\treq.Seen", "if false {\n\t\treq.Seen")' $app -run '^TestWordsThatChangedSinceTheRequestAreNotDecided$'
 mutate "an approval without words holds for any" internal/httpapi/handlers_proposals.go \
