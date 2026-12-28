@@ -4,8 +4,10 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -338,11 +340,33 @@ func TestAnAnswerThatTakesTooLongIsEnded(t *testing.T) {
 	w := newWorld(t)
 	w.connected(w.change(), w.ann)
 	w.fake.answers(w.fake.neverEnding)
+	calls := &timedCalls{next: w.fake.srv.Client().Transport}
+	w.o.Client = func(*url.URL, bool) *http.Client { return &http.Client{Transport: calls} }
+	w.svc = NewService(w.pool.Pool, w.o)
 	w.svc.timeout = 200 * time.Millisecond
 	if _, err := w.ask(w.ann, "Write a plan"); !isFailure(err, FailTimeout) {
 		t.Fatalf("got %v", err)
 	}
 	w.madeNothing("ai_timeout")
+	// The time a call has left is read, not how long it took, so a slow machine changes nothing.
+	if len(calls.left) != 1 || calls.left[0] > w.svc.timeout {
+		t.Errorf("the calls had %v left, want one of at most %s", calls.left, w.svc.timeout)
+	}
+}
+
+// timedCalls keeps how much time each call to the provider has left when it goes out.
+type timedCalls struct {
+	next http.RoundTripper
+	left []time.Duration
+}
+
+func (c *timedCalls) RoundTrip(r *http.Request) (*http.Response, error) {
+	until, ok := r.Context().Deadline()
+	if !ok {
+		return nil, errors.New("a call to the provider went out without an end")
+	}
+	c.left = append(c.left, time.Until(until))
+	return c.next.RoundTrip(r)
 }
 
 func TestAnAnswerPastItsLimitOrWithoutTextMakesNoPage(t *testing.T) {
