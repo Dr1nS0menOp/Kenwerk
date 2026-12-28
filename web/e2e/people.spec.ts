@@ -574,6 +574,35 @@ test('a second owner of a group does not take the place of the first', async ({ 
   await expect(owned).toHaveCount(0);
   await expect(dialog.getByRole('listitem').filter({ hasText: second })).toBeVisible();
 });
+test('an announcement shows through its last day, and one that exists keeps its moment', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  // Answered here, so no other test gets a banner on its screens.
+  const stored = '2030-01-05T09:30:00Z';
+  const sent: { banner_ends: string }[] = [];
+  await page.route('**/api/v1/admin/settings/look', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { banner_ends: string };
+      sent.push(body);
+      return route.fulfill({ json: body });
+    }
+    const answer = await route.fetch();
+    const look = (await answer.json()) as object;
+    return route.fulfill({ response: answer, json: { ...look, banner_text: 'Soon', banner_ends: stored } });
+  });
+  await page.goto('/admin/announcements');
+  const ends = page.getByLabel('Ends on');
+  await expect(ends).toHaveValue('2030-01-05');
+  await page.getByLabel('Text', { exact: true }).fill('Maintenance');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]?.banner_ends).toBe(stored);
+
+  await ends.fill('2030-02-01');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  // The browser of the tests is in Amsterdam, an hour ahead of UTC in winter.
+  expect(sent[1]?.banner_ends).toBe('2030-02-01T22:59:59.999Z');
+});
 test('the console opens on a summary, and finds a setting by name', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/summary');
