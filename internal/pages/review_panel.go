@@ -337,10 +337,7 @@ func (s *Service) AddReviewComment(ctx context.Context, c identity.Caller, id uu
 	}
 	out := ReviewComment{ID: ids.New(), UserID: c.UserID, Body: body}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionApprovalRead, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.ActionApprovalRead)
 		if err != nil {
 			return err
 		}

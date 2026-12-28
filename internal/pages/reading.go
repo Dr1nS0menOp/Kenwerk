@@ -93,10 +93,7 @@ func (s *Service) ConfirmRead(ctx context.Context, c identity.Caller, id uuid.UU
 		return apperr.Forbidden()
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.ActionPageView)
 		if err != nil {
 			return err
 		}
@@ -291,10 +288,7 @@ func (s *Service) SetReviewPeriod(ctx context.Context, c identity.Caller, id uui
 		return apperr.Invalid(fmt.Sprintf("A review period is 1 to %d months.", workflow.MaxReviewMonths))
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
-			return err
-		}
-		p, ctl, def, err := readControlled(ctx, tx, id)
+		p, ctl, def, err := s.readControlledFor(ctx, tx, c, id, permissions.ActionPageView)
 		if err != nil {
 			return err
 		}
@@ -336,7 +330,8 @@ func (s *Service) SetReviewPeriod(ctx context.Context, c identity.Caller, id uui
 // date the state's periodic review step, or another reminder while the page stays approved
 // (DOC-802). The page owner is told, or the space owners when the owner left (DOC-805).
 func (s *Service) periodicPass(ctx context.Context) (int, error) {
-	rows, err := s.pool.Query(ctx, "SELECT page_id FROM periodic_reviews WHERE next_at <= now() ORDER BY next_at LIMIT $1", maxDuePass)
+	rows, err := s.pool.Query(ctx, `SELECT r.page_id FROM periodic_reviews r JOIN pages p ON p.id = r.page_id AND p.status <> 'trashed'
+		WHERE r.next_at <= now() ORDER BY r.next_at LIMIT $1`, maxDuePass)
 	if err != nil {
 		return 0, err
 	}
