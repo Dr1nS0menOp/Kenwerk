@@ -14,6 +14,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/permissions"
+	"github.com/kenwerk/kenwerk/internal/spelling"
 )
 
 // window is how many of the newest pages a search reads word by word before it goes to
@@ -35,11 +36,23 @@ type tier struct {
 	byWords string
 	// order replaces newest first, for a tier that sorts by something else first.
 	order string
+	// asTyped says that the tier matches the words as they were typed. With NOT, a page may hold
+	// what was left out in another spelling, so such a tier then asks for all spellings too.
+	asTyped bool
+	// others is the tier of the pages that hold the words in another spelling only.
+	others bool
 }
 
+// other_words holds every word of a page in all its spellings, where there are any: with and
+// without accents, and the signs of a script without spaces two by two (migration 0146). Where it
+// is empty, tsv and words are all there is.
 const (
 	matchesWords = `to_tsquery('simple', @words)`
+	matchesWide  = `to_tsquery('simple', @wide)`
 	notAsTyped   = ` AND lower(w.title) <> lower(@text)`
+	// titleHolds and textHolds say whether a title or a page holds the words in any spelling.
+	titleHolds = `COALESCE(w.other_words, w.words) @@ ` + matchesWide
+	textHolds  = `COALESCE(d.other_words, d.tsv) @@ ` + matchesWide
 )
 
 var (
@@ -48,23 +61,30 @@ var (
 	// titleTier is every word in the title. A title holds all the words of plain typing.
 	titleTier = tier{match: `w.words @@ ` + matchesWords + notAsTyped}
 	// languageTitleTier checks the rest of the page too: NOT looks at more than the title.
-	languageTitleTier = tier{match: `w.words @@ ` + matchesWords + ` AND d.tsv @@ ` + matchesWords, readsText: true}
-	textTier          = tier{match: `d.tsv @@ ` + matchesWords + ` AND NOT w.words @@ ` + matchesWords, readsText: true, byWords: `NOT w.words @@ ` + matchesWords}
-	anyTier           = tier{match: `d.tsv @@ ` + matchesWords, readsText: true, byWords: `true`}
+	languageTitleTier = tier{match: `w.words @@ ` + matchesWords + ` AND d.tsv @@ ` + matchesWords, readsText: true, asTyped: true}
+	// otherTitleTier and languageOtherTitleTier are the titles that hold the words in another
+	// spelling. They come after those that hold them as typed (spec 080, FX55).
+	otherTitleTier         = tier{match: `NOT w.words @@ ` + matchesWords + notAsTyped, others: true}
+	languageOtherTitleTier = tier{match: textHolds + ` AND NOT (w.words @@ ` + matchesWords + ` AND d.tsv @@ ` + matchesWords + `)`, readsText: true, others: true}
+	textTier               = tier{match: `d.tsv @@ ` + matchesWords + ` AND NOT ` + titleHolds, readsText: true, byWords: `NOT ` + titleHolds, asTyped: true}
+	// otherTextTier asks the index at once: the pages with other spellings are few.
+	otherTextTier = tier{byWords: `NOT ` + titleHolds, others: true}
+	// anyTier takes every spelling at once: a list by date puts none of them first.
+	anyTier = tier{match: textHolds, readsText: true, byWords: `true`}
 	// mentionTier stands apart: an OR with the words would keep the index of words from
 	// being used, for every search that matches a name.
-	mentionTier = tier{match: `w.page_id = ANY(@mentioned) AND NOT d.tsv @@ ` + matchesWords, readsText: true}
+	mentionTier = tier{match: `w.page_id = ANY(@mentioned) AND NOT ` + textHolds, readsText: true}
 	// workingTier is the working version of a controlled page, for its authors: its entry was
 	// matched in prepare, and only for pages the person may edit (spec 064, DOC-520). Everything
 	// else about the page, its space and the filters, still decides here.
 	workingTier = tier{match: `w.page_id = ANY(@authored)`}
 	// containsTier is a title that holds the typed text inside a word, such as "port" in
-	// "Quarterly report", through the index of trigrams (spec 047, D13).
-	containsTier = tier{match: `lower(w.title) LIKE @like AND NOT w.words @@ ` + matchesWords + notAsTyped}
+	// "Quarterly report", through the index of trigrams (spec 047, D13). Accents do not count.
+	containsTier = tier{match: `search_fold(w.title) LIKE @like AND NOT ` + titleHolds + notAsTyped}
 	// nearTier is a title near the typed words: a letter dropped, doubled, swapped or wrong.
 	// The closest come first, and within the same closeness the newest.
-	nearTier = tier{match: `lower(w.title) %> lower(@text) AND lower(w.title) NOT LIKE @like AND NOT w.words @@ ` + matchesWords + notAsTyped,
-		order: ` ORDER BY word_similarity(lower(@text), lower(w.title)) DESC, w.updated_at DESC, w.page_id DESC LIMIT @need`}
+	nearTier = tier{match: `search_fold(w.title) %> @folded AND search_fold(w.title) NOT LIKE @like AND NOT ` + titleHolds + notAsTyped,
+		order: ` ORDER BY word_similarity(@folded, search_fold(w.title)) DESC, w.updated_at DESC, w.page_id DESC LIMIT @need`}
 )
 
 // Typed text of fewer letters has too few trigrams to mean anything, and longer text is
@@ -99,10 +119,13 @@ func TypoLength(text string) bool {
 	return n >= minTypoRunes && n <= maxNearRunes
 }
 
-// LikeOf is the typed text as a LIKE pattern that holds it anywhere. % and _ are taken
-// as letters.
+// FoldedText is the typed text as search_fold writes a title or a name, to compare the two.
+func FoldedText(text string) string { return spelling.Fold(strings.TrimSpace(text)) }
+
+// LikeOf is the typed text as a LIKE pattern that holds it anywhere, for text that search_fold
+// wrote. % and _ are taken as letters.
 func LikeOf(text string) string {
-	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(strings.TrimSpace(text)))
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(FoldedText(text))
 	return "%" + escaped + "%"
 }
 
@@ -130,7 +153,7 @@ const pageFilters = `
 	AND (@below::uuid IS NULL OR EXISTS (SELECT 1 FROM page_tree t WHERE t.ancestor_id = @below AND t.descendant_id = p.id))
 	AND (@spacekeys::text[] IS NULL OR w.space_id IN (SELECT ks.id FROM spaces ks WHERE lower(ks.key) = ANY(@spacekeys)))
 	AND (@authors::text[] IS NULL OR EXISTS (SELECT 1 FROM unnest(@authors::text[]) a
-	     JOIN users u ON position(lower(a) IN lower(u.display_name)) > 0 WHERE u.id = p.updated_by OR u.id = p.created_by))
+	     JOIN users u ON position(search_fold(a) IN search_fold(u.display_name)) > 0 WHERE u.id = p.updated_by OR u.id = p.created_by))
 	AND (@templates::uuid[] IS NULL OR p.id IN (SELECT o.page_id FROM template_origin_pages(@templates::uuid[]) o))`
 
 const wildcardFilter = `
@@ -150,10 +173,34 @@ const (
 type sqlOf struct {
 	pageFilter bool
 	wildcards  bool
+	// negated and accented are what the typed words say (Parsed).
+	negated  bool
+	accented bool
+}
+
+// holdsOthers is the condition for another spelling, in the shape the index of other words serves.
+// A page without other spellings can only hold a word that was typed with an accent.
+func (s sqlOf) holdsOthers(others, words string) string {
+	if !s.accented {
+		return others + ` @@ ` + matchesWide
+	}
+	return s.holdsAny(others, words)
+}
+
+// holdsAny is the condition for any spelling, in a shape that both indexes of words serve.
+func (s sqlOf) holdsAny(others, words string) string {
+	return `(` + others + ` @@ ` + matchesWide + ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`
+}
+
+func (s sqlOf) readsText(t tier) bool {
+	return t.readsText || s.wildcards || (t.asTyped && s.negated)
 }
 
 func (s sqlOf) tail(t tier) string {
 	where := t.match + notHidden
+	if t.asTyped && s.negated {
+		where += ` AND ` + textHolds
+	}
 	if s.pageFilter {
 		where += pageFilters
 	}
@@ -165,7 +212,7 @@ func (s sqlOf) tail(t tier) string {
 
 func (s sqlOf) joins(t tier) string {
 	out := ""
-	if t.readsText || s.wildcards {
+	if s.readsText(t) {
 		out += ` JOIN search_documents d ON d.page_id = w.page_id`
 	}
 	if s.pageFilter {
@@ -183,7 +230,21 @@ func (s sqlOf) recent(t tier) string {
 // subquery it was asked again for every page of the space whenever the statistics still
 // counted that space as small, as after an import of many pages, which took 2.4 s for 2,100
 // pages and ran past the time of a search.
-const wordHits = `WITH h AS MATERIALIZED (SELECT x.page_id FROM search_documents x WHERE x.tsv @@ ` + matchesWords + `) `
+func (s sqlOf) wordHits(t tier) string {
+	return `WITH h AS MATERIALIZED (SELECT x.page_id FROM search_documents x WHERE ` + s.hits(t) + `) `
+}
+
+// hits is what a tier asks the index of words: the words as typed, another spelling and not as
+// typed, or any spelling.
+func (s sqlOf) hits(t tier) string {
+	switch {
+	case t.asTyped:
+		return `x.tsv @@ ` + matchesWords
+	case t.others:
+		return s.holdsOthers(`x.other_words`, `x.tsv`) + ` AND NOT x.tsv @@ ` + matchesWords
+	}
+	return s.holdsAny(`x.other_words`, `x.tsv`)
+}
 
 // titles reads a title tier in one step. A title is small, so even a walk past many of them
 // costs little, and the index of titles settles the rest. The planner may choose here.
@@ -192,15 +253,19 @@ func (s sqlOf) titles(t tier) string {
 	if t.order != "" {
 		order = t.order
 	}
-	return `SELECT w.page_id FROM search_pages w` + s.joins(t) + ` WHERE ` + rowScope + ` AND ` + s.tail(t) + order
+	where := rowScope
+	if t.others {
+		where += ` AND ` + s.holdsOthers(`w.other_words`, `w.words`)
+	}
+	return `SELECT w.page_id FROM search_pages w` + s.joins(t) + ` WHERE ` + where + ` AND ` + s.tail(t) + order
 }
 
 func (s sqlOf) every(t tier) string {
 	if t.byWords == "" {
 		return `SELECT w.page_id FROM search_pages w` + s.joins(t) + ` WHERE ` + rowScope + ` AND ` + s.tail(t) + everyRowOrder
 	}
-	rest := tier{match: t.byWords}
-	return wordHits + `SELECT w.page_id FROM h JOIN search_pages w ON w.page_id = h.page_id` + s.joins(rest) + ` WHERE ` + rowScope + ` AND ` +
+	rest := tier{match: t.byWords, asTyped: t.asTyped}
+	return s.wordHits(t) + `SELECT w.page_id FROM h JOIN search_pages w ON w.page_id = h.page_id` + s.joins(rest) + ` WHERE ` + rowScope + ` AND ` +
 		s.tail(rest) + everyRowOrder
 }
 
@@ -247,17 +312,17 @@ const prepareSQL = `WITH ` + searchSettings + `, gen AS (SELECT n, n IS DISTINCT
 // rename and an anonymised person are followed (spec 010, D6). It starts from people whose
 // name holds a typed word, so a search for anything else costs next to nothing.
 const mentionHits = `SELECT n.page_id FROM (
-		SELECT m.page_id, to_tsvector('simple', string_agg(COALESCE(u.display_name, g.name, ''), ' ')) AS tsv
+		SELECT m.page_id, search_vector(string_agg(COALESCE(u.display_name, g.name, ''), ' ')) AS tsv
 		FROM page_mentions m
 		LEFT JOIN users u ON u.id = m.user_id
 		LEFT JOIN groups g ON g.id = m.user_id
 		WHERE m.page_id IN (SELECT f.page_id FROM page_mentions f WHERE f.user_id IN (
-			SELECT x.id FROM users x WHERE to_tsvector('simple', x.display_name) @@ to_tsquery('simple', @names)
+			SELECT x.id FROM users x WHERE search_vector(x.display_name) @@ to_tsquery('simple', @names)
 			UNION ALL
-			SELECT y.id FROM groups y WHERE to_tsvector('simple', y.name) @@ to_tsquery('simple', @names)))
+			SELECT y.id FROM groups y WHERE search_vector(y.name) @@ to_tsquery('simple', @names)))
 		GROUP BY m.page_id
 	) n JOIN search_documents x ON x.page_id = n.page_id
-	WHERE (x.tsv || n.tsv) @@ to_tsquery('simple', @words) LIMIT @mentionlimit`
+	WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@ ` + matchesWide + ` LIMIT @mentionlimit`
 
 // pickedRows reads every picked row that the rule lets through, in the order of the picking.
 // perm_visible_pages is the rule, for each row on its own and at this moment, so a permission
@@ -272,7 +337,7 @@ const mentionHits = `SELECT n.page_id FROM (
 const pickedRows = `SELECT p.id, p.space_id, s.key, s.name, COALESCE(sw.title, p.title), p.emoji, p.kind, p.stage_text, p.stage_color,
 		p.archived_at IS NOT NULL OR s.status <> 'active', s.pair_role IS NOT DISTINCT FROM 'draft', s.home_page_id IS NOT DISTINCT FROM p.id,
 		CASE WHEN @snippets AND o.place > @from AND o.place <= @to
-			THEN ts_headline('simple', COALESCE(sw.body, d.body), to_tsquery('simple', @words), ` + headlineOptions + `) ELSE '' END` + resultEnd + `
+			THEN search_excerpt(COALESCE(sw.body, d.body), ` + matchesWords + `, @finder) ELSE '' END` + resultEnd + `
 	FROM (SELECT o.id, row_number() OVER (ORDER BY o.place) AS place
 		FROM unnest(@ids::uuid[]) WITH ORDINALITY o(id, place)
 		JOIN pages q ON q.id = o.id AND q.status = 'published'
@@ -288,7 +353,7 @@ const pickedRows = `SELECT p.id, p.space_id, s.key, s.name, COALESCE(sw.title, p
 // then only of pages the person may edit, so the rule is asked about the few rows of drafts
 // in progress, in one query.
 const workingMatches = `SELECT e.page_id FROM perm_editable_pages(@user, @credential) e WHERE e.page_id = ANY (ARRAY(
-	SELECT x.page_id FROM search_working x WHERE x.tsv @@ to_tsquery('simple', @words) OR (@plain AND lower(x.title) LIKE @like)))`
+	SELECT x.page_id FROM search_working x WHERE COALESCE(x.other_words, x.tsv) @@ ` + matchesWide + ` OR (@plain AND search_fold(x.title) LIKE @like)))`
 
 // firstOfEach keeps the first place of each page in a list.
 func firstOfEach(list []uuid.UUID) []uuid.UUID {
@@ -389,7 +454,8 @@ func (p *picking) addAll(ctx context.Context, sql func(tier) string, t tier) err
 
 func wordArgs(userID uuid.UUID, q Query, parsed Parsed) pgx.NamedArgs {
 	return pgx.NamedArgs{
-		"user": userID, "words": parsed.TSQuery, "names": parsed.AnyTerm, "text": strings.TrimSpace(q.Text),
+		"user": userID, "words": parsed.TSQuery, "wide": parsed.Wide, "names": parsed.AnyTerm, "text": strings.TrimSpace(q.Text),
+		"folded": FoldedText(q.Text), "finder": parsed.excerptMarks().Finder(),
 		"space": optID(q.SpaceID), "author": optID(q.AuthorID), "since": optTime(q.Since), "until": optTime(q.Until),
 		"archived": q.IncludeArchived, "kinds": nilIfEmpty(q.Kinds), "labels": nilIfEmpty(allLabels(q, parsed)),
 		"contributors": nilIfEmpty(q.Contributors), "stage": q.Stage, "below": optID(q.Below),
@@ -461,14 +527,17 @@ func (p *picking) pick(ctx context.Context, q Query, parsed Parsed) error {
 		}
 		return p.addMentioned(ctx)
 	}
-	title := languageTitleTier
+	title, otherTitle := languageTitleTier, languageOtherTitleTier
 	if parsed.Plain {
-		title = titleTier
+		title, otherTitle = titleTier, otherTitleTier
 		if err := p.addAll(ctx, p.sql.every, exactTier); err != nil {
 			return err
 		}
 	}
 	if err := p.addAll(ctx, p.sql.titles, title); err != nil {
+		return err
+	}
+	if err := p.addAll(ctx, p.sql.titles, otherTitle); err != nil {
 		return err
 	}
 	near := wantsNear(parsed, q.Text)
@@ -486,6 +555,9 @@ func (p *picking) pick(ctx context.Context, q Query, parsed Parsed) error {
 		}
 	}
 	if err := p.add(ctx, textTier); err != nil {
+		return err
+	}
+	if err := p.addAll(ctx, p.sql.every, otherTextTier); err != nil {
 		return err
 	}
 	if typos && !q.Quick {
@@ -556,7 +628,7 @@ func (s *Service) pickAndRead(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 		return out, err
 	}
 	p := &picking{tx: tx, args: args, page: offset + q.Limit, want: want,
-		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0}}
+		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0, negated: parsed.Negated, accented: parsed.Accented}}
 	if err := p.pick(ctx, q, parsed); err != nil {
 		return out, err
 	}
@@ -574,7 +646,7 @@ func (s *Service) pickAndRead(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 	// same rows, but also says that the picking stopped early, and the picking is narrowed by the
 	// remembered spaces: so a stale memory may cost a result, and make the total smaller than the
 	// truth, but never counts or shows a page the rule does not let through.
-	visible, err := scanResults(rows)
+	visible, err := marking(parsed, scanResults)(rows)
 	if err != nil {
 		return out, err
 	}

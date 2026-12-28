@@ -34,8 +34,7 @@ type SweepQuery struct {
 // of the query as a condition on the page's text, read in the order of the page ids. The rule that
 // counts is perm_visible_pages, as for a person searching.
 const sweepPages = `SELECT p.id FROM (SELECT $2::text) AS q(query)
-	JOIN search_documents d ON true` + searchFilters + `
-	  AND ($2 = '' OR d.tsv @@ to_tsquery('simple', $2))
+	JOIN search_documents d ON true` + searchFilters + holdsWords + `
 	  AND (cardinality($18::uuid[]) = 0 OR p.space_id = ANY($18))
 	  AND ($19::uuid IS NULL OR p.id > $19)
 	  AND ($20::uuid IS NULL OR p.id <= $20)

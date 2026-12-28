@@ -168,7 +168,7 @@ func (s *Service) List(ctx context.Context, c identity.Caller, q Query) ([]Row, 
 	}
 	const where = ` JOIN perm_visible_people($1) v ON v.user_id = u.id
 		WHERE u.status = 'active' AND u.anonymised_at IS NULL
-		  AND ($2 = '' OR to_tsvector('simple', u.display_name) @@ to_tsquery('simple', $2))
+		  AND ($2 = '' OR search_vector(u.display_name) @@ to_tsquery('simple', $2))
 		  AND ($3::uuid IS NULL OR u.id IN (SELECT m.user_id FROM group_members m WHERE m.group_id = $3))`
 	var total int
 	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM users u"+where, c.UserID, words, group).Scan(&total); err != nil {

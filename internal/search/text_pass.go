@@ -15,8 +15,9 @@ import (
 // TextVersion is the text of documents this release writes into search entries. Raise it
 // whenever document.Text gives something else for a document that already exists: the worker
 // then brings every entry written before up to date, once (spec 087). Version 1 is the text
-// before spec 087; version 2 adds the words of captions, code titles, chart titles and buttons.
-const TextVersion = 2
+// before spec 087; version 2 adds the words of captions, code titles, chart titles and buttons;
+// version 3 has the same text and adds the other spellings of its words (spec 080, FX55).
+const TextVersion = 3
 
 // TextPass is where the pass that brings entries up to TextVersion stands.
 type TextPass struct {
@@ -56,6 +57,31 @@ func EntriesAfter(ctx context.Context, q db.Querier, after uuid.UUID, limit int)
 		return nil, fmt.Errorf("search: entries: %v", err)
 	}
 	return ids, nil
+}
+
+// spellingStatements fill the other spellings of a batch of pages. The batch holds the locks of its
+// entries (EntriesAfter) but not of the two other tables, and a save takes those first: waiting for
+// one would lock both out. So a row that is being written is left out, and its trigger fills it.
+var spellingStatements = []string{
+	`UPDATE search_documents d SET other_words = n.words
+		FROM (SELECT page_id, search_other_words(title, attachment_names, body) AS words FROM search_documents WHERE page_id = ANY($1)) n
+		WHERE d.page_id = n.page_id AND d.other_words IS DISTINCT FROM n.words`,
+	`UPDATE search_working w SET other_words = search_other_words(w.title, w.attachment_names, w.body)
+		WHERE w.page_id IN (SELECT x.page_id FROM search_working x WHERE x.page_id = ANY($1) FOR NO KEY UPDATE SKIP LOCKED)`,
+	`UPDATE search_pages w SET other_words = search_other_words(w.title, '', '')
+		WHERE w.page_id IN (SELECT x.page_id FROM search_pages x WHERE x.page_id = ANY($1) FOR NO KEY UPDATE SKIP LOCKED)
+		  AND w.other_words IS DISTINCT FROM search_other_words(w.title, '', '')`,
+}
+
+// RefreshSpellings fills the other spellings of the words of pages, as the triggers of migration 0146
+// do for a page that is saved. It says nothing of it in updated_at: the text did not change.
+func RefreshSpellings(ctx context.Context, q db.Querier, pages []uuid.UUID) error {
+	for _, statement := range spellingStatements {
+		if _, err := q.Exec(ctx, statement, pages); err != nil {
+			return fmt.Errorf("search: refresh spellings: %v", err)
+		}
+	}
+	return nil
 }
 
 // Body is the text of a document for the entry of one page.

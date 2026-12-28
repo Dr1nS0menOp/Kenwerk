@@ -486,7 +486,7 @@ func (s *Service) assignments(ctx context.Context, q db.Querier, spaceID *uuid.U
 		LEFT JOIN users u ON a.subject_type = 'user' AND u.id = a.subject_id
 		LEFT JOIN groups gr ON a.subject_type = 'group' AND gr.id = a.subject_id
 		WHERE a.space_id IS NOT DISTINCT FROM $1
-		  AND ($2 = '' OR position(lower($2) IN lower(COALESCE(u.display_name, gr.name, ''))) > 0)
+		  AND ($2 = '' OR position(search_fold($2) IN search_fold(COALESCE(u.display_name, gr.name, ''))) > 0)
 		  AND ($3 = '' OR CASE $3
 		        WHEN 'person' THEN a.subject_type = 'user' AND u.type NOT IN ('service', 'example')
 		        WHEN 'service' THEN a.subject_type = 'user' AND u.type = 'service'

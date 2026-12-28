@@ -108,6 +108,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - What you typed in the contact page, the header and footer, the general settings, the export settings, your notification settings or the form of an AI or a Nextcloud while the save before it was still on its way was lost. It now stays in the form
 - Upgrade impact: none
 
+### Fixed: search finds a word whatever its accents, and inside Japanese text (wave FX55)
+- `coordinator` now finds coördinator and `Straße` finds Strasse, and the other way round, in pages, file names, comments, tasks and the names of people and groups. Pages with the word as you typed it come first. In quotes a word is found with exactly the accents you typed
+- A Chinese, Japanese, Korean or Thai word is now found in the middle of a sentence. Search looks for the signs in their order, so it can also find them as part of another word
+- Upgrade impact: nine migrations. Eight of them each build one index while people keep working; on a large installation that takes some minutes. After the upgrade the worker goes through the pages once, in the background. Until it has been at a page, that page is found by its words as written. Pages with accents or without spaces take more room in the database
+
 ### Fixed: search keeps up when two people change a page at once (wave FX42)
 - When two people changed the files or labels of the same page at the same moment, search could keep a file name or label that was gone, or miss a new one, until the next change of that page. A change that waits for another one now keeps what that one did
 - The background work that brings older search entries up to date no longer puts back the text from before a publish at that same moment

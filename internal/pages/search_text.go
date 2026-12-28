@@ -28,8 +28,8 @@ const textBatchTime = "SET LOCAL statement_timeout = 3000"
 // RefreshSearchText brings up to limit search entries after the page after, in page order, to
 // the text document.Text gives now (spec 087): the readers' entry from the version readers see,
 // never from the head of a controlled page (DOC-520), and a working entry, where one exists,
-// from the head version. It never creates an entry. It records where the pass stands in the
-// same transaction.
+// from the head version. It fills the other spellings of their words too, and never creates an entry.
+// It records where the pass stands in the same transaction.
 func (s *Service) RefreshSearchText(ctx context.Context, after uuid.UUID, limit int) (TextBatch, error) {
 	out := TextBatch{Last: after}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -46,6 +46,9 @@ func (s *Service) RefreshSearchText(ctx context.Context, after uuid.UUID, limit 
 		}
 		rewritten, err := refreshEntries(ctx, tx, readers, working)
 		if err != nil {
+			return err
+		}
+		if err := search.RefreshSpellings(ctx, tx, ids); err != nil {
 			return err
 		}
 		out = TextBatch{Last: ids[len(ids)-1], Read: len(ids), Rewritten: rewritten}
