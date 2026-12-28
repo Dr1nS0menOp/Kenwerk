@@ -1,22 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Drawing in the optional draw.io service, on an address the administrator set
-// (ADR-026). It runs on another origin, so the frame can never reach our session
-// (SEC-521), and every message is checked on window and origin (SEC-523). The result
-// is a PNG with the diagram inside it, stored as a normal attachment.
-import { useEffect, useRef, useState } from 'react';
+// (ADR-026), in the frame it shares with whiteboards. The result is a PNG with the diagram
+// inside it, stored as a normal attachment.
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { api, type Attachment, type Me } from '../../api';
-import { fromFrame, listenToFrame, postToFrame, type IncomingMessage } from '../frame-messages';
-import { Notice } from '../notice';
+import { drawingAddress, DrawingServiceFrame, sendToDrawing, type DrawingMessage } from '../drawing-service';
 import { Dialog, ErrorNote } from '../ui';
 
 // The embed protocol's new, blank diagram: the editor answers '<mxfile/>' with "Not a diagram file".
 const EMPTY_DRAWING = '';
 const DRAWING_PREFIX = 'drawing-';
 const PNG_PREFIX = 'data:image/png;base64,';
-/** How long the service may take to say it is ready, before the dialog says it has not. */
-const ANSWER_WAIT_MS = 15_000;
 
 /** A saved drawing. The PNG holds the diagram, which is what makes it editable. */
 export interface DrawingFile {
@@ -55,28 +51,6 @@ export function showNewVersion(root: HTMLElement, id: string) {
   });
 }
 
-interface DrawingMessage {
-  event: string;
-  data?: unknown;
-}
-
-/**
- * The address of embed mode. Offline and stealth keep it from calling anyone else, and no plugin
- * loads (SEC-525). What a stored drawing names is held back by the policy of the editor's own
- * origin, which the operator sets (spec 115, D8).
- */
-export function drawingAddress(origin: string): string {
-  const address = new URL(origin);
-  address.search = new URLSearchParams({
-    embed: '1',
-    proto: 'json',
-    offline: '1',
-    stealth: '1',
-    plugins: '0',
-  }).toString();
-  return address.toString();
-}
-
 /**
  * Whether an address answers with a redirect to another host: *.diagrams.net does, and the
  * content policy of the page lets only the host that was set be framed.
@@ -89,32 +63,6 @@ export function redirectsElsewhere(address: string): boolean {
     // Not an address yet: the person is still typing, and the server checks what is saved.
     return false;
   }
-}
-
-function parsed(data: unknown): unknown {
-  if (typeof data !== 'string') return null;
-  try {
-    return JSON.parse(data) as unknown;
-  } catch {
-    // Other scripts post messages too. What is not JSON is not meant for us.
-    return null;
-  }
-}
-
-/** Gives the message only if it came from our frame, on the origin we set. */
-export function drawingMessage(
-  event: IncomingMessage,
-  frame: Window | null | undefined,
-  origin: string,
-): DrawingMessage | null {
-  return fromFrame(event, frame, origin) ? drawingMessageOf(event.data) : null;
-}
-
-/** What the service said, once the frame module has checked where it came from. */
-function drawingMessageOf(data: unknown): DrawingMessage | null {
-  const message = parsed(data);
-  if (typeof message !== 'object' || message === null) return null;
-  return typeof (message as DrawingMessage).event === 'string' ? (message as DrawingMessage) : null;
 }
 
 /** Turns the export into a file. Only a PNG gets through. */
@@ -152,66 +100,42 @@ function DrawingFrame({
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState<unknown>(null);
-  const [answered, setAnswered] = useState(false);
-  const [late, setLate] = useState(false);
-  // Its own effect, so that a new callback of the caller does not start the wait again.
-  useEffect(() => {
-    const waiting = setTimeout(() => setLate(true), ANSWER_WAIT_MS);
-    return () => clearTimeout(waiting);
-  }, []);
-  useEffect(() => {
-    const send = (message: unknown) =>
-      postToFrame(frame.current?.contentWindow, origin, JSON.stringify(message));
-    const save = async (address: unknown) => {
-      const png = pngFromDataAddress(address);
-      if (!png) {
-        setError(new Error(t('drawing.failed')));
-        return;
-      }
-      // The same name makes a new version of the same file, so the page keeps showing it.
-      const name = encodeURIComponent(existing?.filename ?? drawingFilename(new Date()));
-      try {
-        onDone(
-          await api.upload<Attachment>(
-            `/pages/${pageId}/attachments?filename=${name}`,
-            new File([png], name),
-          ),
-        );
-      } catch (e) {
-        setError(e);
-      }
-    };
-    return listenToFrame(
-      () => frame.current?.contentWindow,
-      origin,
-      (data) => {
-        const message = drawingMessageOf(data);
-        if (message?.event === 'init') {
-          setAnswered(true);
-          storedPng(existing).then((png) => send(loadMessage(png)), setError);
-        }
-        if (message?.event === 'save') send({ action: 'export', format: 'xmlpng' });
-        if (message?.event === 'export') void save(message.data);
-        if (message?.event === 'exit') onClose();
-      },
-    );
-  }, [origin, pageId, existing, onDone, onClose, t]);
+  const save = async (address: unknown) => {
+    const png = pngFromDataAddress(address);
+    if (!png) {
+      setError(new Error(t('drawing.failed')));
+      return;
+    }
+    // The same name makes a new version of the same file, so the page keeps showing it.
+    const name = encodeURIComponent(existing?.filename ?? drawingFilename(new Date()));
+    try {
+      onDone(
+        await api.upload<Attachment>(`/pages/${pageId}/attachments?filename=${name}`, new File([png], name)),
+      );
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const onMessage = (message: DrawingMessage) => {
+    const send = (action: Readonly<Record<string, unknown>>) => sendToDrawing(frame, origin, action);
+    if (message.event === 'init') storedPng(existing).then((png) => send(loadMessage(png)), setError);
+    if (message.event === 'save') send({ action: 'export', format: 'xmlpng' });
+    if (message.event === 'export') void save(message.data);
+    if (message.event === 'exit') onClose();
+  };
   return (
     <>
       <ErrorNote error={error} />
-      {late && !answered && <Notice kind="error">{t('drawing.silent')}</Notice>}
-      <iframe
-        ref={frame}
-        className="drawing-frame"
+      <DrawingServiceFrame
+        frame={frame}
+        origin={origin}
+        address={drawingAddress(origin)}
         title={t('drawing.title')}
-        src={drawingAddress(origin)}
-        sandbox="allow-scripts allow-same-origin"
-        referrerPolicy="no-referrer"
+        onMessage={onMessage}
       />
     </>
   );
 }
-
 export function DrawingDialog({
   pageId,
   existing,
