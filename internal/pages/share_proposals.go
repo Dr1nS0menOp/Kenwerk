@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/collab"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/features"
@@ -552,11 +553,32 @@ func (s *Service) shareWithVersion(ctx context.Context, tx pgx.Tx, h *sharing, t
 	if err := s.keepShared(ctx, tx, h, title, version); err != nil {
 		return err
 	}
-	// What the server accepted before is in this text too, but not in one that was put over it.
-	if s.sharedDrafts == nil || h.replaces() && len(h.Decisions.Accept) == 0 {
+	if s.sharedDrafts == nil {
 		return nil
 	}
+	if h.replaces() {
+		return h.nameWhatItHolds(ctx, tx, version)
+	}
+	// What the server accepted before is in this text too.
 	return s.sharedDrafts.NameAccepted(ctx, tx, h.caller, h.pageID, version)
+}
+
+// nameWhatItHolds names, for a text that was put over the shared one, its publisher and the authors of
+// the accepted proposals it held or accepted itself. The other accepted words are gone with the shared
+// text, so no later version names their authors either (D124).
+func (h *sharing) nameWhatItHolds(ctx context.Context, tx pgx.Tx, version int) error {
+	ids := slices.Concat(h.Decisions.Accept, slices.Collect(maps.Keys(h.mine)))
+	standings, err := proposals.Standings(ctx, tx, h.pageID, ids)
+	if err != nil {
+		return err
+	}
+	people := []uuid.UUID{h.caller.UserID}
+	for _, standing := range standings {
+		if standing.Accepted && !standing.Open {
+			people = append(people, standing.Author)
+		}
+	}
+	return collab.NameAuthors(ctx, tx, h.pageID, version, people)
 }
 
 // shareOnly ends a publish that only shares proposals: no version, nothing readers or watchers see.

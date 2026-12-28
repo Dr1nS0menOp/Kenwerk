@@ -10095,9 +10095,9 @@ mutate "a shared text that only repeats the version stays" internal/pages/share_
 mutate "an older text goes over what the server accepted" internal/pages/share_proposals.go \
   's.replace("if h.Generation != h.shared.Generation {\n\t\t// The person", "if false {\n\t\t// The person")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
 mutate "a version does not name whose proposals the server accepted" internal/pages/share_proposals.go \
-  's.replace("h.replaces() \x26\x26 len(h.Decisions.Accept) == 0", "len(h.Decisions.Accept) == 0")' $app -run '^TestWhatTheServerAcceptedLastStaysInTheSharedText$'
+  's.replace("if h.replaces() {\n\t\treturn h.nameWhatItHolds", "if true {\n\t\treturn h.nameWhatItHolds")' $app -run '^TestWhatTheServerAcceptedLastStaysInTheSharedText$'
 mutate "a version names people whose accepted words it left out" internal/pages/share_proposals.go \
-  's.replace("s.sharedDrafts == nil || h.replaces() \x26\x26 len(h.Decisions.Accept) == 0", "s.sharedDrafts == nil")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
+  's.replace("if h.replaces() {\n\t\treturn h.nameWhatItHolds", "if false {\n\t\treturn h.nameWhatItHolds")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
 mutate "a decision goes on without a proposal that is closed" internal/proposals/server.go \
   's.replace("if !standings[id].Open {", "if false {")' $app -run '^TestTheServerDecidesAllOrNothing$'
 mutate "a proposal that closed meanwhile is decided" internal/proposals/server.go \
@@ -10228,6 +10228,12 @@ mutate_web "the approval page shows no reason as an empty one" src/views/pending
   's.replace(" \x26\x26 error.message !== \x27\x27", "")' src/views/pending-model.test.ts
 mutate_web "the approval page counts none for a request it cannot read" src/views/pending-model.ts \
   's.replace("if (!Array.isArray(list)) return null;", "if (!Array.isArray(list)) continue;")' src/views/pending-model.test.ts
+mutate "a new title hides who wrote accepted words" internal/collab/collab.go \
+  's.replace("After: named, Upto: version", "After: max(named, version-1), Upto: version")' $app -run '^TestAVersionNamesWhoWroteAcceptedWordsAlsoAfterANewTitle$'
+mutate "a text put over the shared one does not name whose accepted words it holds" internal/pages/share_proposals.go \
+  's.replace("slices.Concat(h.Decisions.Accept, slices.Collect(maps.Keys(h.mine)))", "h.Decisions.Accept")' $app -run '^TestATextPutOverAcceptedWordsNamesOnlyWhoseWordsItHolds$'
+mutate "a later version names people whose accepted words are gone" internal/pages/share_proposals.go \
+  's.replace("return collab.NameAuthors(ctx, tx, h.pageID, version, people)", "return collab.NameAuthors(ctx, tx, h.pageID, version, people[1:])")' $app -run '^TestAcceptedWordsThatAreGoneAreNamedOnNoLaterVersion$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

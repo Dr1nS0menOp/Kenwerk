@@ -94,18 +94,20 @@ func (s *Service) RequireOwn(ctx context.Context, c identity.Caller, pageID, id 
 	return nil
 }
 
-// AcceptedAuthors names the authors of the proposals of a page that were accepted after the
-// version before version was made and up to version itself, all of them for a first version, so
-// the version names everyone whose accepted proposal is in it (spec 105, section 2.8). The times
-// of the versions are read in the same statement: collab, which asks, sits below pages. An acceptance
-// counts once it is final: until the text without the proposal is stored, an Undo may take it back.
-func AcceptedAuthors(ctx context.Context, q db.Querier, pageID uuid.UUID, version int) ([]uuid.UUID, error) {
+// VersionRange are the versions after After, up to and with Upto. After is 0 for all from the first.
+type VersionRange struct{ After, Upto int }
+
+// AcceptedAuthors names the authors of the proposals of a page that were accepted in a range of
+// versions (spec 105, section 2.8). The times of the versions are read in the same statement: collab,
+// which asks, sits below pages. An acceptance counts once it is final: until the text without the
+// proposal is stored, an Undo may take it back.
+func AcceptedAuthors(ctx context.Context, q db.Querier, pageID uuid.UUID, versions VersionRange) ([]uuid.UUID, error) {
 	rows, err := q.Query(ctx, `WITH bounds AS (
-			SELECT max(created_at) FILTER (WHERE number < $2) AS since, max(created_at) FILTER (WHERE number = $2) AS upto
+			SELECT max(created_at) FILTER (WHERE number <= $3) AS since, max(created_at) FILTER (WHERE number = $2) AS upto
 			FROM page_versions WHERE page_id = $1 AND number <= $2)
 		SELECT DISTINCT p.author_id FROM page_proposals p CROSS JOIN bounds b
 		WHERE p.page_id = $1 AND p.state = 'accepted'
-		  AND (b.since IS NULL OR p.decided_at > b.since) AND (b.upto IS NULL OR p.decided_at <= b.upto)`, pageID, version)
+		  AND (b.since IS NULL OR p.decided_at > b.since) AND (b.upto IS NULL OR p.decided_at <= b.upto)`, pageID, versions.Upto, versions.After)
 	if err != nil {
 		return nil, err
 	}

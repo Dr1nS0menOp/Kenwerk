@@ -155,3 +155,63 @@ func TestASharedTextWithoutAcceptedWordsSaysSo(t *testing.T) {
 		t.Fatalf("shared: %v", got)
 	}
 }
+
+// wantNamed checks how many of the versions from a number on name a person.
+func (p turns) wantNamed(want, from int, person string) {
+	p.e.t.Helper()
+	p.e.wantRows(want, "SELECT count(*) FROM page_version_authors WHERE page_id = $1 AND number >= $2 AND user_id = $3", p.page, from, person)
+}
+
+// A new title makes a version without looking at the text people work on, so it holds no accepted words
+// and names nobody. The version that publishes them does (spec 105, D124).
+func TestAVersionNamesWhoWroteAcceptedWordsAlsoAfterANewTitle(t *testing.T) {
+	t.Run("shared by turns", func(t *testing.T) {
+		p := sharedTwo(t)
+		p.bruno.ok("POST", decisionsPath(p.page), asking([]string{proposalID(1), proposalID(2)}, nil, nil))
+		p.bruno.ok("PATCH", "/api/v1/pages/"+p.page, map[string]any{"title": "Renamed"})
+		p.wantNamed(0, 1, p.anna.id)
+		p.share(p.bruno, sharing(2, 2, para("Start. word01 word02 ")))
+		p.wantVersions(3)
+		p.wantNamed(1, 3, p.anna.id)
+	})
+	t.Run("typed together", func(t *testing.T) {
+		c := newCollabTeam(t)
+		w := c.writer("writer@example.com")
+		publish := func(base int, words string) {
+			c.editor.ok("POST", "/api/v1/pages/"+c.page+"/publish", map[string]any{"title": "Shared", "base_version": base,
+				"shared_draft": true, "document": para(words)})
+		}
+		c.mustStore(proposing(added(proposalID(1), w.id)), w.id)
+		publish(1, "Start. More.")
+		c.decide(c.editor, []string{proposalID(1)}, nil, nil)
+		c.mustStore(para("Start. word01"), c.editor.id)
+		c.editor.ok("PATCH", "/api/v1/pages/"+c.page, map[string]any{"title": "Renamed"})
+		publish(3, "Start. word01")
+		c.e.wantRows(1, "SELECT count(*) FROM page_version_authors WHERE page_id = $1 AND number = 4 AND user_id = $2", c.page, w.id)
+	})
+}
+
+func TestATextPutOverAcceptedWordsNamesOnlyWhoseWordsItHolds(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id))))
+	p.share(p.bruno, sharing(1, 1, proposing(added(proposalID(1), p.anna.id), added(proposalID(2), p.bruno.id))))
+	p.owner.ok("POST", decisionsPath(p.page), asking([]string{proposalID(1), proposalID(2)}, nil, nil))
+	// The owner started from the first shared text, which holds one of the two.
+	p.share(p.owner, sharing(1, 1, proposing(added(proposalID(1), p.anna.id)), "over_generation", 3))
+	p.wantVersions(2)
+	p.wantNamed(1, 2, p.anna.id)
+	p.wantNamed(0, 2, p.bruno.id)
+}
+
+func TestAcceptedWordsThatAreGoneAreNamedOnNoLaterVersion(t *testing.T) {
+	p := sharedTwo(t)
+	p.bruno.ok("POST", decisionsPath(p.page), asking([]string{proposalID(1), proposalID(2)}, nil, nil))
+	p.share(p.owner, sharing(1, 0, para("Start. Mine."), "over_generation", 2))
+	p.share(p.bruno, sharing(2, 3, withBlock(proposing(added(proposalID(3), p.bruno.id)), para("Mine."))))
+	generation, _ := p.sharedText(p.owner)
+	p.owner.ok("POST", decisionsPath(p.page), asking([]string{proposalID(3)}, nil, nil))
+	version := int(p.owner.ok("GET", "/api/v1/pages/"+p.page, nil)["current_version"].(float64))
+	p.share(p.owner, sharing(version, generation+1, para("Start. word03 ")))
+	p.wantNamed(1, 3, p.bruno.id)
+	p.wantNamed(0, 1, p.anna.id)
+}
