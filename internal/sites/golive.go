@@ -209,10 +209,10 @@ func (s *Service) withdrawUnfit(ctx context.Context, id uuid.UUID, again bool) (
 			return err
 		}
 		withdrawn = true
-		if err := s.withdrawLocked(ctx, tx, system(), v); err != nil || !again {
+		if err := s.withdrawLocked(ctx, tx, system(), v); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE public_sites SET build_requested = now() WHERE id = $1`, id)
+		_, err = tx.Exec(ctx, `UPDATE public_sites SET rule_withdrawn_at = withdrawn_at, build_requested = CASE WHEN $2 THEN now() END WHERE id = $1`, id, again)
 		return err
 	})
 	if apperr.IsNotFound(err) {

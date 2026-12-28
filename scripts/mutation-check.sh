@@ -5897,9 +5897,15 @@ mutate "a file that went stays under a link" internal/sites/rule.go \
 mutate "a clean-up that fails keeps a closed page public" internal/sites/golive.go \
   's.replace("if verdict, err = s.judgeLive(ctx, tx, v); err != nil || verdict != fits {", "if err = forgetBuilds(ctx, tx, v); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif verdict, err = s.judgeLive(ctx, tx, v); err != nil || verdict != fits {")' $app -run '^TestACleanUpThatFailsDoesNotKeepAClosedPagePublic$'
 mutate "a site that was short of time stays down" internal/sites/golive.go \
-  's.replace("err != nil || !again {", "err != nil || !again || again {")' $app -run '^TestASiteThatWasOnlyShortOfTimeComesBackWithoutTheClosedPage$'
+  's.replace("CASE WHEN $2 THEN now() END", "CASE WHEN $2 AND false THEN now() END")' $app -run '^TestASiteThatWasOnlyShortOfTimeComesBackWithoutTheClosedPage$'
 mutate "a site comes back after a person withdrew it" internal/sites/build.go \
   's.replace("withdrawn_at = now(), build_requested = NULL", "withdrawn_at = now()")' $app -run '^TestASiteThatAPersonWithdrewIsNotBuiltAgain$'
+mutate "a build that nobody asked for ends a withdrawal by a person" internal/sites/build.go \
+  's.replace("return v.WithdrawnAt == nil || v.byRule || o.ends != nil", "return v.WithdrawnAt == nil || v.byRule || o.ends == nil || o.ends != nil")' $app -run '^TestAWithdrawalHoldsWhileTheSiteWaitsForItsBuild$'
+mutate "a build ends a withdrawal that came after it was asked for" internal/sites/build.go \
+  's.replace("ends: in.Ends}", "ends: v.WithdrawnAt}")' $app -run '^TestAWithdrawalHoldsOverABuildThatWasAskedForBefore$'
+mutate "a site that the rule took down counts as withdrawn by a person" internal/sites/golive.go \
+  's.replace("SET rule_withdrawn_at = withdrawn_at, ", "SET ")' $app -run '^TestABuildThatAPersonAskedForGoesOnWhenTheRuleTookTheSiteDownMeanwhile$'
 mutate "a page that a review withdraws by time stays public" internal/sites/rule.go \
   's.replace("\"page.review_ended\", ", "")' $app -run '^TestAPageThatAReviewWithdrawsByTimeLeavesTheSiteAndItsLink$'
 mutate "a file deleted for good stays under a link of the previous release" internal/sites/rule.go \

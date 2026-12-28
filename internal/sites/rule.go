@@ -310,7 +310,7 @@ func (s *Service) closeUnfit(ctx context.Context, id uuid.UUID, verdict fitness,
 	short := false
 	if verdict == pagesClosed {
 		building, cancel := context.WithTimeout(ctx, limit)
-		_, err := s.build(building, system(), id)
+		_, err := s.build(building, ruleOrder(), id)
 		short = building.Err() != nil
 		cancel()
 		if err == nil {
@@ -347,7 +347,7 @@ func (s *Service) RunDue(ctx context.Context) error {
 		return err
 	}
 	for _, v := range due {
-		if _, err := s.build(ctx, system(), v.ID); err != nil {
+		if _, err := s.build(ctx, ruleOrder(), v.ID); err != nil {
 			s.options.Log.Error("a site build failed", "site", v.ID)
 		}
 	}

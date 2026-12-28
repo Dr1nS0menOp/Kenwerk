@@ -538,13 +538,29 @@ func switchLive(root string, number int) error {
 	return os.Rename(temp, filepath.Join(root, liveLink))
 }
 
+// buildOrder says who a build is for, and which withdrawal it may end. A withdrawal by a person
+// holds until a person who knew of it asks for a build: one that was asked for before, or that
+// nobody asked for, does not bring the site back. One by the rule ends with any build, because
+// that build is held to the rule itself.
+type buildOrder struct {
+	caller identity.Caller
+	ends   *time.Time // nil = none
+}
+
+// ruleOrder is for a build that no person asks for at that moment.
+func ruleOrder() buildOrder { return buildOrder{caller: system()} }
+
+func (o buildOrder) mayBuild(v Site) bool {
+	return v.WithdrawnAt == nil || v.byRule || o.ends != nil && o.ends.Equal(*v.WithdrawnAt)
+}
+
 // build makes a site now and switches to it. A failed build keeps the old site. When a page
 // closes while the build is made, it is made again; when that keeps happening, a site that
 // shows a closed page is taken down.
-func (s *Service) build(ctx context.Context, c identity.Caller, id uuid.UUID) (Report, error) {
+func (s *Service) build(ctx context.Context, order buildOrder, id uuid.UUID) (Report, error) {
 	var report Report
 	verdict, err := tryBuild(maxBuildTries, func() (fitness, error) {
-		made, verdict, err := s.buildOnce(ctx, c, id)
+		made, verdict, err := s.buildOnce(ctx, order, id)
 		report = made
 		if err != nil || verdict != fits {
 			return verdict, err
@@ -568,12 +584,12 @@ func (s *Service) build(ctx context.Context, c identity.Caller, id uuid.UUID) (R
 }
 
 // buildOnce writes one build and makes it live when it still may be. Otherwise it removes it.
-func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID) (Report, fitness, error) {
+func (s *Service) buildOnce(ctx context.Context, order buildOrder, id uuid.UUID) (Report, fitness, error) {
 	report := newReport()
 	if s.options.PublishDir == "" {
 		return *report, "", apperr.Conflict("sites_off", "Public sites are off on this instance.")
 	}
-	v, number, began, err := s.startBuild(ctx, id)
+	v, number, began, err := s.startBuild(ctx, order, id)
 	report.began = began
 	if err != nil {
 		return *report, "", err
@@ -584,7 +600,7 @@ func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID
 		_ = os.RemoveAll(dir)
 		return *report, "", s.failBuild(ctx, v, number, report, err)
 	}
-	verdict, err := s.goLive(ctx, c, id, number, report)
+	verdict, err := s.goLive(ctx, order.caller, id, number, report)
 	if err != nil {
 		return *report, "", errors.Join(err, s.dropBuild(ctx, v, number, report, err))
 	}
@@ -630,9 +646,13 @@ func (s *Service) dropBuild(ctx context.Context, v Site, number int, report *Rep
 	return nil
 }
 
-// startBuild gives the site as it is now, the number of its next build, and when that began.
-func (s *Service) startBuild(ctx context.Context, id uuid.UUID) (v Site, number int, began time.Time, err error) {
+// startBuild gives the site as it is now, the number of its next build, and when that began. It
+// refuses a site that was withdrawn since the build was asked for.
+func (s *Service) startBuild(ctx context.Context, order buildOrder, id uuid.UUID) (v Site, number int, began time.Time, err error) {
 	err = s.withSite(ctx, id, func(tx pgx.Tx, now Site) error {
+		if !order.mayBuild(now) {
+			return errNotLive(overtaken)
+		}
 		next, err := nextNumber(ctx, tx, id)
 		if err != nil {
 			return err
@@ -769,14 +789,15 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	var job uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		job, err = s.jobs.Enqueue(ctx, tx, JobKindBuild, buildPayload{SiteID: id}, c.UserID)
+		job, err = s.jobs.Enqueue(ctx, tx, JobKindBuild, buildPayload{SiteID: id, Ends: v.WithdrawnAt}, c.UserID)
 		return err
 	})
 	return job, err
 }
 
 type buildPayload struct {
-	SiteID uuid.UUID `json:"site_id"`
+	SiteID uuid.UUID  `json:"site_id"`
+	Ends   *time.Time `json:"ends_withdrawal"` // the withdrawal that the person who publishes knew of
 }
 
 func (s *Service) runBuild(ctx context.Context, j jobs.Job) (any, error) {
@@ -792,7 +813,7 @@ func (s *Service) runBuild(ctx context.Context, j jobs.Job) (any, error) {
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, v.SpaceID, permissions.SitePublish); err != nil {
 		return nil, err
 	}
-	report, err := s.build(ctx, c, v.ID)
+	report, err := s.build(ctx, buildOrder{caller: c, ends: in.Ends}, v.ID)
 	return report, err
 }
 

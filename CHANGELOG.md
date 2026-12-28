@@ -6,6 +6,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Public sites and links are checked again when they are stored (wave FX47)
 - A public site changes in one step: what its build holds is checked, shown and recorded together. A page that closes while a build is made is not in it, a site that is withdrawn or deleted meanwhile stays so, and only a newer build takes the place of the one that is live
+- A site that a person withdrew comes back only when somebody publishes it after that
 - When a process ends halfway through such a step, the next check brings the site back to what is on record
 - When a page closes while its public link is being made, the link is not made, and the dialog says that the page has a restriction or is not published
 - The folder of a site goes when its space is deleted for good, and an earlier build goes when a page in it is deleted for good
