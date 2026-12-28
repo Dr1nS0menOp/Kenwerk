@@ -76,7 +76,7 @@ A pull request starts 18 jobs at once, and GitHub runs 20 at a time for a free a
 
 | What it proves | Tool | When | Run it locally | Defined in |
 |---|---|---|---|---|
-| Go unit and integration tests pass, under the race detector, against a real PostgreSQL 16 † | `go test -race` | Push | `make test-race` | `scripts/test-race.sh`, job `go` |
+| Go unit and integration tests pass, under the race detector, against a real PostgreSQL 16 † | `go test -race` | Push | `make test-race` | `scripts/test-race.sh`, job `go`. In CI its database runs without `fsync`, `synchronous_commit` and `full_page_writes`, as in `compose.dev.yaml` |
 | Frontend logic works † | Vitest | Push | `cd web && npx vitest run` | `web/vite.config.ts`, job `web` |
 | The service for editing together works † | `node --test` | Push | `make collab-check` | `collab/*.test.mjs`, job `web` |
 | The real binary, PostgreSQL and Chromium behave as the specs say. Each of 39 spec files runs axe on its screens, with the rules for WCAG 2.0 and 2.1 A and AA and WCAG 2.2 AA. Every test fails on a script error or a Content Security Policy or Trusted Types violation | Playwright, `@axe-core/playwright` | Push | `scripts/e2e` | `scripts/e2e`, `web/playwright.config.ts`, `web/e2e/helpers.ts`, job `e2e` |
