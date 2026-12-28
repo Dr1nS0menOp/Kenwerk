@@ -65,7 +65,7 @@ export interface BoardSave {
 
 /** What a session asks of the server. `lastWords` go out while the tab closes, and nobody hears the answer. */
 export interface BoardServer {
-  take: () => Promise<TakenBoard>;
+  take: (limit?: AbortSignal) => Promise<TakenBoard>;
   renew: (token: string) => Promise<{ pictures: WaitingPicture[] }>;
   save: (save: BoardSave, limit: AbortSignal) => Promise<{ saved_at: string; pictures: WaitingPicture[] }>;
   release: (token: string) => Promise<unknown>;
@@ -75,7 +75,11 @@ export interface BoardServer {
 
 /** Why a session ended without its person wanting it. */
 export type BoardLoss =
-  { kind: 'taken_over'; by: BoardHolder } | { kind: 'no_right' } | { kind: 'other_person' };
+  | { kind: 'taken_over'; by: BoardHolder }
+  | { kind: 'no_right' }
+  | { kind: 'other_person' }
+  /** The board waited for its person, who did not come: others may draw now. */
+  | { kind: 'forgotten' };
 
 export type BoardPhase =
   | { kind: 'drawing' }
@@ -104,6 +108,8 @@ export interface BoardListener {
   onState: (state: BoardState) => void;
   /** Everything the frame showed is stored, so its Exit need not ask. */
   onAllStored: () => void;
+  /** Nobody drew for a while and the session is about to end: the editor may still hold words. */
+  onIdle: () => Promise<unknown>;
   /** The session ended because all is stored: by Done, or after a while without a change. */
   onEnded: () => void;
   /** The frame has to show another drawing than the one it holds. */
@@ -131,6 +137,17 @@ const isLapsed = (error: unknown) => error instanceof ApiError && error.code ===
 const isWorthRetrying = (error: ApiError) =>
   error.status >= SERVER_ERROR || error.status === TOO_MANY_REQUESTS;
 
+/** Makes a call that ends without an answer after a while, so that nothing waits for it for ever. */
+async function withinLimit<T>(call: (limit: AbortSignal) => Promise<T>): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), SAVE_LIMIT_MS);
+  try {
+    return await call(limit.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** What a save came to: it is over for now, or has to go out again at once. */
 type Outcome = 'settled' | 'again';
 
@@ -139,6 +156,8 @@ export class BoardSession {
   private version: number;
   /** The time of the last save the server told us of, or null while no save of the board is known. */
   private savedAt: string | null;
+  /** The save the drawing was made on, while the person has not chosen between it and a newer one. */
+  private chosenFrom: BoardBase | null = null;
   private drawing: string;
   private drawn = 0;
   private stored = 0;
@@ -177,8 +196,12 @@ export class BoardSession {
     return this.drawing;
   }
 
-  /** The last save this session knows of, on which the newest drawing goes on. */
+  /** The save on which the newest drawing goes on. A newer one counts only once the person chose. */
   get base(): BoardBase {
+    return this.chosenFrom ?? this.known;
+  }
+
+  private get known(): BoardBase {
     return { savedAt: this.savedAt, version: this.version };
   }
 
@@ -270,9 +293,13 @@ export class BoardSession {
     return this.drawing;
   }
 
-  /** Keeps the drawing of this screen. What was saved meanwhile is in a version. */
+  /**
+   * Keeps the drawing of this screen. What was saved meanwhile is in a version, unless a picture in it
+   * is still being checked, so the screen offers that save as a file first.
+   */
   keepMine(): void {
     if (this.state.phase.kind !== 'choosing') return;
+    this.chosenFrom = null;
     this.drawn++;
     this.show({ phase: { kind: 'drawing' }, saving: { kind: 'unsaved' } });
     void this.saveNow();
@@ -324,9 +351,24 @@ export class BoardSession {
     this.idleTimer = setTimeout(() => void this.finishIdle(), IDLE_MS);
   }
 
-  /** Ends the session nobody draws in. A board that cannot be stored now is kept, and tried again later. */
+  /**
+   * Ends the session nobody draws in. What cannot be stored now is tried again later, but a board that
+   * waits for its person since before is let go, so that a forgotten tab holds up nobody.
+   */
   private async finishIdle(): Promise<void> {
-    if (!(await this.finish()) && !this.isOver()) this.waitForIdle();
+    const isForgotten = this.needsPerson();
+    await this.listener.onIdle();
+    if (this.isOver() || (await this.finish()) || this.isOver()) return;
+    if (!isForgotten || !this.needsPerson()) {
+      this.waitForIdle();
+      return;
+    }
+    this.end({ kind: 'lost', loss: { kind: 'forgotten' } });
+    await this.server.release(this.token).catch(() => undefined);
+  }
+
+  private needsPerson(): boolean {
+    return this.phaseKind() === 'choosing' || this.state.saving.kind === 'refused';
   }
 
   /** Sends what a save found waiting when it ended, unless that save failed. */
@@ -355,10 +397,9 @@ export class BoardSession {
     const number = ++this.number;
     this.unsentSince = null;
     this.show({ saving: { kind: 'saving' } });
-    const limit = new AbortController();
-    const timer = setTimeout(() => limit.abort(), SAVE_LIMIT_MS);
     try {
-      const answer = await this.server.save({ token, number, diagram: this.drawing }, limit.signal);
+      const save = { token, number, diagram: this.drawing };
+      const answer = await withinLimit((limit) => this.server.save(save, limit));
       // An answer to the lock before this one tells nothing of the board as it is now.
       if (token === this.token) this.savedAt = answer.saved_at;
       this.markStored(revision, answer.pictures);
@@ -369,8 +410,6 @@ export class BoardSession {
       // The lock was taken again while this save was on its way: the refusal is about the old one.
       if (token !== this.token) return 'again';
       return this.saveFailed(error, revision);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -448,7 +487,7 @@ export class BoardSession {
   private async takeAgain(): Promise<boolean> {
     let taken: TakenBoard;
     try {
-      taken = await this.server.take();
+      taken = await withinLimit((limit) => this.server.take(limit));
     } catch (error) {
       const loss = lossOf(error);
       if (loss) this.end({ kind: 'lost', loss });
@@ -464,7 +503,8 @@ export class BoardSession {
       await this.server.release(taken.token).catch(() => undefined);
       return false;
     }
-    const isUnchanged = isSameSave(this.base, { savedAt: taken.saved_at, version: taken.version });
+    const before = this.base;
+    const isUnchanged = isSameSave(before, { savedAt: taken.saved_at, version: taken.version });
     this.token = taken.token;
     this.version = taken.version;
     this.savedAt = taken.saved_at;
@@ -472,17 +512,22 @@ export class BoardSession {
     this.failures = 0;
     if (isUnchanged)
       this.show({ saving: { kind: this.hasUnsaved ? 'unsaved' : 'saved' }, pictures: taken.pictures });
-    else if (this.hasUnsaved)
+    else if (this.hasUnsaved) {
+      this.chosenFrom = before;
+      // The person may only now be back, and has a while of their own to choose.
+      this.waitForIdle();
       this.show({
         phase: { kind: 'choosing', saved: taken },
         saving: { kind: 'unsaved' },
         pictures: taken.pictures,
       });
+    }
     else this.replaceWith(taken);
     return isUnchanged;
   }
 
   private replaceWith(taken: TakenBoard): void {
+    this.chosenFrom = null;
     this.drawing = taken.diagram;
     this.stored = this.drawn;
     this.unsentSince = null;

@@ -15,7 +15,7 @@ export function boardServer(id: string): BoardServer {
   /** The tab is closing: nobody is left to hear that it failed, and the copy in the browser stays. */
   const unheard = (call: Promise<unknown>) => void call.catch(() => undefined);
   return {
-    take: () => api.post(lock),
+    take: (signal) => api.post(lock, undefined, { signal }),
     renew: (token) => api.put(lock, { token }, { background: true }),
     save: (save, signal) => api.put(working, save, { signal }),
     release: (token) => api.del(lock, { token }),
