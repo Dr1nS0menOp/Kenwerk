@@ -549,7 +549,9 @@ func (s *Service) build(ctx context.Context, c identity.Caller, id uuid.UUID) (R
 		if err != nil || verdict != fits {
 			return verdict, err
 		}
-		// Once more, now that it is stored: an event may have been handled just before.
+		// A second net. goLive judged these pages under the lock, and a page that closed after
+		// that has an event of its own. This finds it at once when that event was handled before
+		// the build was stored.
 		return s.settle(ctx, id)
 	})
 	switch verdict {
@@ -849,7 +851,7 @@ func (s *Service) Rollback(ctx context.Context, c identity.Caller, id uuid.UUID,
 	if err != nil {
 		return err
 	}
-	// Once more, now that it is stored: an event may have been handled just before.
+	// A second net, as after a build.
 	verdict, err := s.settle(ctx, id)
 	if verdict == "" || verdict == fits {
 		return err
