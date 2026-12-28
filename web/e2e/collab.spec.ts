@@ -421,15 +421,30 @@ test.describe('editing together', () => {
 
   test('text typed offline does not go to the next person who signs in', async ({ browser, page }) => {
     const colleague = await asPerson(browser, colleagueEmail);
+    // Going offline leaves an open socket open, so the test cuts it.
+    let sockets = 0;
+    let isCut = false;
+    let cut = () => {};
+    await colleague.routeWebSocket(/\/collab\?/, (socket) => {
+      sockets += 1;
+      if (isCut) return void socket.close();
+      const server = socket.connectToServer();
+      cut = () => {
+        isCut = true;
+        void server.close();
+        void socket.close();
+      };
+    });
     await openEditor(page, target);
     await openEditor(colleague, target);
-    let sockets = 0;
-    colleague.on('websocket', () => (sockets += 1));
     await colleague.context().setOffline(true);
+    cut();
+    await expect(colleague.getByText('Offline. Keep this page open')).toBeVisible(SYNC);
     await typeAtEnd(colleague, ' Not for the next.');
     // Outside the browser, so it works while the tab is offline; the cookie is the browser's.
     const signedIn = await colleague.context().request.post('/api/v1/auth/login', { data: ADMIN });
     expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
+    isCut = false;
     await colleague.context().setOffline(false);
     const notice = colleague.getByRole('dialog', { name: 'Someone else signed in on this browser' });
     await expect(notice).toBeVisible({ timeout: 45_000 });

@@ -47,7 +47,7 @@ func TestEveryRouteRefusesATabOfAnotherPerson(t *testing.T) {
 		if !isPersonChanged(resp, body) && method != http.MethodHead {
 			t.Errorf("%s answered a tab of another person with %d", route.Pattern, resp.StatusCode)
 		}
-		if strings.Contains(body, "bob") || strings.Contains(body, bob.id) || strings.Contains(body, ann.id) {
+		if slices.ContainsFunc([]string{"bob", bob.id, ann.id}, func(name string) bool { return strings.Contains(body, name) }) {
 			t.Errorf("%s names a person: %s", route.Pattern, body)
 		}
 	}

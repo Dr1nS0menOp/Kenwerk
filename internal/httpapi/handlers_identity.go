@@ -155,11 +155,7 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loginByIP.giveBack(addressKey(meta.IP))
-	if err := s.startSession(w, r, token); err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
+	s.answerSignedIn(w, r, token, p.User)
 }
 
 func (s *Server) handleLoginPasskeyBegin(w http.ResponseWriter, r *http.Request) {
@@ -211,11 +207,7 @@ func (s *Server) handleLoginPasskeyFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.loginByIP.giveBack(addressKey(meta.IP))
-	if err := s.startSession(w, r, token); err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
+	s.answerSignedIn(w, r, token, p.User)
 }
 
 func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
@@ -288,13 +280,18 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		s.deps.Log.Error("oidc callback failed", "error", err, "request_id", RequestIDFrom(r.Context()))
 		http.Redirect(w, r, "/login?error=oidc_failed", http.StatusFound)
 	default:
-		if err := s.startSession(w, r, token); err != nil {
-			s.deps.Log.Error("ending the session before failed", "error", err, "request_id", RequestIDFrom(r.Context()))
-			http.Redirect(w, r, "/login?error=oidc_failed", http.StatusFound)
-			return
-		}
-		http.Redirect(w, r, "/", http.StatusFound)
+		s.finishProviderLogin(w, r, token)
 	}
+}
+
+// finishProviderLogin starts the session of a person the provider sent back.
+func (s *Server) finishProviderLogin(w http.ResponseWriter, r *http.Request, token string) {
+	if err := s.startSession(w, r, token); err != nil {
+		s.deps.Log.Error("ending the session before failed", "error", err, "request_id", RequestIDFrom(r.Context()))
+		http.Redirect(w, r, "/login?error=oidc_failed", http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
@@ -332,11 +329,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.loginByIP.giveBack(addressKey(metaFrom(r).IP))
-	if err := s.startSession(w, r, token); err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
+	s.answerSignedIn(w, r, token, p.User)
 }
 
 func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {

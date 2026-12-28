@@ -6,6 +6,7 @@ import { api, ApiError } from '../api';
 import { appearanceQuery } from '../appearance';
 import { safeReturnPath } from '../idle';
 import { provePasskey } from '../passkey';
+import { acceptSignIn } from '../person-cache';
 import { Link, navigate, useLocation } from '../router';
 import { Logo } from '../components/icons';
 import { Field } from '../components/ui';
@@ -111,7 +112,7 @@ export function LoginView() {
   const someHidden = !allWays && (!showPassword || !showPasskey || (oidc !== undefined && !showProvider));
 
   const done = async () => {
-    await client.invalidateQueries({ queryKey: ['me'] });
+    await acceptSignIn(client);
     navigate(safeReturnPath(location.searchParams.get('next')), true);
   };
 

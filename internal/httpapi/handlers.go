@@ -151,11 +151,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if err := s.startSession(w, r, token); err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User)})
+	s.answerSignedIn(w, r, token, p.User)
 }
 
 func identityKey(email string) string {
@@ -194,6 +190,15 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, token stri
 	}
 	s.setSessionCookie(w, token)
 	return nil
+}
+
+// answerSignedIn starts the session of a sign-in that succeeded and answers who signed in.
+func (s *Server) answerSignedIn(w http.ResponseWriter, r *http.Request, token string, u identity.User) {
+	if err := s.startSession(w, r, token); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(u)})
 }
 
 // fromCookie says that a request came with the session cookie of a browser, not with a token.
