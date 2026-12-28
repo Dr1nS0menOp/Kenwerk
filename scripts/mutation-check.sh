@@ -5842,6 +5842,8 @@ mutate "a read of the audit of a space leaves no event" internal/pages/lists.go 
   's.replace("c.Event(\"space.audit_viewed\", ", "c.Event(\"space.audit_listed\", ")' $app -run '^TestReadingTheAuditOfASpaceLeavesAnEvent$'
 mutate "public links made at the same moment fail" internal/sites/links.go \
   's.replace("SELECT pg_advisory_xact_lock(hashtextextended(\x27public_link:\x27 || $1::text, 0))", "SELECT $1::text")' $app -run '^TestPublicLinksMadeAtTheSameMomentLeaveOne$'
+mutate "a public link is not checked again once it is stored" internal/sites/links.go \
+  's.replace("return s.enforceLink(finish, l)", "return false, finish.Err()")' $app -run '^TestALinkOfAPageThatClosesMeanwhileIsNotLeftOpen$'
 mutate "the clean-up of public links takes the live ones" internal/sites/links.go \
   's.replace("return !live[hash] }", "return live[hash] }")' $app -run '^TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash$'
 mutate "a link of the previous release is known by its hash alone" internal/sites/links.go \
