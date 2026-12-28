@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -139,16 +141,23 @@ func NoteSharedIn(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, generation i
 	return err
 }
 
+// SharedBefore is the shared text of a page as a store of the shared draft finds it, and what that
+// draft has of it.
+type SharedBefore struct {
+	SharedText
+	// Taken is the generation of the shared text that the draft took in, or 0 for none.
+	Taken int
+	// Unpublished says whether a shared text holds words that are in no version.
+	Unpublished func(ctx context.Context, q db.Querier, pageID uuid.UUID, t SharedText) (bool, error)
+}
+
 // FollowTogether is Follow for a store of the shared draft of the editing service. Proposals that
 // were shared before the service was installed are in the shared text of the page and perhaps not
 // in the shared draft yet: they are not closed for being absent there. Once the shared draft has
 // taken every one of them, or they were decided, the shared text is given up, so there is one
-// text again (spec 105, section 2.12). It costs a page without a shared text one read by key.
-func FollowTogether(ctx context.Context, tx pgx.Tx, s Store) error {
-	shared, err := LockShared(ctx, tx, s.PageID)
-	if err != nil {
-		return err
-	}
+// text again (spec 105, section 2.12), unless it holds accepted words that the draft never took and
+// nobody published (D121). The caller read shared with LockShared, before it locked any proposal.
+func FollowTogether(ctx context.Context, tx pgx.Tx, s Store, shared SharedBefore) error {
 	if shared.Document == nil {
 		return Follow(ctx, tx, s)
 	}
@@ -156,20 +165,12 @@ func FollowTogether(ctx context.Context, tx pgx.Tx, s Store) error {
 	if err != nil {
 		return err
 	}
-	found := idSet(s.Found)
-	absent := map[uuid.UUID]bool{}
-	ids := []uuid.UUID{}
-	for _, p := range held {
-		if !found[p.ID] {
-			absent[p.ID] = true
-			ids = append(ids, p.ID)
-		}
-	}
+	absent := idsMissing(held, s.Found)
 	s.Elsewhere = func(id uuid.UUID) bool { return absent[id] }
 	if err := Follow(ctx, tx, s); err != nil {
 		return err
 	}
-	standings, err := Standings(ctx, tx, s.PageID, ids)
+	standings, err := Standings(ctx, tx, s.PageID, slices.Collect(maps.Keys(absent)))
 	if err != nil {
 		return err
 	}
@@ -178,9 +179,24 @@ func FollowTogether(ctx context.Context, tx pgx.Tx, s Store) error {
 			return nil
 		}
 	}
+	if kept, err := shared.wordsAreLeft(ctx, tx, s.PageID, len(held)); err != nil || kept {
+		return err
+	}
 	_, err = tx.Exec(ctx, `UPDATE page_proposal_texts SET document = NULL, title = '', generation = generation + 1, updated_at = now()
 		WHERE page_id = $1`, s.PageID)
 	return err
+}
+
+// wordsAreLeft says whether the shared text, whose proposals are all done with, holds words that
+// would be lost with it.
+func (b SharedBefore) wordsAreLeft(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, held int) (bool, error) {
+	if b.Taken == b.Generation {
+		return false, nil
+	}
+	if held == 0 {
+		return true, nil // only words that are in no version keep a text without a proposal
+	}
+	return b.Unpublished(ctx, tx, pageID, b.SharedText)
 }
 
 // IDsOf are the ids of proposals, in their order.
@@ -190,6 +206,13 @@ func IDsOf(list []document.Proposal) []uuid.UUID {
 		ids[i] = p.ID
 	}
 	return ids
+}
+
+// idsMissing are the ids of the proposals in a list that another list lacks.
+func idsMissing(from, in []document.Proposal) map[uuid.UUID]bool {
+	missing, known := idSet(from), idSet(in)
+	maps.DeleteFunc(missing, func(id uuid.UUID, _ bool) bool { return known[id] })
+	return missing
 }
 
 func idSet(list []document.Proposal) map[uuid.UUID]bool {

@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 import { api, type Json } from '../../api';
 import { Avatar } from '../ui';
 import { FORMAT_LEVEL, SUGGEST_SKIP } from './proposals';
-import { lacksShared, type SharedProposals } from './turns';
+import { isStillToTake, type SharedProposals } from './turns';
 
 const ACCESS_ENDED = 'access-ended';
 const TITLE_KEY = 'title';
@@ -19,6 +19,8 @@ const BASE_KEY = 'base';
 const REPLACED_KEY = 'replaced';
 // The private draft the shared one was filled from, by the moment it was last saved.
 const DRAFT_KEY = 'draft';
+// The generation of the shared text the draft took in, which the service hands to the server.
+const SHARED_KEY = 'shared';
 // The server takes no larger snapshot (internal/collab/snapshot.go).
 const MAX_SNAPSHOT_BYTES = 256 * 1024;
 // No version is 0: a publish that builds on it is refused once any version exists.
@@ -144,6 +146,19 @@ export interface SeedText {
   version: number;
   /** When the text is a private draft: the moment it was last saved. */
   draft?: string;
+  /** When the text is the one people shared before they edited together: its generation. */
+  shared?: number;
+}
+
+/** The generation of the shared text this draft took in, or undefined for none. */
+export const takenShared = (doc: Y.Doc): unknown => doc.getMap(META_KEY).get(SHARED_KEY);
+
+/**
+ * Notes that the shared text is in the draft, after its words are: noted before, a store in between would
+ * have the server give that text up.
+ */
+function noteTaken(doc: Y.Doc, generation: number | undefined) {
+  if (generation !== undefined) doc.getMap(META_KEY).set(SHARED_KEY, generation);
 }
 
 /** Whether the shared draft was filled from the private draft saved at that moment. */
@@ -164,6 +179,7 @@ export function seed(together: Together, editor: Editor, from: SeedText) {
   // The filling is nobody's edit: kept out of Undo, or an Undo within a moment would empty the
   // new shared draft for everyone, and never a proposal, also for someone suggesting.
   editor.chain().setMeta('addToHistory', false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();
+  noteTaken(together.doc, from.shared);
 }
 
 /**
@@ -177,20 +193,23 @@ export function replaceShared(together: Together, editor: Editor, from: SeedText
   noteSharedBase(together.doc, from.version);
   if (from.title) writeSharedTitle(together, from.title);
   editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();
+  noteTaken(together.doc, from.shared);
 }
 
 /**
- * Puts the shared proposals in the place of the shared draft. It reads them anew: since the editor
- * opened, someone else may have brought them in, decided some and typed on, and then it does nothing.
+ * Puts the shared text in the place of the shared draft. It reads it anew: since the editor opened,
+ * someone else may have brought it in, decided some proposals and typed on, and then it does nothing.
  */
 export async function bringSharedIn(
   together: Together,
   editor: Editor,
   read: () => Promise<SharedProposals>,
 ) {
-  const { document, title, base_version: version } = await read();
-  if (editor.isDestroyed || !document || !lacksShared(editor.getJSON() as Json, document)) return;
-  replaceShared(together, editor, { document, title, version });
+  const shared = await read();
+  const { document, title, base_version: version, generation } = shared;
+  if (editor.isDestroyed || !document) return;
+  if (!isStillToTake(editor.getJSON() as Json, shared, takenShared(together.doc))) return;
+  replaceShared(together, editor, { document, title, version, shared: generation });
 }
 
 /**
