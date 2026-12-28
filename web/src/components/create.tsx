@@ -121,22 +121,38 @@ export function NewPostDialog({ space, onClose }: { space: Space; onClose: () =>
   );
 }
 
-/** A database: it has its grid from the start, so the editor opens on it. */
-export function NewDatabaseDialog({
-  space,
-  parent,
-  onClose,
-}: {
+/** What a dialog that makes an item under a page or at the top of a space needs. */
+interface NewItem {
   space: Space;
   parent: string | null;
   onClose: () => void;
-}) {
+}
+
+/** A database: it has its grid from the start, so the editor opens on it. */
+export function NewDatabaseDialog(item: NewItem) {
+  const { t } = useTranslation();
+  return <NewSurfaceDialog {...item} kind="database" heading={t('sheet.new')} />;
+}
+
+/** A whiteboard: an empty board, open to draw on. */
+export function NewWhiteboardDialog(item: NewItem) {
+  const { t } = useTranslation();
+  return <NewSurfaceDialog {...item} kind="whiteboard" heading={t('createMenu.newWhiteboard')} />;
+}
+
+/** An item that is there at once and opens for editing, with a title and nothing else to choose. */
+function NewSurfaceDialog({
+  space,
+  parent,
+  onClose,
+  kind,
+  heading,
+}: NewItem & { kind: 'database' | 'whiteboard'; heading: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [title, setTitle] = useState('');
   const create = useMutation({
-    mutationFn: () =>
-      api.post<Page>('/pages', { space_id: space.id, parent_id: parent, title, kind: 'database' }),
+    mutationFn: () => api.post<Page>('/pages', { space_id: space.id, parent_id: parent, title, kind }),
     onSuccess: async (p) => {
       await client.invalidateQueries({ queryKey: ['tree', space.id] });
       onClose();
@@ -145,7 +161,7 @@ export function NewDatabaseDialog({
   });
   const start = useOneAtATime(create.mutate);
   return (
-    <Dialog title={t('sheet.new')} onClose={onClose}>
+    <Dialog title={heading} onClose={onClose}>
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
