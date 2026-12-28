@@ -20,6 +20,8 @@ docker compose up -d --build --wait
 docker compose logs kenwerk | grep 'first setup'
 ```
 
+`--wait` returns once Kenwerk answers. The first start makes the database and its tables, which takes seconds on most machines and a few minutes on a slow one; until then the server says that it waits for the backup service.
+
 The build reads the version that `kenwerk version` prints from the git checkout. Where the sources are copied without `.git`, set `KENWERK_VERSION`, and `KENWERK_BUILD_DATE` as `2026-12-24`, before the build; without both, the version is `dev`.
 
 Open the address in that log line, `/setup`, and enter its code. The setup screen makes the first administrator, takes the name of the company or person the instance is for, and sets the default time zone. Then it asks for a passkey.

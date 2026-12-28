@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a new installation with Docker Compose reported a failure (wave FX54)
+- `docker compose up -d --wait` on a new installation ended with "container is unhealthy", although Kenwerk came up a moment later. While the backup service was still making the tables, the server stopped and started again a few times. It now waits until the tables are ready
+- On a slow machine the same command gave up before the tables were ready, or let Kenwerk start before the database took connections. Both now get the time they need
+- When the backup service was stopped just before it gave the server its rights on the tables, it never gave them. It now does so within a minute of starting again
+- `kenwerk user create-admin`, run at that moment, says to wait for the backup service instead of showing a database error
+- Upgrade impact: take the new `compose.yaml` along to get the better check of the database; Compose then recreates its container once. In the first three minutes after a start, `docker compose ps` shows a server that waits before an upgrade as starting, and after that as unhealthy
+
 ### Fixed: what is typed while a form is being saved (wave ET2)
 - What you typed in the contact page, the header and footer, the general settings, the export settings, your notification settings or the form of an AI or a Nextcloud while the save before it was still on its way was lost. It now stays in the form
 - Upgrade impact: none

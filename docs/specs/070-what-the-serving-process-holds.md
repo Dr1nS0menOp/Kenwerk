@@ -46,15 +46,18 @@ What the application role may still do is unchanged, except that it may only rea
     - The page names the fix: `docker compose up -d --build backup`, and `docker compose logs backup` for the reason.
     - When the backup check would refuse the upgrade, the page names that kind too.
     - While `migrations` is the only kind, the node looks again every 5 seconds instead of every minute, so a new installation is up within seconds of the backup service migrating it.
+    - The application role gets its rights after the last migration, so while a new database is being migrated the server may not read the table of migrations yet. It waits then in the same way (wave FX54).
+    - The health check gives a server three minutes before a failure counts, so `docker compose up --wait` waits for the first migration run on a slow machine too.
   - A node that has no owner address and does not migrate on start leaves contract migrations to whoever migrates.
 - **Backup service.** Every round of its loop, at most a minute apart, it first runs `kenwerk worker migrate`:
   - with expand migrations pending, the checks of `kenwerk migrate` (the backup rule of ADR-040 and ADR-042, and the upgrade marker), then the migrations, the session defaults and the grants of the application role;
   - with contract migrations pending, the rule the server's worker used until now: every live node knows them, and the newest has run for `KENWERK_CONTRACT_GRACE`. Each is recorded as `system.contract_migrated`;
-  - otherwise nothing, in two indexed reads.
+  - with nothing to migrate and a table that the application role may not read, the grants again: an earlier round stopped before it gave them (wave FX54);
+  - otherwise nothing, in two indexed reads and one of the catalogue.
   - On a refusal it logs the reason and tries again next round; the backups go on.
 - **Command line.** In a container without the owner address, `kenwerk migrate` and `kenwerk user create-admin` do not try to migrate as the application role.
   - `migrate` says in one sentence where to run it: in the backup service.
-  - `create-admin` refuses a database that is not migrated yet, and says to wait for the backup service.
+  - `create-admin` refuses a database that is not migrated yet, or on which the application role has no rights yet, and says to wait for the backup service.
 
 ### An installation that keeps its old `compose.yaml`
 
@@ -173,6 +176,7 @@ The application role may still insert or change rows in `ops.restores`, but noth
 ## Acceptance criteria
 
 - [x] A server with only the application role's address and `MIGRATE_ON_START=false` waits on an unmigrated database with the kind `migrations`, and serves once the backup service migrated it.
+- [x] The same server waits, and does not stop, while the backup service is migrating a new database and has not given it its rights (wave FX54).
 - [x] `kenwerk worker migrate` applies expand migrations with the backup check and the grants, and contract migrations after the grace period, recording each.
 - [x] A server without the owner's address runs no contract migration.
 - [x] An old layout, where the server holds both addresses, keeps migrating as before.
