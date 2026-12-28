@@ -3660,6 +3660,8 @@ mutate "a ticket's signature is not checked" internal/collab/ticket.go \
   's.replace("if !hmac.Equal(got, want) {", "if len(got) \x3c 0 \x26\x26 !hmac.Equal(got, want) {")' ./internal/collab/ -run '^(TestATicketWithAnotherPersonInItIsRefused|TestATicketFromAnotherKeyIsRefused)$'
 mutate "an expired ticket is taken" internal/collab/ticket.go \
   's.replace("if err != nil || !now.Before(t.Expires) {", "if err != nil {")' ./internal/collab/ -run TestATicketPastItsExpiryIsRefused
+mutate_collab "the service accepts another spelling of a page id" access.mjs \
+  's.replace("if (!isPageId(pageId)) return null;", "")' access.test.mjs
 mutate_collab "the service asks without a ticket" access.mjs \
   's.replace("if (!ticket) return null;", "")' access.test.mjs
 mutate_collab "the service takes a yes without a new ticket" access.mjs \
