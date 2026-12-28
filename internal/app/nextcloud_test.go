@@ -383,24 +383,27 @@ func TestLoggingOutEndsARoundTripThroughNextcloud(t *testing.T) {
 // root and without a domain, so a neighbouring site cannot set it. On plain http the prefix
 // cannot work, and the cookie still lives at the root.
 func TestTheNextcloudFlowCookieIsAHostCookieOnHTTPS(t *testing.T) {
-	flowCookie := func(public string) *http.Cookie {
-		e := newEnvWith(t, func(c *config.Config) { c.PublicURL, _ = url.Parse(public) })
-		resp, _ := e.do(noRedirect(), "GET", nextcloud.CallbackPath+"?state=x&code=y", "")
-		for _, c := range resp.Cookies() {
-			if strings.Contains(c.Name, "nextcloud_flow") {
-				return c
-			}
-		}
-		t.Fatalf("%s: the return set no flow cookie", public)
-		return nil
-	}
-	c := flowCookie("https://wiki.example.com")
+	c := nextcloudFlowCookie(t, "https://wiki.example.com")
 	if c.Name != "__Host-kenwerk_nextcloud_flow" || !c.Secure || c.Path != "/" || c.Domain != "" || !c.HttpOnly {
 		t.Fatalf("on https: %+v", c)
 	}
-	if c := flowCookie("http://localhost"); c.Name != "kenwerk_nextcloud_flow" || c.Secure || c.Path != "/" {
+	if c := nextcloudFlowCookie(t, "http://localhost"); c.Name != "kenwerk_nextcloud_flow" || c.Secure || c.Path != "/" {
 		t.Fatalf("on http: %+v", c)
 	}
+}
+
+// nextcloudFlowCookie gives the flow cookie that a return from Nextcloud sets on an installation at public.
+func nextcloudFlowCookie(t *testing.T, public string) *http.Cookie {
+	t.Helper()
+	e := newEnvWith(t, func(c *config.Config) { c.PublicURL, _ = url.Parse(public) })
+	resp, _ := e.do(noRedirect(), "GET", nextcloud.CallbackPath+"?state=x&code=y", "")
+	for _, c := range resp.Cookies() {
+		if strings.Contains(c.Name, "nextcloud_flow") {
+			return c
+		}
+	}
+	t.Fatalf("%s: the return set no flow cookie", public)
+	return nil
 }
 
 // Adding, changing and removing the connection need a login of the last minutes as well as the
