@@ -9704,6 +9704,10 @@ mutate "signing in leaves the session the browser held open" internal/httpapi/ha
   's.replace("p != nil && fromCookie(p) {", "p != nil && fromCookie(p) && false {")' ./internal/app/ -run '^TestSigningInEndsTheSessionTheBrowserHeld$'
 mutate "a password that still needs a second factor signs the person before out" internal/httpapi/handlers.go \
   's.replace("\t\ts.loginByIP.giveBack(keys.address)\n\t\twriteJSON", "\t\ts.loginByIP.giveBack(keys.address)\n\t\tif p := PrincipalFrom(r.Context()); p != nil {\n\t\t\t_ = s.endSession(r, *p)\n\t\t}\n\t\twriteJSON")' ./internal/app/ -run '^TestASignInThatStillWaitsForItsSecondFactorEndsNoSession$'
+mutate "a passkey instead of a password leaves the session before open" internal/httpapi/handlers_identity.go \
+  's.replace(/(FinishPasskeyLogin[\s\S]*?)s\.answerSignedIn\(w, r, token, p\.User\)/, "$1s.setSessionCookie(w, token)\n\twriteJSON(w, http.StatusOK, map[string]any{\"user\": toUserJSON(p.User)})")' ./internal/app/ -run '^TestSigningInWithAPasskeyEndsTheSessionTheBrowserHeld$'
+mutate "a passkey after the password leaves the session before open" internal/httpapi/handlers_identity.go \
+  's.replace(/(CompleteMFAPasskey[\s\S]*?)s\.answerSignedIn\(w, r, token, p\.User\)/, "$1s.setSessionCookie(w, token)\n\twriteJSON(w, http.StatusOK, map[string]any{\"user\": toUserJSON(p.User)})")' ./internal/app/ -run '^TestSigningInWithAPasskeyEndsTheSessionTheBrowserHeld$'
 mutate "a tab of one person is answered for the next" internal/httpapi/same_person.go \
   's.replace("if stated != p.User.ID.String() {", "if stated != p.User.ID.String() && false {")' ./internal/app/ -run '^TestNothingOfATabIsStoredForTheNextPerson$'
 mutate "a new route answers a tab of another person" internal/httpapi/same_person.go \

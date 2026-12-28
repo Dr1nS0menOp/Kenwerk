@@ -3,8 +3,12 @@
 package app_test
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
@@ -99,5 +103,57 @@ func TestSigningInThroughTheProviderEndsTheSessionTheBrowserHeld(t *testing.T) {
 	e.do(c, "GET", "/api/v1/auth/oidc/callback?state=forged&code=x", "")
 	if resp, _ := e.do(c, "GET", "/api/v1/me", ""); resp.StatusCode != http.StatusOK {
 		t.Fatalf("a refused return of the provider ended the session: %d", resp.StatusCode)
+	}
+}
+
+// withPerson adds to the answer of a passkey whose it is, as a device does when no email was typed.
+func withPerson(t *testing.T, answer json.RawMessage, personID string) json.RawMessage {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal(answer, &out); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.MustParse(personID)
+	out["response"].(map[string]any)["userHandle"] = base64.RawURLEncoding.EncodeToString(id[:])
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestSigningInWithAPasskeyEndsTheSessionTheBrowserHeld(t *testing.T) {
+	const alone, second = "/api/v1/auth/passkey", "/api/v1/auth/login/passkey"
+	for name, route := range map[string]string{"instead of a password": alone, "after the password": second} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ann := e.user("ann@example.com", identity.PermUseProduct)
+			bob := e.user("bob@example.com", identity.PermUseProduct)
+			key := e.addSoftPasskey(bob)
+			answer := map[string]any{}
+			if route == second {
+				_, step := passwordLogin(t, e, ann.c, bob.email)
+				answer["mfa_token"] = step.MFAToken
+			}
+			begun := ann.ok("POST", route+"/begin", answer)
+			answer["token"], answer["response"] = begun["token"], json.RawMessage("{}")
+			ann.want(http.StatusUnauthorized, "POST", route+"/finish", answer)
+			if n := sessionsOf(ann); n != 1 {
+				t.Fatalf("ann has %d sessions after a passkey that was refused, want 1", n)
+			}
+
+			delete(answer, "token")
+			delete(answer, "response")
+			begun = ann.ok("POST", route+"/begin", answer)
+			answer["token"] = begun["token"]
+			answer["response"] = withPerson(t, key.assert(t, begun["options"].(map[string]any), true), bob.id)
+			ann.ok("POST", route+"/finish", answer)
+			if sessions, logouts := sessionsOf(ann), logoutsOf(ann); sessions != 0 || logouts != 1 {
+				t.Fatalf("ann has %d sessions and %d logouts, want 0 and 1", sessions, logouts)
+			}
+			if me := ann.ok("GET", "/api/v1/me", nil)["user"].(map[string]any); me["id"] != bob.id {
+				t.Fatalf("the browser is signed in as %v, want bob", me["id"])
+			}
+		})
 	}
 }
