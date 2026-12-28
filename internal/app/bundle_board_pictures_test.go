@@ -29,18 +29,23 @@ func importRows(e *env) int {
 	return n
 }
 
+// bundledPage and bundledVersion are what these tests read of a page in a bundle.
+type bundledPage struct {
+	Kind     string           `json:"kind"`
+	Versions []bundledVersion `json:"versions"`
+}
+
+type bundledVersion struct {
+	Number   int             `json:"number"`
+	Document json.RawMessage `json:"document"`
+}
+
 // bundleWithPicturesIn makes a bundle of the space of s, and fails unless exactly the versions named
 // hold the picture of boardWithPicture. Without this an import of no picture would pass for one.
 func (s *scannerSetup) bundleWithPicturesIn(versions ...int) []byte {
 	s.t.Helper()
 	bundle := bundleOf(s.t, s.owner, s.space)
-	var pages []struct {
-		Kind     string `json:"kind"`
-		Versions []struct {
-			Number   int             `json:"number"`
-			Document json.RawMessage `json:"document"`
-		} `json:"versions"`
-	}
+	var pages []bundledPage
 	if err := json.Unmarshal([]byte(zipNames(s.t, bundle)["pages.json"]), &pages); err != nil {
 		s.t.Fatal(err)
 	}
