@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -47,5 +48,30 @@ func TestAnAssistantDecidesThroughMCPOnceItsPersonApproves(t *testing.T) {
 	p.bruno.approve(id, map[string]any{})
 	if text, failed := c.call("get_pending_action", map[string]any{"pending_action_id": id}); !failed || !strings.Contains(text, "proposal_closed") {
 		t.Fatalf("the outcome of a decision that no longer fits: %v %s", failed, text)
+	}
+}
+
+func TestAssistantsAreOfferedTheToolsForProposalsOnlyWhileSuggestModeIsOn(t *testing.T) {
+	e := newEnv(t)
+	owner, _, _, _ := e.team("SUG")
+	token := assistantToken(owner, []string{"content:read", "content:write"}, "")
+	tools := []string{"list_proposals", "get_page_with_proposals", "decide_proposals"}
+	offered := func() []string {
+		resp, out := e.postMCP(e.client(), toolsListBody, "Authorization", "Bearer "+token)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(out, `"create_page"`) {
+			t.Fatalf("the list of tools: %d %s", resp.StatusCode, out)
+		}
+		return slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return !strings.Contains(out, `"`+name+`"`) })
+	}
+	turn := func(on string) {
+		e.sql(`UPDATE settings SET value = jsonb_set(value, '{on}', '` + on + `') WHERE key = 'experimental'`)
+	}
+	turn(`["whiteboards"]`)
+	if got := offered(); len(got) != 0 {
+		t.Errorf("while suggest mode is off %v are offered", got)
+	}
+	turn(`["whiteboards", "suggest_mode"]`)
+	if got := offered(); !slices.Equal(got, tools) {
+		t.Errorf("while suggest mode is on %v are offered", got)
 	}
 }
