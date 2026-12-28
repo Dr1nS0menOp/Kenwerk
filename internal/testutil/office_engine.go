@@ -64,6 +64,9 @@ func NewOfficeEngine(t *testing.T) *OfficeEngine {
 		answer(w, r)
 	})
 	mux.HandleFunc("POST /office-engine/browser/0123abcd/cool.html", e.openPage)
+	mux.HandleFunc("GET /office-engine/cool/{document}/download/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("a file the engine made"))
+	})
 	e.server = httptest.NewServer(mux)
 	t.Cleanup(e.server.Close)
 	return e

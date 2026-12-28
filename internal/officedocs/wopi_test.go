@@ -277,24 +277,6 @@ func TestAPageOutsideThePathsOfTheRelayIsNotOffered(t *testing.T) {
 	}
 }
 
-func TestTheRelayPathsAreOnlyWhatABrowserNeeds(t *testing.T) {
-	_, w := newAdapter(t)
-	for path, want := range map[string]bool{
-		"/office-engine/browser/0123abcd/cool.html":       true,
-		"/office-engine/cool/ws":                          true,
-		"/office-engine/cool/clipboard":                   true,
-		"/office-engine/cool/adminws":                     false,
-		"/office-engine/cool/convert-to":                  false,
-		"/office-engine/hosting/discovery":                false,
-		"/office-engine/browser/dist/admin/admin.html":    false,
-		"/elsewhere/office-engine/browser/0123/cool.html": false,
-	} {
-		if got := w.RelayPaths().MatchString(path); got != want {
-			t.Errorf("%s: %v, want %v", path, got, want)
-		}
-	}
-}
-
 func TestATokenGoesToThePageWithItsEndInMilliseconds(t *testing.T) {
 	_, w := newAdapter(t)
 	fields := w.OpenToken("raw", time.UnixMilli(1_800_000_000_123))

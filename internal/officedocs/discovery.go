@@ -116,7 +116,7 @@ func (in discoveryXML) pages() map[engineAction]string {
 			continue
 		}
 		// The engine writes the host it was asked under, which no browser reaches: only the path counts.
-		if u, err := url.Parse(a.Address); err == nil && relayPaths.MatchString(u.EscapedPath()) {
+		if u, err := url.Parse(a.Address); err == nil && editorPage.MatchString(u.EscapedPath()) {
 			pages[engineAction{extension: a.Extension, mode: mode}] = u.EscapedPath() + "?" + withSeparator(u.RawQuery)
 		}
 	}

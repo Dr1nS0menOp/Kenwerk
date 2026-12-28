@@ -60,6 +60,8 @@ type token struct {
 	expired bool
 	// ended says the file has another name in the engine now: its session was ended.
 	ended bool
+	// closing says its person left the file: the engine may still save with it, nobody opens with it.
+	closing bool
 }
 
 // fileName is what the engine calls the file of the token. Everyone on the file as it is shares one
@@ -292,7 +294,7 @@ func (s *Service) CloseItem(ctx context.Context, p identity.Principal, meta iden
 }
 
 const lookUpSQL = `SELECT t.id, t.user_id, t.session_id, t.attachment_id, t.file_id, COALESCE(t.viewed_version, 0), t.mode,
-		t.expires_at <= now(), s.file_id IS DISTINCT FROM t.file_id
+		t.expires_at <= now(), s.file_id IS DISTINCT FROM t.file_id, t.closing
 	FROM office_tokens t LEFT JOIN office_sessions s ON s.attachment_id = t.attachment_id WHERE t.token_hash = $1`
 
 // findToken looks a token up; false means Kenwerk never made it, or has forgotten it.
@@ -302,7 +304,7 @@ func (s *Service) findToken(ctx context.Context, raw string) (token, bool, error
 	}
 	var t token
 	err := s.pool.QueryRow(ctx, lookUpSQL, hashOf(raw)).Scan(&t.id, &t.userID, &t.sessionID, &t.attachmentID, &t.fileID, &t.viewedVersion,
-		&t.mode, &t.expired, &t.ended)
+		&t.mode, &t.expired, &t.ended, &t.closing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return token{}, false, nil
 	}
