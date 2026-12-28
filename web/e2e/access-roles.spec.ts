@@ -145,6 +145,25 @@ test('the name of the person who gets a role can be read beside the choice of th
   expect(Math.round(lines)).toBe(1);
 });
 
+test('the people of a space fit on a phone', async ({ page, browser }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const space = await newSpace(page, 'People on a phone');
+  const name = unique('reader');
+  const id = await createNamedUser(browser, `${name}@example.com`, name);
+  await grant(page, space.id, { type: 'user', id }, EDITOR);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`/spaces/${space.key}/settings?section=people`);
+  const row = page.locator('.member-row').filter({ hasText: name });
+  await expect(row.getByRole('button', { name: 'Remove access' })).toBeVisible();
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(sideways).toBe(0);
+  // The name keeps the first line for itself, and is not squeezed by the choice beside it.
+  const width = await row.locator('.member-text').evaluate((e) => e.getBoundingClientRect().width);
+  expect(width).toBeGreaterThan(200);
+});
+
 test('a combination without a name shows as it is, and an administrator names it', async ({
   page,
   browser,
