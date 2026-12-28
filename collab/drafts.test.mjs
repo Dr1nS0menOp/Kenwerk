@@ -21,7 +21,7 @@ const typing = (service) => service.calls.stores.filter((body) => !('decision' i
 const storedWords = (service) => wordsOf(documentOf(service.stored.get(PAGE)));
 const inMemory = (service) => service.hocuspocus.documents.get(PAGE);
 /** An assertion on the document itself would, when it fails, compare all of it for minutes. */
-const isInMemory =(service) => service.hocuspocus.documents.has(PAGE);
+const isInMemory = (service) => service.hocuspocus.documents.has(PAGE);
 
 /** A service whose page has a stored draft with the words "old". */
 async function withDraft(t, options) {
@@ -38,11 +38,19 @@ async function withUnstoredTyping(t, options) {
   const browser = service.browse(PAGE, 'writer');
   await until(() => browser.synced);
   browser.type('typed');
+  await until(() => wordsOf(inMemory(service)).includes('typed'));
+  void storeNow(service);
   await until(() => typing(service).length > 0);
   browser.leave();
   await until(() => inMemory(service).connections.size === 0);
   return service;
 }
+
+const STORE = `onStoreDocument-${PAGE}`;
+const isPlanned = (service) => service.hocuspocus.debouncer.isDebounced(STORE);
+/** Runs a planned store now. With LATER no other one ever comes, however slow the computer is. */
+const storeNow = (service) => service.hocuspocus.debouncer.executeNow(STORE);
+const LATER = { debounce: 60_000, maxDebounce: 60_000 };
 
 /** Holds up every store until `go` is called with the status to answer. */
 function holdStores(service) {
@@ -255,9 +263,9 @@ test('a text that is refused after it was read is not decided on', async (t) => 
 });
 
 test('a text refused just before a decision leaves memory, also while its next try is planned', async (t) => {
-  const service = await withUnstoredTyping(t, { save: { debounce: 400, maxDebounce: 400 } });
+  const service = await withUnstoredTyping(t, { save: LATER });
   const draft = await service.read(PAGE);
-  await until(() => service.hocuspocus.debouncer.isDebounced(`onStoreDocument-${PAGE}`));
+  await until(() => isPlanned(service));
   service.answerTo.store = async () => 422;
   assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'changed');
   service.answerTo.store = async () => 204;
@@ -265,6 +273,8 @@ test('a text refused just before a decision leaves memory, also while its next t
   await until(() => next.synced);
   assert.deepEqual(next.words(), ['old']);
   next.type('honest');
+  await until(() => wordsOf(inMemory(service)).includes('honest'));
+  void storeNow(service);
   await until(() => storedWords(service).length === 2);
   assert.deepEqual(storedWords(service), ['old', 'honest']);
 });
@@ -505,7 +515,7 @@ test('typing that cannot be stored stops the decision and is tried again', async
 });
 
 test('a store of typing that gets no answer in time stops the decision', async (t) => {
-  const service = await withUnstoredTyping(t, { save: { debounce: 400, maxDebounce: 400 } });
+  const service = await withUnstoredTyping(t, { save: LATER });
   const draft = await service.read(PAGE);
   service.answerTo.store = () => new Promise(() => {});
   assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'failed');
@@ -513,19 +523,26 @@ test('a store of typing that gets no answer in time stops the decision', async (
   assert.deepEqual(wordsOf(inMemory(service)), ['old', 'typed']);
 });
 
-test('a decision that failed is never stored by a try that was planned before it', async (t) => {
-  // The tries of the typing are planned later than the decision takes, so one is waiting when it comes.
-  const service = await withUnstoredTyping(t, { save: { debounce: 1_500, maxDebounce: 1_500 } });
+test('a store of a decision that gets no answer ends in time, and the old text comes back', async (t) => {
+  const service = await withDraft(t);
   const draft = await service.read(PAGE);
-  const planned = () => service.hocuspocus.debouncer.isDebounced(`onStoreDocument-${PAGE}`);
-  await until(planned);
+  service.answerTo.store = () => new Promise(() => {});
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'failed');
+  assert.equal(decisions(service).length, 1);
+  assert.deepEqual((await service.read(PAGE)).document, pageOf('old'));
+});
+
+test('a decision that failed is never stored by a try that was planned before it', async (t) => {
+  const service = await withUnstoredTyping(t, { save: LATER });
+  const draft = await service.read(PAGE);
+  await until(() => isPlanned(service));
   let wasPlanned;
   let next;
   service.answerTo.store = async (body) => {
     if (!('decision' in body)) return 204;
     next = service.browse(PAGE, 'next');
     await until(() => service.calls.authorized.length === 2);
-    wasPlanned = planned();
+    wasPlanned = isPlanned(service);
     return 503;
   };
   assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'failed');
@@ -533,30 +550,28 @@ test('a decision that failed is never stored by a try that was planned before it
   // This one waited at the door, and must not go on with the decided text.
   await until(() => next.synced);
   assert.deepEqual(next.words(), ['old', 'typed']);
-  service.answerTo.store = async () => 204;
-  const sent = service.calls.stores.length;
-  await wait(1_700);
-  assert.equal(service.calls.stores.length, sent);
+  assert.equal(isPlanned(service), false);
+  assert.equal(decisions(service).length, 1);
   assert.deepEqual(storedWords(service), ['old', 'typed']);
 });
 
 test('a decision that failed is never stored by a try that waited for its turn', async (t) => {
-  const service = await withUnstoredTyping(t);
+  const service = await withUnstoredTyping(t, { save: LATER });
   const draft = await service.read(PAGE);
-  let waited = false;
+  await until(() => isPlanned(service));
+  let turn;
   service.answerTo.store = async (body) => {
     if (!('decision' in body)) return 204;
-    // The planned try has come by now, and waits until the replace is over.
-    await until(() => service.hocuspocus.debouncer.isCurrentlyExecuting(`onStoreDocument-${PAGE}`));
-    waited = true;
+    // The planned try comes now, and waits until the replace is over.
+    turn = storeNow(service);
+    await until(() => service.hocuspocus.debouncer.isCurrentlyExecuting(STORE));
     return 503;
   };
   assert.equal(await service.replace(PAGE, draft, pageOf('decided')), 'failed');
-  assert.equal(waited, true);
   assert.equal(isInMemory(service), false);
   service.answerTo.store = async () => 204;
   const sent = service.calls.stores.length;
-  await wait(PAST_EVERY_STORE_MS);
+  await turn;
   assert.equal(service.calls.stores.length, sent);
   assert.deepEqual(storedWords(service), ['old', 'typed']);
 });
@@ -661,9 +676,15 @@ const LARGE = {
   '8,000 blocks with other words': [8_000, (at) => [`word ${at} one`], (at) => [`other ${at + 1e6} text`]],
   '20,000 blocks with other words': [20_000, (at) => [`word ${at} one`], (at) => [`other ${at + 1e6} text`]],
   '20,000 blocks with a rejected insertion': [20_000, (at) => [`word ${at}`, 'added', 'end'], (at) => [`word ${at}`, 'end']],
+  '14,000 blocks in the place of 50 texts of 400 pieces': [
+    50,
+    () => Array.from({ length: 400 }, (_, at) => (at % 2 ? 'added' : `piece ${at}`)),
+    (at) => [`line ${at}`],
+    14_000,
+  ],
 };
 
-for (const [name, [count, before, after]] of Object.entries(LARGE)) {
+for (const [name, [count, before, after, countAfter = count]] of Object.entries(LARGE)) {
   testWithoutLimit(`the service goes on beside a decision about ${name}`, { timeout: 60_000 }, async (t) => {
     const block = (texts) => ({
       type: 'paragraph',
@@ -673,14 +694,14 @@ for (const [name, [count, before, after]] of Object.entries(LARGE)) {
         ...(text === 'added' ? { marks: [{ type: 'proposedInsertion', attrs: { id: 'p1', by: 'ann' } }] } : {}),
       })),
     });
-    const large = (textsAt) => ({ type: 'doc', content: Array.from({ length: count }, (_, at) => block(textsAt(at))) });
+    const large = (length, textsAt) => ({ type: 'doc', content: Array.from({ length }, (_, at) => block(textsAt(at))) });
     const times = { load: 20_000, turn: 20_000, typing: 20_000, decision: 20_000 };
-    const service = await withDraft(t, { times });
+    const service = await withDraft(t, { times, patience: 50_000 });
     const document = new Y.Doc();
-    replaceText(document, large(before), { parts: Infinity, work: Infinity });
+    replaceText(document, large(count, before), { parts: Infinity, work: Infinity });
     service.stored.set(PAGE, Buffer.from(Y.encodeStateAsUpdate(document)));
     const draft = await service.read(PAGE);
-    const asked = large(after);
+    const asked = large(countAfter, after);
     let result;
     const standstill = await longestStandstill(async () => {
       result = await service.replace(PAGE, draft, asked);
