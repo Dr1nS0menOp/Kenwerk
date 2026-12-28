@@ -867,6 +867,10 @@ func storeRollback(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site, nu
 	if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'live' WHERE site_id = $1 AND number = $2`, v.ID, number); err != nil {
 		return err
 	}
+	// The person chose this build over one that is still being made, which may not take its place.
+	if _, err := tx.Exec(ctx, `UPDATE public_site_builds SET state = 'failed', finished_at = now() WHERE site_id = $1 AND state = 'building'`, v.ID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE public_sites SET live_build = $2, updated_at = now() WHERE id = $1`, v.ID, number); err != nil {
 		return err
 	}

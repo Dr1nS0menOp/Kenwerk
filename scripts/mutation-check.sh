@@ -5906,6 +5906,8 @@ mutate "a file deleted for good stays under a link of the previous release" inte
   's.replace("AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named", "AND false AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a public link keeps no list of its files" internal/sites/links.go \
   's.replace("hashOfToken(token), c.UserID, l.files)", "hashOfToken(token), c.UserID, map[uuid.UUID]int{})")' $app -run '^TestTheNextCheckFindsAFileThatWasDeletedForGood$'
+mutate "a build undoes the choice of an earlier one" internal/sites/build.go \
+  's.replace("AND state = \x27building\x27`, v.ID)", "AND state = \x27building\x27 AND false`, v.ID)")' $app -run '^TestARollbackHoldsAgainstABuildThatBeganBefore$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \

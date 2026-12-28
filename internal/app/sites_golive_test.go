@@ -233,6 +233,27 @@ func TestARollbackDoesNotUndoAWithdrawalOfThatMoment(t *testing.T) {
 	}
 }
 
+func TestARollbackHoldsAgainstABuildThatBeganBefore(t *testing.T) {
+	s := siteSetup(t)
+	s.choose(s.home)
+	s.publish()
+	s.publish()
+	s.asksForABuild()
+	s.holding("file_quarantine", s.runBuilds, func() {
+		s.owner.want(http.StatusNoContent, "POST", "/api/v1/sites/"+s.site+"/rollback", map[string]any{"number": 1})
+	})
+	if n := s.count(`SELECT live_build FROM public_sites WHERE id = $1`, s.site); n != 1 {
+		t.Fatalf("build %d is live, and the person chose build 1", n)
+	}
+	if exists(t, filepath.Join(s.target(), "builds", "3")) {
+		t.Error("the build that was dropped left its files")
+	}
+	s.publish()
+	if n := s.count(`SELECT live_build FROM public_sites WHERE id = $1`, s.site); n != 4 {
+		t.Fatalf("build %d is live after a new choice to publish, want 4", n)
+	}
+}
+
 func TestABuildThatCannotBeStoredLeavesTheSiteOnRecord(t *testing.T) {
 	s := siteSetup(t)
 	s.choose(s.home)
