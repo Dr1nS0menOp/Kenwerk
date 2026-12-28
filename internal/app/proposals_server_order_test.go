@@ -98,8 +98,16 @@ func (i installation) besideDecisions(service *editingService, marks []proposalM
 			requests[what] = append(requests[what], request)
 		}
 	}
-	requests["the trash"] = append(requests["the trash"], send(i.owner, "DELETE", page, nil))
-	requests["back from the trash"] = append(requests["back from the trash"], send(i.owner, "POST", "/api/v1/trash/"+i.page+"/restore", map[string]any{}))
+	requests["the trash and back"] = append(requests["the trash and back"], func() (int, string) {
+		if status, out := i.owner.do("DELETE", page, nil); status >= http.StatusBadRequest {
+			return status, out
+		}
+		var item string
+		if err := i.e.app.Pool().QueryRow(i.e.t.Context(), "SELECT id::text FROM trash_items WHERE object_id = $1", i.page).Scan(&item); err != nil {
+			return http.StatusInternalServerError, err.Error()
+		}
+		return i.owner.do("POST", "/api/v1/trash/"+item+"/restore", map[string]any{})
+	})
 	return requests
 }
 
@@ -122,6 +130,9 @@ func TestDecisionsByTheServerRunBesideEverythingElseOnAPage(t *testing.T) {
 	unreachable := 0
 	for _, a := range got {
 		if a.status == http.StatusInternalServerError || strings.Contains(a.out, `"code":"internal`) {
+			t.Errorf("%s: %d %s", a.what, a.status, a.out)
+		}
+		if a.what == "the trash and back" && a.status >= http.StatusBadRequest {
 			t.Errorf("%s: %d %s", a.what, a.status, a.out)
 		}
 		if a.status == http.StatusServiceUnavailable && !strings.Contains(a.out, `"code":"busy"`) {
