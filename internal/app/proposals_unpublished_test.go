@@ -215,3 +215,32 @@ func TestAcceptedWordsThatAreGoneAreNamedOnNoLaterVersion(t *testing.T) {
 	p.wantNamed(1, 3, p.bruno.id)
 	p.wantNamed(0, 1, p.anna.id)
 }
+
+// The service goes away after the server accepted everything in the text people typed together. The next
+// person starts from that text, and one who does not is asked before they publish over it.
+func TestAcceptedWordsOfTheSharedDraftAreOfferedOnceTheServiceIsGone(t *testing.T) {
+	i, _ := typedTwo(t)
+	anna, owner := i.anna.at(i.without), i.owner.at(i.without)
+	i.bruno.ok("POST", decisionsPath(i.page), asking([]string{proposalID(1), proposalID(2)}, nil, nil))
+	_, text := i.sharedText(anna)
+	if !strings.Contains(text, "word01") || !strings.Contains(text, "word02") {
+		t.Fatalf("the next person does not get the accepted words: %s", text)
+	}
+	refused := i.refused(owner, sharing(1, 0, para("Mine.")), "proposals_conflict")
+	if got := refused.param("proposals", "unpublished"); got != "true" {
+		t.Fatalf("unpublished: %s", got)
+	}
+	generation, _ := i.sharedText(anna)
+	i.share(anna, sharing(1, generation, para("Start. word01 word02 ")))
+	if _, text := i.sharedText(anna); text != "null" {
+		t.Fatalf("published words are offered again: %s", text)
+	}
+}
+
+func TestWordsTypedTogetherWithoutAcceptedOnesAreNotOfferedOnceTheServiceIsGone(t *testing.T) {
+	i, service := newTogether(t)
+	service.typed(i.page, para("Start. Own words."), 1, i.bruno.id)
+	if _, text := i.sharedText(i.anna.at(i.without)); text != "null" {
+		t.Fatalf("offered: %s", text)
+	}
+}

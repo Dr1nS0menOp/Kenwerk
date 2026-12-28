@@ -532,8 +532,8 @@ func nameAcceptedLate(ctx context.Context, tx pgx.Tx, pageID uuid.UUID) error {
 	return err
 }
 
-// LeftBehind is the text people last typed together on a page, when it holds proposals and the
-// service is no longer installed. The next person starts from it, as they would have with the
+// LeftBehind is the text people last typed together on a page, when the service is no longer installed
+// and it holds proposals, or the words of accepted ones that nobody published. The next person starts from it, as they would have with the
 // service, and the first share takes it over (spec 105, section 2.12). Its generation is the time
 // it was stored, so a text stored later never passes for this one.
 func (s *Service) LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID) (proposals.SharedText, bool, error) {
@@ -542,8 +542,14 @@ func (s *Service) LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID
 		return t, false, nil
 	}
 	open, err := proposals.HasOpen(ctx, q, pageID)
-	if err != nil || !open {
+	if err != nil {
 		return t, false, err
+	}
+	if !open {
+		accepted, err := unnamedAuthors(ctx, q, pageID, math.MaxInt32)
+		if err != nil || len(accepted) == 0 {
+			return t, false, err
+		}
 	}
 	err = q.QueryRow(ctx, `SELECT title, document, COALESCE(base_version, 0), (extract(epoch FROM updated_at) * 1000)::bigint, updated_at
 		FROM collab_documents WHERE page_id = $1 AND document IS NOT NULL`, pageID).Scan(&t.Title, &t.Document, &t.BaseVersion, &t.Generation, &t.StoredAt)
@@ -554,7 +560,7 @@ func (s *Service) LeftBehind(ctx context.Context, q db.Querier, pageID uuid.UUID
 		return proposals.SharedText{}, false, err
 	}
 	held, err := t.Proposals()
-	return t, err == nil && len(held) > 0, err
+	return t, err == nil && (!open || len(held) > 0), err
 }
 
 // TakeOver removes the text LeftBehind gave, once a person who started from it, or was told of it,
