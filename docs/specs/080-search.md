@@ -59,13 +59,35 @@ Suggestions (titles the reader may see only), filters without words (`perm_visib
 4. **Below a page (ORG-015).** The filters have a field that finds a page by its title and sets "below a page" in the address. Once chosen, the field shows the page's title, or that the page is gone when the reader may not see it, and a button to change it.
 5. **Several people (ORG-017).** The people filter adds a person each time; each chosen person is a chip with a button that takes them out. A chip names the person where the reader may see the profile, and says "A person" otherwise, so an id in a shared address never reveals a name.
 
+## Wave FX55: accents, and text without spaces
+
+Two words that people take for the same one were two words to search. `coordinator` did not find `coördinator`, `Straße` not `Strasse`, and a Japanese word was found only where a sign that is no letter stood on both sides of it.
+
+**What is found.**
+
+1. **Accents do not count.** A word finds itself with and without its accents, in both directions: in the title and the text of a page, the names of files, comments, tasks, and the names of people and groups. Letters without a mark of their own count too: `ß` is `ss`, `æ` is `ae`, `œ` is `oe`, `þ` is `th`, `ĳ` is `ij`, and `ø ł đ ð ħ ŧ ı ŋ` are the plain letter. Only Latin and Greek letters lose their marks, and the Russian `ё` is `е`: in other scripts a mark makes another letter, as in Japanese `か` and `が`.
+2. **A word inside a run of signs is found**, in Chinese, Japanese, Korean and Thai. A run is stored as pairs, each sign with the next, and a typed run is looked for as the same pairs in the same order. So `東京` finds `東京タワーに行きました`, and not a text where the two signs stand apart. Search does not know where a word begins: `京都` also finds `東京都`, in which it is no word.
+3. **Not covered:** other scripts without spaces, such as Khmer, Lao and Burmese; the same word in another script, as `とうきょう` for `東京`, or in simplified and traditional Chinese; half-width and full-width forms of a letter; and `ü` written as `ue`.
+
+**What stays.** The word as typed comes first: titles that hold it, then titles with another spelling, and the same for the text. A list by date puts none of them first. Quotes, and `title:`, find the word with exactly the accents that were typed; a typed run of signs in quotes is still found inside a sentence. `NOT coordinator` leaves out a page with either spelling, `NOT "coordinator"` only the one as typed. An excerpt marks a word as it is written in the text. What a reader may see is decided by the same rule on the same rows.
+
+**How it is stored.** `search_documents`, `search_working` and `search_pages` have a column `other_words`. It is empty for a page whose words have no other spelling, so plain text costs nothing. Where it is filled it holds the words as written, beside them the words without accents behind the letter `ʬ`, which keeps the two apart, and the pairs. Triggers fill it, so a node of the previous release keeps it right as well. The names of files and people, comments and tasks have an index on the same function (migrations 0146 to 0154). `internal/spelling` writes what is asked for, by the same rules; tests hold the two equal, sign for sign. The pass of spec 087 fills the column for the pages from before (text version 3). Until it has been at a page, that page is found by its words as written.
+
+| Decision | Why |
+|---|---|
+| Own functions instead of the extension `unaccent` | Not every managed PostgreSQL offers it (Azure's list of allowed extensions, consulted 2026-12-28, does not name it), its rules are a file on the server, and it replaces a word, so quotes could no longer tell the two apart |
+| Pairs of signs instead of a dictionary per language | A dictionary needs an extension or a new dependency for each language, and misses names. Pairs find every word, and some that are none |
+| The indexes of the previous release stay | It reads them while both run. A later contract migration drops them |
+
+A page whose words would pass what a `tsvector` holds, 1 MB, keeps its words as written only; it is saved, and found by those.
+
 ## Permissions and audit
 
 Nothing new is granted or recorded. Every result, count, way back, suggestion and filter stays within `perm_visible_pages` at the moment of the search (NAV-006, ORG-011); a page the reader may not see behaves as if it did not exist (NAV-005). The tests for the three paths above are the proof.
 
 ## Data
 
-No migration. `search.Result` gains `home`, read from `spaces.home_page_id` in the queries that already join the space.
+For SR1 no migration; for FX55 see that section. `search.Result` gains `home`, read from `spaces.home_page_id` in the queries that already join the space.
 
 ## Load budget
 
@@ -100,6 +122,7 @@ Measured on the real-data dump (60,385 pages, a tenth under control), each the m
 - [x] The kind of a page and of a file is read as described (`web`, `kind-mark.test.ts`); each row of the box carries its mark (`reading.test.ts`).
 - [x] Filters in the address: one value set or taken away, several people each once; the wider searches of an empty result are only those that change something (`views/search.test.ts`).
 - [x] In the browser: an empty search shows its heading, links in the text and a guide link that opens a new tab, no button, and passes axe; its link without filters finds the page; a result shows the mark of its kind; the page field narrows to a branch; two people show as two chips and one can be taken out (`e2e/tree-search.spec.ts`).
+- [x] A word is found with and without its accents, both ways, in titles, text, file names, comments, tasks and names, and inside Chinese, Japanese, Korean and Thai text; the word as typed comes first; quotes and NOT keep their meaning; the excerpt marks the word as written; a hidden page stays hidden (`internal/app/search_accents_test.go`, `internal/spelling`).
 - [x] The design pictures of the results, the results with filters, the box and its filters are retaken, and an empty result has a picture of its own (`e2e/0-design.spec.ts`).
 
 ## How the product owner tests it

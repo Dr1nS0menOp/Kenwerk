@@ -18,7 +18,7 @@
 - **ORG-011** · built · Results never include anything the person may not see. Search is part of the permission tests.
 - **ORG-012** · built · The last word also matches as a prefix.
 - **ORG-013** · built · Publishing updates the search index in the same transaction, so a page is never found with stale content or permissions.
-- **ORG-014** · built · Dutch and English behave alike: a word also finds its common forms, such as `plans` for `plan`, through the same endings in both languages, not a dictionary per language. Quoted words are found as typed (ADR-037, spec 029).
+- **ORG-014** · built · Dutch and English behave alike: a word also finds its common forms, such as `plans` for `plan`, through the same endings in both languages, not a dictionary per language. Quoted words are found as typed (ADR-037, spec 029). A word is found with and without its accents, the word as typed first, and a word inside Chinese, Japanese, Korean or Thai text is found too (spec 080, wave FX55).
 - **ORG-015** · built · Filters added: content type, label, contributor (wrote, edited or commented), status, below a page, titles only. A page chosen by its title sets "below a page"; a page the person may not see has nothing below it (spec 080, wave SR1).
 - **ORG-016** · built · A filter on date offers last day, week, month, year, or a range.
 - **ORG-017** · built · Several people or labels in a filter mean **or**. Each chosen person is a chip that takes them out again (spec 080, wave SR1).
@@ -35,7 +35,7 @@
 
 ## 8.3 Search language
 
-- **ORG-028** · built · Words in double quotes match that exact phrase.
+- **ORG-028** · built · Words in double quotes match that exact phrase, with exactly the accents that were typed.
 - **ORG-029** · built · `AND`, `OR` and `NOT`, in capitals, and brackets for grouping.
 - **ORG-030** · built · `?` stands for one character and `*` for any number, not at the start of a word.
 - **ORG-031** · built · Field filters such as `title:plan`, `label:hr`, `space:ENG`, `author:anna` also work in the box.

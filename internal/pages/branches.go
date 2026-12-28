@@ -103,7 +103,7 @@ var (
 	foundRowsSQL = `SELECT p.id FROM pages p
 		LEFT JOIN recent_pages rp ON rp.page_id = p.id AND rp.user_id = @user
 		WHERE ` + listed("p") + `
-		  AND (@text = '' OR position(lower(@text) IN lower(p.title)) > 0)
+		  AND (@text = '' OR position(search_fold(@text) IN search_fold(p.title)) > 0)
 		  AND (@view <> '` + ViewVisited + `' OR rp.viewed_at IS NOT NULL)
 		ORDER BY CASE WHEN @view = '` + ViewVisited + `' THEN rp.viewed_at END DESC NULLS LAST,
 			CASE WHEN @view = '` + ViewUpdated + `' THEN p.updated_at END DESC NULLS LAST,

@@ -29,7 +29,7 @@ Owners: `internal/document`, `internal/attachments`, `internal/storage`, `intern
 
 ## 4.3 Search and other derived tables
 
-- **DAT-096** · built · `search_documents`: `page_id`, `title`, `body`, `attachment_names`, generated `tsv`, `updated_at`. `simple` configuration, so no stemming. Body is cut at 400,000 bytes to stay under the limit of 1 MB for a `tsvector`. Only the current version is indexed.
+- **DAT-096** · built · `search_documents`: `page_id`, `title`, `body`, `attachment_names`, generated `tsv`, `other_words`, `updated_at`. `simple` configuration, so no stemming. `other_words` holds the words in every spelling, and is empty for a page whose words have one spelling only (spec 080, wave FX55). Body is cut at 400,000 bytes to stay under the limit of 1 MB for a `tsvector`. Only the current version is indexed.
 - **DAT-097** · built · `page_mentions`, `page_tasks`. `page_tasks` holds a copy of the task's text, and is an index only: the document stays the truth.
 - **DAT-098** · built · `page_facts`, `page_decisions`, `page_includes`, `page_placeholders`. These copy text out of documents, so a reader only reaches them through the page.
 - **DAT-098a** · built · `page_placeholders` has `source_id`, `title`, `target_id` (spec 023, D7). Source and title can be rebuilt from `page_versions`. `target_id` cannot: it records what a placeholder became, so publishing keeps it for a title that stays.

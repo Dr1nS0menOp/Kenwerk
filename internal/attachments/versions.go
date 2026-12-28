@@ -467,7 +467,8 @@ func (s *Service) SpaceFiles(ctx context.Context, c identity.Caller, spaceID uui
 		AND ($4 = '' OR ` + fileKindSQL + ` = $4)
 		AND ($5 = '' OR EXISTS (SELECT 1 FROM attachment_labels l WHERE l.attachment_id = a.id AND l.label = lower($5)))
 		AND ($6::uuid IS NULL OR a.created_by = $6)`
-	args := []any{c.UserID, spaceID, search.Prefixes(f.Name), f.Kind, f.Label, uploader, filesPageSize, max(f.Offset, 0)}
+	words, asTyped := search.Prefixes(f.Name)
+	args := []any{c.UserID, spaceID, words, f.Kind, f.Label, uploader, filesPageSize, max(f.Offset, 0), asTyped}
 	var out []SpaceFile
 	read := func(q db.Querier, sql string, args []any) error {
 		rows, err := q.Query(ctx, sql, args...)
@@ -481,14 +482,14 @@ func (s *Service) SpaceFiles(ctx context.Context, c identity.Caller, spaceID uui
 	if search.NearLength(f.Name) {
 		// The words of a name first, then the names that hold the text or are near it, as
 		// in the quick box (spec 047, D14).
-		sql := `SELECT ` + spaceFileColumns + visibleFilesSQL + ` AND (` + fileNameWords + ` OR ` + pastWords(f.Name, "$9", "$10") + `)` + filters + `
-			ORDER BY ` + fileNameWords + ` DESC, ` + nearNameOrder("$9", "$10") + ` LIMIT $7 OFFSET $8`
+		sql := `SELECT ` + spaceFileColumns + visibleFilesSQL + ` AND (` + fileNameWords + ` OR ` + pastWords(f.Name, "$10", "$11") + `)` + filters + `
+			ORDER BY ` + fileNameWords + ` DESC, ` + asTypedFirst("$9") + nearNameOrder("$10", "$11") + ` LIMIT $7 OFFSET $8`
 		err = s.withNearThreshold(ctx, func(tx pgx.Tx) error {
-			return read(tx, sql, append(args, search.LikeOf(f.Name), strings.TrimSpace(f.Name)))
+			return read(tx, sql, append(args, search.LikeOf(f.Name), search.FoldedText(f.Name)))
 		})
 	} else {
 		err = read(s.pool, `SELECT `+spaceFileColumns+visibleFilesSQL+` AND ($3 = '' OR `+fileNameWords+`)`+filters+`
-			ORDER BY a.updated_at DESC, a.id LIMIT $7 OFFSET $8`, args)
+			ORDER BY ($3 <> '' AND `+holdsAsTyped("$9")+`) DESC, a.updated_at DESC, a.id LIMIT $7 OFFSET $8`, args)
 	}
 	if out == nil {
 		out = []SpaceFile{}

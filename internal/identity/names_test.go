@@ -7,20 +7,29 @@ import (
 	"testing"
 )
 
+// starts is the query for the start of each word in a name, with and without the accents a name has.
+func starts(words ...string) string {
+	terms := make([]string, len(words))
+	for i, w := range words {
+		terms[i] = "('" + w + "':* | 'ʬ" + w + "':*)"
+	}
+	return strings.Join(terms, " & ")
+}
+
 func TestNameWordsAreStartsOfWords(t *testing.T) {
 	for typed, want := range map[string]string{
 		"":                    "",
 		"   ":                 "",
-		"Jan":                 "'jan':*",
-		"jan VR":              "'jan':* & 'vr':*",
-		"anne-m":              "'anne':* & 'm':*",
-		"o'brien":             "'o':* & 'brien':*",
-		"Zoë":                 "'zoë':*",
-		"user42":              "'user42':*",
-		"a & b | !c:* (d)":    "'a':* & 'b':* & 'c':* & 'd':*",
-		`back\slash 'quoted'`: "'back':* & 'slash':* & 'quoted':*",
+		"Jan":                 starts("jan"),
+		"jan VR":              starts("jan", "vr"),
+		"anne-m":              starts("anne", "m"),
+		"o'brien":             starts("o", "brien"),
+		"Zoë":                 "('zoë':* | 'zoe':* | 'ʬzoe':*)",
+		"user42":              starts("user42"),
+		"a & b | !c:* (d)":    starts("a", "b", "c", "d"),
+		`back\slash 'quoted'`: starts("back", "slash", "quoted"),
 		"@#$%":                "",
-		"one two three four five six seven eight nine": "'one':* & 'two':* & 'three':* & 'four':* & 'five':* & 'six':* & 'seven':* & 'eight':*",
+		"one two three four five six seven eight nine": starts("one", "two", "three", "four", "five", "six", "seven", "eight"),
 	} {
 		if got := NameWords(typed); got != want {
 			t.Errorf("NameWords(%q) = %q, want %q", typed, got, want)
@@ -29,14 +38,8 @@ func TestNameWordsAreStartsOfWords(t *testing.T) {
 }
 
 func TestNameWordsNeverCarryTheSyntaxOfAQuery(t *testing.T) {
-	got := NameWords(`x' | 'y':* & !z`)
-	for _, r := range got {
-		if strings.ContainsRune("|!()\\", r) {
-			t.Fatalf("a typed sign reached the query: %q", got)
-		}
-	}
-	if strings.Count(got, "'") != 2*strings.Count(got, ":*") {
-		t.Fatalf("a typed quote reached the query: %q", got)
+	if got := NameWords(`x' | 'y':* & !z\`); got != starts("x", "y", "z") {
+		t.Fatalf("a typed sign reached the query: %q", got)
 	}
 }
 

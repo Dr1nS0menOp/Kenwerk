@@ -136,26 +136,36 @@ const fileMatches = 500
 const recentFiles = "2000"
 
 // fileWords matches the index on attachments: the words of a name, split at its signs.
-const fileWords = `to_tsvector('simple', translate(a.filename, '-_.()[]', '       ')) @@ to_tsquery('simple', $2)`
+const fileWords = nameWords + ` @@ to_tsquery('simple', $2)`
+
+// nameWords are the words of a name in every spelling, the way the index on attachments holds them.
+const nameWords = `search_vector(translate(a.filename, '-_.()[]', '       '))`
 
 // fileNameWords is the same match for the Files screen, so a name is found the same way
 // everywhere: whole words, and the start of the last word typed (ADR-037).
-const fileNameWords = `to_tsvector('simple', translate(a.filename, '-_.()[]', '       ')) @@ to_tsquery('simple', $3)`
+const fileNameWords = nameWords + ` @@ to_tsquery('simple', $3)`
+
+// asTypedFirst puts the names that hold the words as they were typed before those that hold them in
+// another spelling (spec 080, FX55). words is the placeholder for the words as typed.
+func asTypedFirst(words string) string { return holdsAsTyped(words) + ` DESC, ` }
+
+// holdsAsTyped finds nothing in another spelling: that stands in nameWords behind a letter of its own.
+func holdsAsTyped(words string) string { return nameWords + ` @@ to_tsquery('simple', ` + words + `)` }
 
 // holdsName and nearName are how a name is found past its words, the same in the quick box
 // and on the Files screen (spec 047, D14): a name that holds the typed text, and from five
 // letters on also a name near the typed words. like and text are placeholders for
-// search.LikeOf and the typed text.
+// search.LikeOf and search.FoldedText.
 func holdsName(like string) string {
-	return `(lower(a.filename) LIKE ` + like + `)`
+	return `(search_fold(a.filename) LIKE ` + like + `)`
 }
 
 func nearName(like, text string) string {
-	return `(lower(a.filename) LIKE ` + like + ` OR lower(a.filename) %> lower(` + text + `))`
+	return `(search_fold(a.filename) LIKE ` + like + ` OR search_fold(a.filename) %> ` + text + `)`
 }
 
 // pastWords is the condition for typed text: holdsName, or nearName when it is long enough
-// to be a typo.
+// to be a typo. The names and the typed text are compared without accents.
 func pastWords(text, like, typed string) string {
 	if search.TypoLength(text) {
 		return nearName(like, typed)
@@ -166,7 +176,7 @@ func pastWords(text, like, typed string) string {
 // nearNameOrder puts the names that hold the text before those that are only near it, the
 // closest first, then the newest.
 func nearNameOrder(like, text string) string {
-	return `lower(a.filename) LIKE ` + like + ` DESC, word_similarity(lower(` + text + `), lower(a.filename)) DESC, a.updated_at DESC, a.id`
+	return `search_fold(a.filename) LIKE ` + like + ` DESC, word_similarity(` + text + `, search_fold(a.filename)) DESC, a.updated_at DESC, a.id`
 }
 
 // withNearThreshold runs a statement that uses %> with the threshold of search, which is
@@ -224,7 +234,7 @@ func (s *Service) Find(ctx context.Context, tx pgx.Tx, c identity.Caller, text s
 		return found, err
 	}
 	rows, err := tx.Query(ctx, fileRows(`a.id <> ALL($6) AND `+pastWords(text, "$2", "$5"), nearNameOrder("$2", "$5")+` LIMIT $4`, "$7"),
-		c.UserID, search.LikeOf(text), within, limit-len(found), strings.TrimSpace(text), seen, permissions.CredentialSpaces(ctx))
+		c.UserID, search.LikeOf(text), within, limit-len(found), search.FoldedText(text), seen, permissions.CredentialSpaces(ctx))
 	if err != nil {
 		return found, err
 	}
@@ -234,7 +244,7 @@ func (s *Service) Find(ctx context.Context, tx pgx.Tx, c identity.Caller, text s
 
 // findByWords finds files by the words of their name, or a label.
 func findByWords(ctx context.Context, q db.Querier, c identity.Caller, text string, within *uuid.UUID, limit int) ([]Found, error) {
-	words := search.Prefixes(text)
+	words, asTyped := search.Prefixes(text)
 	rows, err := q.Query(ctx, `SELECT a.id FROM attachments a WHERE a.status = 'active' AND `+fileWords+`
 		UNION SELECT l.attachment_id FROM attachment_labels l WHERE l.label = lower($1) LIMIT $3`, text, words, fileMatches+1)
 	if err != nil {
@@ -247,7 +257,7 @@ func findByWords(ctx context.Context, q db.Querier, c identity.Caller, text stri
 	if len(few) > fileMatches {
 		// A common word: the newest files hold enough of them, and only those are read.
 		rows, err = q.Query(ctx, fileRows(`a.id IN (SELECT a.id FROM (SELECT * FROM attachments ORDER BY updated_at DESC, id LIMIT `+recentFiles+`) a
-			WHERE `+fileWords+`)`, `a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, words, within, limit, permissions.CredentialSpaces(ctx))
+			WHERE `+fileWords+`)`, asTypedFirst("$6")+`a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, words, within, limit, permissions.CredentialSpaces(ctx), asTyped)
 		if err != nil {
 			return nil, err
 		}
@@ -256,7 +266,8 @@ func findByWords(ctx context.Context, q db.Querier, c identity.Caller, text stri
 			return found, err
 		}
 	}
-	rows, err = q.Query(ctx, fileRows(`a.id = ANY($2)`, `a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, few, within, limit, permissions.CredentialSpaces(ctx))
+	rows, err = q.Query(ctx, fileRows(`a.id = ANY($2)`, asTypedFirst("$6")+`a.updated_at DESC, a.id LIMIT $4`, "$5"), c.UserID, few, within, limit,
+		permissions.CredentialSpaces(ctx), asTyped)
 	if err != nil {
 		return nil, err
 	}

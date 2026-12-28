@@ -128,3 +128,43 @@ func TestTheIndexOfWordsIsAskedOnceWhateverTheStatistics(t *testing.T) {
 		}
 	}
 }
+
+// A word in another spelling comes from its own index, once, on the same statistics.
+func TestTheIndexOfOtherWordsIsAskedOnce(t *testing.T) {
+	ctx := context.Background()
+	tx, err := testutil.Database(t).Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	s := searchTables{t: t, tx: tx}
+	space := s.importAfterStatistics()
+	s.add(space, 1, "Old", "de coördinator", "9 years")
+	s.exec("SET LOCAL statement_timeout = 0")
+	for _, typed := range []string{"coordinator", "coördinatör"} {
+		parsed := parse(typed, false, false)
+		args := wordArgs(uuid.Nil, Query{Text: typed}, parsed)
+		args["spaces"], args["hidden"], args["need"] = []uuid.UUID{space}, []uuid.UUID{}, totalLimit+1
+		s.exec("WITH " + searchSettings + " SELECT * FROM cfg")
+		s.exec("SET LOCAL statement_timeout = 0")
+		step := sqlOf{accented: parsed.Accented}.every(otherTextTier)
+		var out []byte
+		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+step, args).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		var plan []struct{ Plan planNode }
+		if err := json.Unmarshal(out, &plan); err != nil || len(plan) != 1 {
+			t.Fatalf("a plan that cannot be read: %v", err)
+		}
+		if runs := indexRuns(plan[0].Plan, "search_documents_other_words_idx"); runs != 1 {
+			t.Errorf("%q: the index of other words ran %d times for one search: %s", typed, runs, out)
+		}
+		rows, err := tx.Query(ctx, step, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil || len(found) != 1 {
+			t.Fatalf("%q finds %v %v", typed, found, err)
+		}
+	}
+}

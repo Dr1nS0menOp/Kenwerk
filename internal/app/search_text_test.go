@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/search"
 )
 
 func block(typ string, attrs map[string]any, content ...any) map[string]any {
@@ -116,7 +118,7 @@ func TestTheTextPassBringsPagesPublishedBeforeUpToDate(t *testing.T) {
 	if found, _ := searchFinds(viewer, page, "zebracaption"); !found {
 		t.Fatal("after the pass the caption does not find the page")
 	}
-	if e.textVersion() != 2 || e.count("SELECT count(*) FROM search_state WHERE refreshed_at IS NOT NULL AND text_cursor IS NULL") != 1 {
+	if e.textVersion() != search.TextVersion || e.count("SELECT count(*) FROM search_state WHERE refreshed_at IS NOT NULL AND text_cursor IS NULL") != 1 {
 		t.Fatalf("the state does not say the pass is through: version %d", e.textVersion())
 	}
 }
@@ -195,7 +197,7 @@ func TestTheTextPassWaitsWhileANodeOfAnOlderReleaseRuns(t *testing.T) {
 	}
 	e.sql(`UPDATE nodes SET last_seen_at = now() - interval '1 hour' WHERE version = 'older'`)
 	e.textPass()
-	if found, _ := searchFinds(viewer, page, "zebracaption"); !found || e.textVersion() != 2 {
+	if found, _ := searchFinds(viewer, page, "zebracaption"); !found || e.textVersion() != search.TextVersion {
 		t.Fatalf("once the older node is gone the pass does not run: version %d", e.textVersion())
 	}
 }
@@ -223,14 +225,14 @@ func TestTheTextPassGoesOnFromItsCursorAfterItsBudget(t *testing.T) {
 			t.Fatalf("after the second run %s does not find its page", word)
 		}
 	}
-	if e.textVersion() != 2 {
+	if e.textVersion() != search.TextVersion {
 		t.Fatalf("the pass is through, yet the version is %d", e.textVersion())
 	}
 }
 
 func TestTheTextPassRunsOnceForEachTextVersion(t *testing.T) {
 	e := newEnv(t)
-	if e.textVersion() != 2 {
+	if e.textVersion() != search.TextVersion {
 		t.Fatalf("an installation without entries holds no old text, yet starts at version %d", e.textVersion())
 	}
 	owner, _, viewer, space := e.team("ENG")
@@ -257,7 +259,7 @@ func TestTheTextPassRecordsItsEndWithoutText(t *testing.T) {
 	}
 	got := e.scalar(`SELECT payload::text FROM (SELECT action, payload FROM audit_events
 		UNION ALL SELECT action, payload FROM audit_pending) a WHERE action = 'search.text_refreshed'`)
-	for _, want := range []string{`"text_version":2`, `"rewritten":1`, `"read":`} {
+	for _, want := range []string{`"text_version":3`, `"rewritten":1`, `"read":`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the event lacks %s: %s", want, got)
 		}
