@@ -299,6 +299,29 @@ test.describe('rules as a chain of cards', () => {
     await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}/settings/automation$`));
   });
 
+  test('Back in the browser asks first as well, and a yes leaves no step to the rule behind', async ({
+    page,
+  }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Back');
+    const id = await makeRule(page, space.id, 'Unsaved', threeActions);
+    await page.goto(`/spaces/${space.key}/settings/automation`);
+    await page.getByRole('link', { name: 'Unsaved', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/rules/${id}$`));
+    const name = page.getByLabel('Name * (required)');
+    await name.fill('Renamed');
+    const steps = await page.evaluate(() => window.history.length);
+    await page.evaluate(() => window.history.back());
+    await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page).toHaveURL(new RegExp(`/rules/${id}$`));
+    await expect(name).toHaveValue('Renamed');
+    await page.evaluate(() => window.history.back());
+    await page.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}/settings/automation$`));
+    expect(await page.evaluate(() => window.history.length)).toBe(steps);
+  });
+
   for (const [end, leave] of Object.entries({
     'Log out': async (page: Page) => {
       await page.getByRole('button', { name: 'Account' }).click();
