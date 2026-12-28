@@ -1211,7 +1211,7 @@ mutate "a bundle brings in pictures of a whiteboard unscanned" internal/pages/im
 mutate "a bundle with a whiteboard is refused without a scanner" internal/pages/imported.go \
   's.replace("if err != nil || !scans {", "if _ = scans; err != nil {")' $app -run TestABundleWithPicturesOnAWhiteboardComesInWithoutAScanner
 mutate "a bundle with a whiteboard without pictures is refused" internal/pages/imported.go \
-  's.replace("if !document.HasPictureInside(doc) {", "if !document.HasPictureInside(doc) && !document.IsBoardDocument(doc) {")' $app -run TestABundleWithAWhiteboardWithoutPicturesComesIn
+  's.replace("if err != nil || !pictured {", "if _ = pictured; err != nil || !document.IsBoardDocument(doc) {")' $app -run TestABundleWithAWhiteboardWithoutPicturesComesIn
 mutate "only the last version of a whiteboard is looked at for pictures" internal/pages/imported.go \
   's.replace("if err := checkImportedBoard(ctx, tx, kind, doc); err != nil {", "if err := checkImportedBoard(ctx, tx, kind, doc); err != nil && v.Number == last.Number {")' $app -run TestAPictureInTheHistoryOfAWhiteboard
 mutate "an unmatched restriction opens a page" internal/exchange/bundlein.go \
@@ -8721,15 +8721,15 @@ mutate "a draft reads a board" internal/document/document.go \
 mutate "a label is parsed at any length" internal/document/board_label.go \
   's.replace("if err := checkLabelLength(label, pictureData, drawn); err != nil {", "if err := checkLabelLength(label, pictureData, drawn); err != nil \x26\x26 false {")' $boards -run '^(TestALabelIsMeasuredBeforeItIsParsed)$'
 mutate "a cleaned label is of any length" internal/document/board_label.go \
-  's.replace("return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
+  's.replace("return clean, again.pictures, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, again.pictures, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
 mutate "a picture address in plain words does not count" internal/document/board_label.go \
   's.replace("drawn := isHTML \x26\x26 opensMarkup(label)", "drawn := true")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
 mutate "an attribute of a label holds a placeholder" internal/document/board_label.go \
-  's.replace("if ok \x26\x26 (a.Key == \"style\" || filling.mayHold(a.Val)) {", "if ok {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+  's.replace("if !ok || a.Key != \"style\" \x26\x26 !c.filling.mayHold(a.Val) {", "if !ok {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
 mutate "a style declaration holds a placeholder" internal/document/board_label.go \
   's.replace(" || !filling.mayHold(value) {", " {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
 mutate "two percentages in a style are a placeholder" internal/document/board_label.go \
-  's.replace("a.Key == \"style\" || ", "")' $boards -run '^(TestPlaceholdersInTextsAndPlainPercentagesStay)$'
+  's.replace("a.Key != \"style\" \x26\x26 ", "")' $boards -run '^(TestPlaceholdersInTextsAndPlainPercentagesStay)$'
 mutate "an attribute opens a date mask" internal/document/board_label.go \
   's.replace(" \x26\x26 !strings.Contains(value, dateMaskOpening)", "")' $boards -run '^(TestAnAttributeThatOpensADateMaskIsDropped)$'
 mutate "a date mask reaches over an element" internal/document/board_label.go \
@@ -8743,9 +8743,15 @@ mutate "a comment of a bundle holds a board" internal/exchange/bundlein.go \
 mutate "markup after a picture address does not count" internal/document/board_label.go \
   's.replace("s<>]*`)", "s]*`)")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
 mutate "a label that reads another way is kept" internal/document/board_label.go \
-  's.replace("if cleanLabelHTML(clean, filling) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("if again.html(clean) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label holds a character XML cannot" internal/document/board_label.go \
-  's.replace("xmlText(cleanLabelHTML(label, filling))", "cleanLabelHTML(label, filling)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("xmlText((\x26labelCleaner{filling: filling}).html(label))", "(\x26labelCleaner{filling: filling}).html(label)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+mutate "the gate does not tell of a picture in a style" internal/document/board_embedded.go \
+  's.replace("\tc.notePicture(source)\n\treturn nil", "\treturn nil")' $boards -run '^(TestAPictureInsideABoardIsFoundWhereverTheGateLetsItThrough)$'
+mutate "the gate does not tell of a picture in a label" internal/document/board_label.go \
+  's.replace("if a.Key == \"src\" {", "if a.Key == \"\" {")' $boards -run '^(TestAPictureInsideABoardIsFoundWhereverTheGateLetsItThrough)$'
+mutate "a picture of draw.io counts as one inside the board" internal/document/board_embedded.go \
+  's.replace("c.hasPicture || !isLibraryPicture(source)", "c.hasPicture || source != \"\"")' $boards -run '^(TestAPictureInsideABoardIsFoundWhereverTheGateLetsItThrough)$'
 mutate "an attribute of a label holds an address" internal/document/board_label.go \
   's.replace("return a.Val, !looksLikeAddress(a.Val)", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label link opens any target" internal/document/board_label.go \
