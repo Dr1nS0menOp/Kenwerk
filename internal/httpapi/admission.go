@@ -112,6 +112,8 @@ type admission struct {
 	gates [4]*gate
 	// transfers are the places of the files the office engine reads and saves (spec 126, D43).
 	transfers *gate
+	// ai are the places of the requests that have the AI write (spec 127, D98).
+	ai *gate
 }
 
 // newAdmission divides a pool of the given size. Saving may use it all; reading leaves a
@@ -125,7 +127,7 @@ func newAdmission(poolSize int) *admission {
 		classRead:   newGate(read, 4*max(poolSize, 1), 3*time.Second, "2"),
 		classHeavy:  newGate(min(quarter, read), 2*quarter, time.Second, "2"),
 		classSignIn: newGate(quarter, 8*quarter, 5*time.Second, "2"),
-	}, transfers: newGate(quarter, 8*quarter, 15*time.Second, "5")}
+	}, transfers: newGate(quarter, 8*quarter, 15*time.Second, "5"), ai: newAIGate()}
 }
 
 // unqueued are probes and metrics, because a probe that waits on a full node reports too
@@ -141,6 +143,10 @@ func (a *admission) middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
+		if isAIWrite(r) {
+			a.serveAI(next, w, r)
+			return
+		}
 		a.serveInClass(classOf(r), next, w, r)
 	})
 }
@@ -152,6 +158,10 @@ func (a *admission) middleware(next http.Handler) http.Handler {
 // a search over /mcp counts in the share of search as one over the API does (spec 122, PF2f).
 func (a *admission) innerMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isAIWrite(r) {
+			a.serveAI(next, w, r)
+			return
+		}
 		class := classOf(r)
 		if class == classSave || class == classSignIn {
 			next.ServeHTTP(w, r)
@@ -197,11 +207,8 @@ func serveBehind(taken []*gate, next http.Handler, w http.ResponseWriter, r *htt
 			return
 		}
 	}
-	defer func() {
-		for _, g := range taken {
-			g.leave()
-		}
-	}()
+	held, r := admit(w, r, taken)
+	defer held.leave()
 	next.ServeHTTP(w, r)
 }
 

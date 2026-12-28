@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { itemGroups, topBarGroups } from './create-catalogue';
+import { aiMenuOf, itemGroups, topBarGroups } from './create-catalogue';
 
 const writer = { 'page.create': true };
 const everything = { 'page.create': true, 'database.create': true, 'post.create': true };
@@ -17,6 +17,12 @@ describe('the AI in the create menu', () => {
 
   it('invites a system administrator to connect one in the same place', () => {
     expect(helpOf('connect')).toEqual(['connectAI', 'template']);
+  });
+
+  it('is absent, and breaks nothing, when a node of the release before says nothing of it', () => {
+    expect(aiMenuOf({})).toEqual({ state: 'none' });
+    expect(aiMenuOf(undefined)).toEqual({ state: 'none' });
+    expect(aiMenuOf({ ai: { state: 'write', name: 'Scribe' } })).toEqual({ state: 'write', name: 'Scribe' });
   });
 
   it('is absent for everyone else', () => {

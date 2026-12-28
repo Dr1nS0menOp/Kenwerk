@@ -107,9 +107,15 @@ type aiWorld struct {
 // space of her own.
 func newAIWorld(t *testing.T) *aiWorld {
 	t.Helper()
+	return newAIWorldWith(t, func(*config.Config) {})
+}
+
+func newAIWorldWith(t *testing.T, change func(*config.Config)) *aiWorld {
+	t.Helper()
 	w := &aiWorld{t: t, stub: newAIStub(t), key: randomValue(t, "key")}
 	w.e = newEnvWith(t, func(c *config.Config) {
 		c.OutwardAllowPrivate, c.OutwardAllowLoopbackInTests = true, true
+		change(c)
 		w.cfg = *c
 	})
 	w.root = admin(w.e)

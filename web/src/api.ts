@@ -199,8 +199,8 @@ export interface Me {
   sign_in: { weak: boolean; prompt: boolean };
   /** Zero means sessions do not end from idleness. */
   idle_minutes: number;
-  /** The entry for the AI in the create menu (spec 127, D95). */
-  ai: AIMenu;
+  /** The entry for the AI in the create menu (spec 127, D95); a node of the release before omits it. */
+  ai?: AIMenu;
 }
 
 /** Nothing, the invitation to connect an AI for a system administrator, or the AI to write with. */

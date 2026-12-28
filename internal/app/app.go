@@ -158,6 +158,8 @@ type App struct {
 	linkPreviews *linkpreview.Service
 	// nextcloud is the connection to an existing Nextcloud and the accounts linked to it (spec 127).
 	nextcloud *nextcloud.Service
+	// markdownPlaces is shared by pastes and the answers of the AI (spec 127, D92).
+	markdownPlaces chan struct{}
 	// ai is the AI model an administrator connected (spec 127, wave CR4).
 	ai        *ai.Service
 	comments  *comments.Service
@@ -415,6 +417,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.sso = sso.NewSwitch(a.pools, a.identity)
 	a.useConnections(ctx)
 	a.useNextcloud()
+	a.markdownPlaces = make(chan struct{}, httpapi.MarkdownSlots)
 	a.useAI()
 	if a.assistants, err = a.newAssistants(cfg, log); err != nil {
 		a.Close()
@@ -430,7 +433,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Permissions: a.perms, Spaces: a.spaces, Pages: a.pages, Attachments: a.attach, Blocks: blocks.NewService(a.pools, a.perms, a.people, a.analytics), People: a.people, Console: a.console, Search: a.search,
 			Trash: a.trash, Settings: a.settings, Jobs: a.jobs, Exchange: a.exchange, Sites: a.sites, Example: a.example,
 			Publishing: a.publishing, Assistants: a.assistants, Pending: a.pending,
-			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, AI: a.ai, LinkPreviews: a.linkPreviews, HeaderFooter: a.headerFooter, Contact: a.contact, Office: a.office, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
+			SCIM: a.scim, SSO: a.sso, Connections: a.connections, Nextcloud: a.nextcloud, AI: a.ai, MarkdownPlaces: a.markdownPlaces, LinkPreviews: a.linkPreviews, HeaderFooter: a.headerFooter, Contact: a.contact, Office: a.office, Comments: a.comments, Watches: a.watches, Tasks: a.tasks, Notify: a.notify, Mail: a.mail,
 			Sharing: a.sharing, SavedBlocks: savedblocks.NewService(a.pools), Feed: a.feed, Features: a.features, Templates: a.templates,
 			Analytics: a.analytics, Presence: a.presence, Outward: a.outward, Automation: a.automation, Webhooks: a.webhooks, Collab: a.collab,
 			Proposals: a.proposals, SystemStatus: a.SystemStatus,
@@ -687,6 +690,20 @@ func (a *App) Run(ctx context.Context) error {
 	return a.Serve(ctx, ln)
 }
 
+// httpServer serves people and their programs. A request that may last longer than these limits moves
+// its own ones, as a request that has the AI write does (spec 127, D98).
+func (a *App) httpServer() *http.Server {
+	return &http.Server{
+		Handler:           a.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(a.log.Handler(), slog.LevelWarn),
+	}
+}
+
 // Serve is Run on an existing listener (tests use port 0).
 func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	// A node that starts while a restore runs must not serve a single request (spec 059). What
@@ -750,15 +767,7 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { defer wg.Done(); a.runRuntime(workCtx) }()
 	go func() { defer wg.Done(); a.runTLSNotes(workCtx) }()
 
-	srv := &http.Server{
-		Handler:           a.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      120 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(a.log.Handler(), slog.LevelWarn),
-	}
+	srv := a.httpServer()
 	stopEngineListener := a.serveEngine()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()

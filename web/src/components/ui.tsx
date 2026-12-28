@@ -71,7 +71,17 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={
+        onEscape
+          ? (e) => {
+              if (e.target !== e.currentTarget) return;
+              // A second Escape in a row closes a dialog without asking. What was typed is still in
+              // it, so it opens again under the question.
+              e.currentTarget.showModal();
+              onEscape();
+            }
+          : onClose
+      }
       onCancel={
         onEscape
           ? (e) => {
