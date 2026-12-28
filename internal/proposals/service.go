@@ -112,14 +112,6 @@ func AcceptedAuthors(ctx context.Context, q db.Querier, pageID uuid.UUID, versio
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// CountAcceptedSince counts the proposals of a page that were accepted after a moment; nil counts all.
-func CountAcceptedSince(ctx context.Context, q db.Querier, pageID uuid.UUID, since *time.Time) (int, error) {
-	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM page_proposals WHERE page_id = $1 AND state = 'accepted'
-		AND decided_at > COALESCE($2::timestamptz, '-infinity')`, pageID, since).Scan(&n)
-	return n, err
-}
-
 // Filter narrows the list of a page's proposals.
 type Filter struct {
 	// State is FilterAll, FilterOpen (open with no reported decision) or FilterDecided (decided,

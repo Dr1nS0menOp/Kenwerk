@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pagePath } from '../addresses';
 import { api, type Json } from '../api';
-import type { SharedProposals, TurnConflict } from '../components/editor/turns';
+import { holdsProposals, type SharedProposals, type TurnConflict } from '../components/editor/turns';
 import { FORMAT_LEVEL } from '../components/editor/proposals';
 import { PreviewDialog } from '../components/publish-options';
 import { Dialog, ErrorNote } from '../components/ui';
@@ -82,6 +82,7 @@ export function SharedConflictDialog({
         </>
       )}
       {conflict.typedTogether && <p>{t('suggest.conflictTyped')}</p>}
+      {conflict.unpublished && !conflict.typedTogether && <p>{t('suggest.conflictUnpublished')}</p>}
       {conflict.settled > 0 && <p>{t('suggest.conflictSettled', { count: conflict.settled })}</p>}
       <div className="dialog-actions">
         <SeeShared pageId={pageId} />
@@ -101,9 +102,15 @@ export function SharedConflictDialog({
   );
 }
 
+function offerText(shared: Json, behind: boolean) {
+  if (holdsProposals(shared)) return behind ? 'suggest.sharedOfferBehind' : 'suggest.sharedOffer';
+  return behind ? 'suggest.sharedWordsBehind' : 'suggest.sharedWords';
+}
+
 /**
- * Proposals shared before people edited this page together, which the shared draft does not hold
- * because it has words of its own. They stay kept until someone brings them in or decides them.
+ * Proposals shared before people edited this page together, or words of accepted ones that nobody
+ * published, which the shared draft does not hold because it has words of its own. They stay kept until
+ * someone brings them in, or decides the proposals.
  */
 export function SharedOffer({
   shared,
@@ -126,7 +133,7 @@ export function SharedOffer({
     <>
       <ErrorNote error={error} />
       <p role="status" className="note">
-        {t(behind ? 'suggest.sharedOfferBehind' : 'suggest.sharedOffer')}{' '}
+        {t(offerText(shared, behind))}{' '}
         <button type="button" className="ghost" onClick={() => setLooking(true)}>
           {t('suggest.seeShared')}
         </button>

@@ -80,10 +80,20 @@ export function draftSnapshot(document) {
 }
 
 /**
- * Stores with the snapshot. During an upgrade a node of the previous release refuses a field it does
- * not know with 400, and what people typed must be kept all the same, so then it goes without.
+ * What the shared document noted as the generation of the shared text it took in, as a field of a
+ * store, or no field when it took none. The API alone decides whether it is a generation (spec 105, D121).
  */
-export async function storeWithSnapshot(put, body, snapshot) {
-  const res = await put({ ...body, snapshot });
+export function sharedNote(document) {
+  const shared = document.getMap('meta').get('shared');
+  return shared === undefined ? {} : { shared };
+}
+
+/**
+ * Stores with the snapshot, and the note of a shared text. During an upgrade a node of the previous
+ * release refuses a field it does not know with 400, and what people typed must be kept all the same, so
+ * then it goes without both.
+ */
+export async function storeWithSnapshot(put, body, snapshot, note = {}) {
+  const res = await put({ ...body, snapshot, ...note });
   return res.status === 400 ? put(body) : res;
 }

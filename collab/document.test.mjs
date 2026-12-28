@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as Y from 'yjs';
-import { MAX_MESSAGE_BYTES, documentJSON, draftSnapshot, fitsTheStore, notedBase, storeWithSnapshot } from './document.mjs';
+import { MAX_MESSAGE_BYTES, documentJSON, draftSnapshot, fitsTheStore, notedBase, sharedNote, storeWithSnapshot } from './document.mjs';
 
 function paragraph(text, attributes) {
   const element = new Y.XmlElement('paragraph');
@@ -108,6 +108,25 @@ test('an application that does not know the snapshot gets the store without it',
   };
   assert.equal((await storeWithSnapshot(older, { title: 'x' }, 'AQID')).status, 204);
   assert.deepEqual(sent, [{ title: 'x', snapshot: 'AQID' }, { title: 'x' }]);
+});
+
+test('an application that does not know the note of a shared text gets the store without it', async () => {
+  const sent = [];
+  const older = async (body) => {
+    sent.push(body);
+    return { status: 'shared' in body ? 400 : 204 };
+  };
+  assert.equal((await storeWithSnapshot(older, { title: 'x' }, 'AQID', { shared: 2 })).status, 204);
+  assert.deepEqual(sent, [{ title: 'x', snapshot: 'AQID', shared: 2 }, { title: 'x' }]);
+});
+
+test('the note of a shared text is passed on as it is, and is no field without one', () => {
+  const doc = new Y.Doc();
+  assert.deepEqual(sharedNote(doc), {});
+  for (const noted of [2, 'two', null]) {
+    doc.getMap('meta').set('shared', noted);
+    assert.deepEqual(sharedNote(doc), { shared: noted });
+  }
 });
 
 test('a store the API takes, or refuses for its text, is sent once', async () => {

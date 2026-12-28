@@ -26,6 +26,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/analytics"
 	"github.com/kenwerk/kenwerk/internal/assistants"
 	"github.com/kenwerk/kenwerk/internal/attachments"
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/automation"
 	"github.com/kenwerk/kenwerk/internal/backups"
 	"github.com/kenwerk/kenwerk/internal/blocks"
@@ -358,7 +359,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	a.pages.SetReviewCap(a.automation.RunsPerHour)
 	a.webhooks = webhooks.NewService(a.pools, a.perms, a.identity, outward.NewService(a.pools, a.ruleCallOptions()), a.keyring, a.notify)
 	a.collab = collab.NewService(a.pools, a.perms, a.identity, collab.Options{URL: cfg.CollabURL, Token: cfg.CollabToken, Keyring: a.keyring,
-		LiveStored: a.pages.NoteLiveStore,
+		LiveStored: a.pages.NoteLiveStore, Unpublished: pages.HoldsUnpublished, CredentialLive: a.credentialLive,
 		InstanceID: a.instanceID, Parts: a.features})
 	a.pages.SetSharedDrafts(a.collab)
 	a.linkPreviews = linkpreview.NewService(a.pools, outward.NewService(a.pools, a.ruleCallOptions()), a.log)
@@ -498,6 +499,23 @@ func (a *App) secondFactorRule(ctx context.Context, q db.Querier, rule string) s
 		return settings.FactorNone
 	}
 	return settings.FactorAdministrators
+}
+
+// credentialLive says whether the credential of a request still works, and holds it until tx ends, as an
+// approval holds the credential that asked.
+func (a *App) credentialLive(ctx context.Context, tx pgx.Tx, via *audit.Via) (bool, error) {
+	if via.GrantID != "" {
+		id, err := uuid.Parse(via.GrantID)
+		if err != nil {
+			return false, err
+		}
+		return a.assistants.LockLiveGrant(ctx, tx, id)
+	}
+	id, err := uuid.Parse(via.TokenID)
+	if err != nil {
+		return false, err
+	}
+	return a.identity.LockLiveToken(ctx, tx, id)
 }
 
 func (a *App) inMaintenance(ctx context.Context) (bool, error) {
