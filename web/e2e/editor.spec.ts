@@ -553,7 +553,7 @@ test('trash: delete, restore, and purge', async ({ page }) => {
   await page.goto(`/pages/${id}`);
   await pageMenu(page, 'Archive or delete', 'Delete');
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/spaces/${space.key}$`));
 
   await page.goto(`/spaces/${space.key}/trash`);
   await expect(page.getByRole('cell', { name: 'Doomed', exact: true })).toBeVisible();
