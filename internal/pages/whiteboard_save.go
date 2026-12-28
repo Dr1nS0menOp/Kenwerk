@@ -265,10 +265,15 @@ func refuseWaitingSave(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if len(waits) > 0 {
-		return errPicturesHeld("The latest save of this whiteboard holds a picture that is being checked for viruses, or was rejected.")
+	if len(waits) == 0 {
+		return nil
 	}
-	return nil
+	message := "The latest save of this whiteboard holds a picture that is being checked for viruses, or was rejected."
+	// Waiting ends by itself; a rejected picture stays until someone who sees the board leaves it out.
+	if slices.ContainsFunc(waits, func(w WaitingPicture) bool { return w.State == attachments.QuarantineRejected }) {
+		message += " Someone has to take the lock and save the whiteboard without the rejected picture first."
+	}
+	return errPicturesHeld(message)
 }
 
 func errPicturesHeld(message string) error { return apperr.Conflict("pictures_held", message) }
