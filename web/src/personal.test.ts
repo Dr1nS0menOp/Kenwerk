@@ -5,6 +5,7 @@ import {
   dropOldDrafts,
   dropOldSharedCopies,
   dropUnkeyedData,
+  forgetEndedSession,
   forgetPersonalData,
   keepDraft,
   oldSharedCopies,
@@ -12,6 +13,7 @@ import {
   readDraft,
   readRecentItems,
   rememberItem,
+  takeOverBrowser,
   unsavedKey,
 } from './personal';
 
@@ -80,6 +82,46 @@ describe('what a browser keeps for a person', () => {
 
     expect(localStorage.length).toBe(1);
     expect(localStorage.getItem('kenwerk.theme')).toBe('dark');
+  });
+});
+
+describe('a browser that changes hands without a logout', () => {
+  beforeEach(() => {
+    localStorage.setItem(personalKey('anna', 'searches'), '["secret"]');
+    localStorage.setItem(personalKey('bob', 'searches'), '["own"]');
+    keepDraft('anna', 'page', BODY, NOW);
+    localStorage.setItem(unsavedKey('anna', 'page-3'), JSON.stringify({ saved: NOW }));
+    localStorage.setItem('kenwerk.theme', 'dark');
+  });
+
+  it('keeps only drafts and the device settings when a session ends by itself', () => {
+    sessionStorage.setItem('kenwerk.kept-fields', '{}');
+    forgetEndedSession();
+    expect(localStorage.getItem(personalKey('anna', 'searches'))).toBeNull();
+    expect(localStorage.getItem(personalKey('bob', 'searches'))).toBeNull();
+    expect(readDraft('anna', 'page', NOW)).toEqual(BODY);
+    expect(localStorage.getItem(unsavedKey('anna', 'page-3'))).not.toBeNull();
+    expect(localStorage.getItem('kenwerk.theme')).toBe('dark');
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('gives the next person nothing of the one before, who keeps the drafts', () => {
+    takeOverBrowser('anna');
+    localStorage.setItem(personalKey('bob', 'searches'), '["own"]');
+    sessionStorage.setItem('kenwerk.kept-fields', '{}');
+    expect(takeOverBrowser('bob')).toBe(true);
+    expect(sessionStorage.getItem('kenwerk.kept-fields')).toBeNull();
+    expect(localStorage.getItem(personalKey('anna', 'searches'))).toBeNull();
+    expect(localStorage.getItem(personalKey('bob', 'searches'))).toBe('["own"]');
+    expect(readDraft('anna', 'page', NOW)).toEqual(BODY);
+    expect(localStorage.getItem(unsavedKey('anna', 'page-3'))).not.toBeNull();
+  });
+
+  it('changes nothing for the same person', () => {
+    takeOverBrowser('anna');
+    sessionStorage.setItem('kenwerk.kept-fields', '{}');
+    expect(takeOverBrowser('anna')).toBe(false);
+    expect(sessionStorage.getItem('kenwerk.kept-fields')).toBe('{}');
   });
 });
 

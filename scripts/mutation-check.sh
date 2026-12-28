@@ -9690,6 +9690,16 @@ mutate_web "a screen with changes stays open after its session ended" src/router
   's.replace("  guards.length = 0;\n", "")' src/router.test.ts
 mutate_web "letting a screen go takes the guard of a dialog along" src/router.tsx \
   's.replace("if (at !== -1) guards.splice(at, 1);", "guards.pop();")' src/router.test.ts
+mutate_web "the answers of a person outlive a refusal of the server" src/person-cache.ts \
+  's.replace("      dropAnswers(client, query);\n      query.setState", "      query.setState")' src/person-cache.test.ts
+mutate_web "the next person in a tab finds the answers of the one before" src/person-cache.ts \
+  's.replace("if (isMe(query) && takeOverBrowser((data as Me).user.id)) dropAnswers(client, query);", "if (isMe(query)) takeOverBrowser((data as Me).user.id);")' src/person-cache.test.ts
+mutate_web "the end from idleness keeps the answers" src/person-cache.ts \
+  's.replace("  forgetEndedSession();\n  client.clear();", "  forgetEndedSession();")' src/person-cache.test.ts
+mutate_web "a session that ends by itself throws drafts away" src/personal.ts \
+  's.replace("const isWork = (key: string) => key.includes(DRAFT_PART) || key.includes(UNSAVED_PART);", "const isWork = (key: string) => key.includes(UNSAVED_PART);")' src/personal.test.ts
+mutate_web "the next person in a tab finds the typed text of the one before" src/personal.ts \
+  's.replace("  if (before !== null) sessionStorage.clear();\n", "")' src/personal.test.ts
 mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \
   's.replace("  }\n  throw broken;\n}", "  }\n  return { page_id: \x27\x27, space_id: \x27\x27, title: \x27\x27 };\n}")' src/ai-stream.test.ts
 mutate_web "a slow save is overtaken by the next one" src/save-queue.ts \

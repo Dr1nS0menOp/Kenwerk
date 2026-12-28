@@ -507,7 +507,8 @@ export function App() {
     return <ErrorNote error={me.error} />;
   }
   return (
-    <ToastProvider>
+    // Another person starts with fresh screens: what one held, typed text too, is not theirs to see.
+    <ToastProvider key={me.data.user.id}>
       <ReauthProvider>
         {me.data.needs_second_factor ? (
           <SecondFactorAccount me={me.data} />

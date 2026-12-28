@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { answerReauthWith, api, lastRequestTime } from '../api';
 import { idleState, needsPing, type IdleState } from '../idle';
 import { provePasskey } from '../passkey';
+import { forgetSession } from '../person-cache';
 import { goToLogin } from '../router';
 import { Dialog, ErrorNote, Field } from './ui';
 
@@ -147,7 +148,7 @@ export function IdleWarning({ minutes }: { minutes: number }) {
   useEffect(() => {
     if (!ended) return;
     const here = window.location.pathname + window.location.search;
-    client.clear();
+    forgetSession(client);
     goToLogin(here);
   }, [ended, client]);
   if (state.kind !== 'warning') return null;

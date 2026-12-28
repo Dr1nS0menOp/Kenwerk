@@ -74,6 +74,14 @@ export async function idleOut(page: Page) {
   await page.clock.fastForward('05:05');
 }
 
+/** Lets the server refuse the session of shortSession: the account menu asks again who the person is. */
+export async function refuseSession(page: Page) {
+  // Past the moment the last answer still counts as fresh.
+  await page.clock.fastForward(10_000);
+  await page.context().clearCookies();
+  await page.getByRole('button', { name: 'Account' }).click();
+}
+
 /** Signs in on the login screen after a session ended; then a link and Back work without a question. */
 export async function signInAgainAndMove(page: Page) {
   await expect(page).toHaveURL(/\/login(\?|$)/);
