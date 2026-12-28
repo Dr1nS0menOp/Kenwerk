@@ -126,11 +126,7 @@ func TestALongSessionMakesAVersionEveryHalfHourAndGoesOn(t *testing.T) {
 func TestTwentyWritesThroughTheAPIMakeOneVersion(t *testing.T) {
 	b := newBoardSetup(t)
 	for i := range 20 {
-		writer := b.editor
-		if i == 0 {
-			writer = b.owner
-		}
-		added := writer.ok("POST", b.path+"/elements", elementsOf(fmt.Sprintf("note %d", i)))
+		added := b.editor.ok("POST", b.path+"/elements", elementsOf(fmt.Sprintf("note %d", i)))
 		if ids := added["ids"].([]any); len(ids) != 1 || ids[0] == "" {
 			t.Fatalf("the answer is %v", added)
 		}
@@ -143,9 +139,7 @@ func TestTwentyWritesThroughTheAPIMakeOneVersion(t *testing.T) {
 	b.sweep()
 	b.wantVersions(2)
 	author, people := b.wantInVersion(2, "note 0")
-	both := []string{b.owner.id, b.editor.id}
-	slices.Sort(both)
-	if author != b.editor.id || !slices.Equal(people, both) {
+	if author != b.editor.id || !slices.Equal(people, []string{b.editor.id}) {
 		t.Errorf("the version is by %s with %v", author, people)
 	}
 }
@@ -193,6 +187,97 @@ func TestAnAPIWriteThatWaitedMeetsTheLock(t *testing.T) {
 	}
 	refusalDetails(t, "whiteboard_in_use", written.body)
 	b.wantShown("first")
+}
+
+// Writes of one person go into one version; those of another first make a version of what was there
+// (D89), so nobody's work leaves the board without a trace.
+func TestAWriteByAnotherPersonFirstMakesAVersion(t *testing.T) {
+	b := newBoardSetup(t)
+	b.editor.ok("POST", b.path+"/elements", elementsOf("mine"))
+	b.editor.ok("PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("mine too")})
+	b.wantVersions(1)
+	b.owner.ok("PUT", b.path+"/diagram", map[string]any{"diagram": drawingOf("theirs")})
+	b.wantVersions(2)
+	if author, people := b.wantInVersion(2, "mine too"); author != b.editor.id || !slices.Equal(people, []string{b.editor.id}) {
+		t.Errorf("version 2 is by %s with %v", author, people)
+	}
+	b.wantShown("theirs")
+	b.editor.ok("POST", b.path+"/elements", elementsOf("again"))
+	b.wantVersions(3)
+	if author, _ := b.wantInVersion(3, "theirs"); author != b.owner.id {
+		t.Errorf("version 3 is by %s", author)
+	}
+	b.wantShown("theirs")
+	b.wantShown("again")
+}
+
+// Elements reach a board whose last editor went away without letting go, and that session gets its
+// version first.
+func TestElementsAreAddedAfterASessionWhoseLeaseRanOut(t *testing.T) {
+	b := newBoardSetup(t)
+	b.save(b.editor, b.take(b.editor), "second")
+	b.lapse()
+	b.owner.ok("POST", b.path+"/elements", elementsOf("added"))
+	b.wantLocks(0)
+	b.wantVersions(2)
+	b.wantInVersion(2, "second")
+	b.wantShown("second")
+	b.wantShown("added")
+}
+
+// A read that began before a session ended never gives the drawing from before that session.
+func TestAReadThatMeetsTheEndOfASessionGivesTheLatestDrawing(t *testing.T) {
+	b := newBoardSetup(t)
+	b.save(b.editor, b.take(b.editor), "second")
+	tx, pid := b.holder()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(context.Background(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The end of the session, written out, so that the read stands still in the middle of it.
+	exec("LOCK TABLE page_versions IN ACCESS EXCLUSIVE MODE")
+	call := b.viewer.later("GET", b.path+"/diagram", nil)
+	b.blockedBy(pid)
+	exec(`INSERT INTO page_versions (id, origin_instance_id, page_id, number, title, document, schema_version, author_id, summary)
+		SELECT gen_random_uuid(), origin_instance_id, page_id, 2, title, replace(document::text, 'first', 'second')::jsonb, schema_version, $2, ''
+		FROM page_versions WHERE page_id = $1`, b.id, b.editor.id)
+	exec("UPDATE pages SET current_version = 2 WHERE id = $1", b.id)
+	exec("UPDATE whiteboard_working SET changed = false, latest_drawing = '' WHERE page_id = $1", b.id)
+	commit(t, tx)
+	if got := <-call; got.status != http.StatusOK || !strings.Contains(got.body, `value="second"`) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// The saves of a session carry a rising number, so one that was held up on its way never replaces a
+// newer one.
+func TestAnOlderSaveNeverReplacesANewerOne(t *testing.T) {
+	b := newBoardSetup(t)
+	token := b.take(b.editor)
+	save := func(number int, word string) map[string]any {
+		return map[string]any{"token": token, "number": number, "diagram": drawingOf(word)}
+	}
+	newer, older := b.inOrder(
+		func() <-chan answered { return b.editor.later("PUT", b.path+"/working", save(2, "newer")) },
+		func() <-chan answered { return b.editor.later("PUT", b.path+"/working", save(1, "older")) })
+	if newer.status != http.StatusOK || older.status != http.StatusConflict {
+		t.Fatalf("got %+v and %+v", newer, older)
+	}
+	refusalDetails(t, "save_outdated", older.body)
+	b.wantShown("newer")
+	// The same number again: the answer tells whose number is the last.
+	details := wantRefused(b.editor, http.StatusConflict, "save_outdated", "PUT", b.path+"/working", save(2, "twice"))
+	if details["last_number"] != float64(2) {
+		t.Errorf("the refusal says %v", details)
+	}
+	b.editor.want(http.StatusBadRequest, "PUT", b.path+"/working", map[string]any{"token": token, "diagram": drawingOf("bare")})
+	b.wantShown("newer")
+	b.release(b.editor, token)
+	token = b.take(b.editor)
+	b.editor.ok("PUT", b.path+"/working", save(1, "next session"))
+	b.wantShown("next session")
 }
 
 // Two calls that add to the same board both stay: the second starts again from the first.

@@ -43,35 +43,60 @@ type WhiteboardSave struct {
 	Pictures []WaitingPicture `json:"pictures"`
 }
 
+// HolderSave is a save of the person who holds the lock. Number rises with every save of a session
+// and starts above zero.
+type HolderSave struct {
+	Token   string
+	Number  int64
+	Drawing string
+}
+
 // SaveWhiteboard stores a save of the person who holds the lock.
-func (s *Service) SaveWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID, token, drawing string) (WhiteboardSave, error) {
+func (s *Service) SaveWhiteboard(ctx context.Context, c identity.Caller, id uuid.UUID, in HolderSave) (WhiteboardSave, error) {
 	// Asked before the gate too: who cannot save costs no reading of a large drawing.
 	if err := s.mayReplaceBoard(ctx, c, id); err != nil {
 		// Asked again under the lock, where the session of someone who lost the right ends (D76).
-		return WhiteboardSave{}, s.asHolder(ctx, c, id, token, func(pgx.Tx, Page, time.Time) error { return err })
+		return WhiteboardSave{}, s.asHolder(ctx, c, id, in.Token, func(pgx.Tx, Page, time.Time) error { return err })
 	}
-	if err := holdsBoard(ctx, s.pool, c, id, token); err != nil {
+	if in.Number < 1 {
+		return WhiteboardSave{}, apperr.Invalid("A save needs its number: 1 for the first of a session, and a higher one for each after it.")
+	}
+	if err := holdsBoard(ctx, s.pool, c, id, in.Token); err != nil {
 		return WhiteboardSave{}, err
 	}
-	board, err := document.ReadBoard(drawing)
+	board, err := document.ReadBoard(in.Drawing)
 	if err != nil {
 		return WhiteboardSave{}, err
 	}
 	var out WhiteboardSave
 	err = s.withPictures(ctx, id, board, func(stored attachments.NewBoardPictures) error {
-		return s.asHolder(ctx, c, id, token, func(tx pgx.Tx, p Page, _ time.Time) error {
+		return s.asHolder(ctx, c, id, in.Token, func(tx pgx.Tx, p Page, _ time.Time) error {
 			var err error
 			if out, err = s.storeSave(ctx, tx, c, p, boardSave{board: board, stored: stored}); err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, "UPDATE whiteboard_locks SET last_save_at = $2 WHERE page_id = $1", id, out.SavedAt)
-			return err
+			return numberSave(ctx, tx, id, in.Number, out.SavedAt)
 		})
 	})
 	if err != nil {
 		return WhiteboardSave{}, err
 	}
 	return out, nil
+}
+
+// numberSave notes a save with the lock of its session, and refuses one that a newer save of the
+// session overtook on its way; the transaction then takes the stored save back (D97).
+func numberSave(ctx context.Context, tx pgx.Tx, id uuid.UUID, number int64, at time.Time) error {
+	noted, err := tx.Exec(ctx, "UPDATE whiteboard_locks SET last_save_number = $2, last_save_at = $3 WHERE page_id = $1 AND last_save_number < $2", id, number, at)
+	if err != nil || noted.RowsAffected() > 0 {
+		return err
+	}
+	var last int64
+	if err := tx.QueryRow(ctx, "SELECT last_save_number FROM whiteboard_locks WHERE page_id = $1", id).Scan(&last); err != nil {
+		return err
+	}
+	return &apperr.Error{Kind: apperr.KindConflict, Code: "save_outdated", Message: "A newer save of this whiteboard is already stored.",
+		Details: map[string]any{"last_number": last}}
 }
 
 // holdsBoard refuses a token that holds nothing, without a lock on anything. The save asks again.
@@ -178,18 +203,9 @@ func (s *Service) writeFreeBoard(ctx context.Context, c identity.Caller, id uuid
 	var out WhiteboardSave
 	err := s.withPictures(ctx, id, board, func(stored attachments.NewBoardPictures) error {
 		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			p, err := s.openFreeBoard(ctx, tx, c, id)
+			p, err := s.openFreeBoard(ctx, tx, c, id, base)
 			if err != nil {
 				return err
-			}
-			if base != nil {
-				now, err := latestBoard(ctx, tx, id)
-				if err != nil {
-					return err
-				}
-				if now.state != *base {
-					return errBoardChanged
-				}
 			}
 			out, err = s.storeSave(ctx, tx, c, p, boardSave{board: board, stored: stored})
 			return err
@@ -201,8 +217,9 @@ func (s *Service) writeFreeBoard(ctx context.Context, c identity.Caller, id uuid
 	return out, nil
 }
 
-// openFreeBoard locks a board that nobody edits, and closes a session whose lease ran out.
-func (s *Service) openFreeBoard(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) (Page, error) {
+// openFreeBoard locks a board that nobody edits, and gives what a write would replace its version.
+// The state is compared before that, as making a version changes it but not the drawing.
+func (s *Service) openFreeBoard(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, base *boardState) (Page, error) {
 	p, err := s.openBoard(ctx, tx, c, id)
 	if err != nil {
 		return p, err
@@ -210,8 +227,49 @@ func (s *Service) openFreeBoard(ctx context.Context, tx pgx.Tx, c identity.Calle
 	if err := refuseWhileHeld(ctx, tx, id); err != nil {
 		return p, err
 	}
-	return s.endLapsedSession(ctx, tx, c, p)
+	if base != nil {
+		now, err := latestBoard(ctx, tx, id)
+		if err != nil {
+			return p, err
+		}
+		if now.state != *base {
+			return p, errBoardChanged
+		}
+	}
+	return s.keepWorkOfOthers(ctx, tx, c, p)
 }
+
+// keepWorkOfOthers makes a version of what no later write of the caller belongs to: a session whose
+// lease ran out, a save that waited for a picture, and the writes of another person. A save that
+// still waits can have no version yet, so nothing may replace it (D89).
+func (s *Service) keepWorkOfOthers(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page) (Page, error) {
+	var closes bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM whiteboard_locks WHERE page_id = $1)
+			OR EXISTS (SELECT 1 FROM whiteboard_working WHERE page_id = $1 AND changed AND (latest_waits_for <> '[]' OR latest_saved_by <> $2))`,
+		p.ID, c.UserID).Scan(&closes); err != nil || !closes {
+		return p, err
+	}
+	p, err := s.endBoardSession(ctx, tx, c, p)
+	if err != nil {
+		return p, err
+	}
+	return p, refuseWaitingSave(ctx, tx, p.ID)
+}
+
+// refuseWaitingSave keeps the latest save of a board from being replaced by someone who has not
+// seen it, while a picture keeps it out of every version.
+func refuseWaitingSave(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	waits, err := settlePictures(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if len(waits) > 0 {
+		return errPicturesHeld("The latest save of this whiteboard holds a picture that is being checked for viruses, or was rejected.")
+	}
+	return nil
+}
+
+func errPicturesHeld(message string) error { return apperr.Conflict("pictures_held", message) }
 
 // withPictures stores the bytes of the new pictures of a drawing, runs save, and queues them for
 // removal when it fails. It starts again when a picture was not stored after all (D93).

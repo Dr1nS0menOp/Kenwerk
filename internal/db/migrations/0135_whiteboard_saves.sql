@@ -23,6 +23,5 @@ ALTER TABLE whiteboard_working ADD COLUMN IF NOT EXISTS save_number bigint NOT N
 -- When the sweep tries again after a failure (D86).
 ALTER TABLE whiteboard_working ADD COLUMN IF NOT EXISTS retry_at timestamptz;
 
--- The editing session a version of a board was made of (D84); empty for every other version.
-ALTER TABLE page_versions ADD COLUMN IF NOT EXISTS session_started_at timestamptz;
-ALTER TABLE page_versions ADD COLUMN IF NOT EXISTS session_ended_at timestamptz;
+-- The number of the last save of the session, so an older one that comes late is refused (D97).
+ALTER TABLE whiteboard_locks ADD COLUMN IF NOT EXISTS last_save_number bigint NOT NULL DEFAULT 0;
