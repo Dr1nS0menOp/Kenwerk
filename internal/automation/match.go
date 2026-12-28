@@ -279,10 +279,6 @@ func (s *Service) startIn(ctx context.Context, tx pgx.Tx, r Rule, event uuid.UUI
 	case len(rc.Chain) >= maxChain:
 		note = "chain_too_long"
 	}
-	raw, err := json.Marshal(rc)
-	if err != nil {
-		return err
-	}
 	logged, err := json.Marshal(rc.logged())
 	if err != nil {
 		return err
@@ -294,6 +290,16 @@ func (s *Service) startIn(ctx context.Context, tx pgx.Tx, r Rule, event uuid.UUI
 	}
 	over, err := s.overLimit(ctx, tx, r, paused{event: event, context: logged})
 	if err != nil || over {
+		return err
+	}
+	return s.queueRun(ctx, tx, r, event, rc)
+}
+
+// queueRun records a run and queues its job. The caller has judged the limit of the hour: an event
+// over it pauses the rule, a press over it is refused.
+func (s *Service) queueRun(ctx context.Context, tx pgx.Tx, r Rule, event uuid.UUID, rc runContext) error {
+	raw, err := json.Marshal(rc)
+	if err != nil {
 		return err
 	}
 	id := ids.New()

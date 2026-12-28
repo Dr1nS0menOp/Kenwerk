@@ -25,6 +25,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - The rule runs with the rights of its own account, as before. While it is off, paused, gone or not for this space, readers see nothing and the writer sees why. Public sites, exports, print, versions and text shown on another page have no button
 - **More**, **Run a rule** now also says what became of the rule. It said that the rule was running when automation was off for the space, or when the rule had reached its limit
 - API: `POST /rules/{id}/run` takes an optional `press`, an id that makes a repeated request one run, and answers with the run and its state. `GET /rules/{id}/runs/{run}/outcome` tells the person who started a run what became of it. Someone who may not manage a rule now gets `404` for a rule that is off or that they may not start, where it was `409` or `403`
+- A rule started by hand past its limit of runs in an hour is refused (`429 rule_at_limit`) and is no longer paused by it. One person can start one rule by hand at most ten times an hour, and never more than half of that limit (`429 too_many_presses`). A start by an event over the limit still pauses the rule
 - Fixed: starting a page from a template failed on a site without https
 - Upgrade impact: none to do. While nodes of the previous release still run, a page cannot get its first button. After going back to the previous release, a page with a button can be read, but not saved until the button is removed
 
