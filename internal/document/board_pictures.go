@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"slices"
-	"strings"
 )
 
 // maxPictureShapes is how many of the shapes that show a picture are named.
@@ -76,15 +75,13 @@ func (c *boardCleaner) picture(source string) error {
 	return nil
 }
 
-// label cleans a text of a shape and keeps the pictures that stay in it. They are read from the
-// clean form, where a picture stands in one way only (pictureSource).
+// label cleans a text of a shape and keeps the pictures that stay in it.
 func (c *boardCleaner) label(text string, isHTML bool) (string, error) {
-	clean, err := cleanBoardLabel(text, isHTML, c.filling())
+	clean, pictures, err := cleanBoardLabel(text, isHTML, c.filling())
 	if err != nil {
 		return "", err
 	}
-	for _, found := range pictureSource.FindAllString(clean, -1) {
-		source := strings.TrimSuffix(strings.TrimPrefix(found, `src="`), `"`)
+	for _, source := range pictures {
 		picture, err := readBoardPicture(source, true)
 		if err != nil {
 			return "", err

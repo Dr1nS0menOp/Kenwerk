@@ -8697,15 +8697,15 @@ mutate "a draft reads a board" internal/document/document.go \
 mutate "a label is parsed at any length" internal/document/board_label.go \
   's.replace("if err := checkLabelLength(label, pictureData, drawn); err != nil {", "if err := checkLabelLength(label, pictureData, drawn); err != nil \x26\x26 false {")' $boards -run '^(TestALabelIsMeasuredBeforeItIsParsed)$'
 mutate "a cleaned label is of any length" internal/document/board_label.go \
-  's.replace("return clean, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
+  's.replace("return clean, again.pictures, checkLabelLength(clean, pictureSource, opensMarkup(clean))", "return clean, again.pictures, nil")' $boards -run '^(TestALabelOfQuotesPassesTheGateAgainOrNotAtAll)$'
 mutate "a picture address in plain words does not count" internal/document/board_label.go \
   's.replace("drawn := isHTML \x26\x26 opensMarkup(label)", "drawn := true")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
 mutate "an attribute of a label holds a placeholder" internal/document/board_label.go \
-  's.replace("if ok \x26\x26 (a.Key == \"style\" || filling.mayHold(a.Val)) {", "if ok {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
+  's.replace("if !ok || a.Key != \"style\" \x26\x26 !c.filling.mayHold(a.Val) {", "if !ok {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
 mutate "a style declaration holds a placeholder" internal/document/board_label.go \
   's.replace(" || !filling.mayHold(value) {", " {")' $boards -run '^(TestAPlaceholderStandsOnlyInTheTextOfALabel)$'
 mutate "two percentages in a style are a placeholder" internal/document/board_label.go \
-  's.replace("a.Key == \"style\" || ", "")' $boards -run '^(TestPlaceholdersInTextsAndPlainPercentagesStay)$'
+  's.replace("a.Key != \"style\" \x26\x26 ", "")' $boards -run '^(TestPlaceholdersInTextsAndPlainPercentagesStay)$'
 mutate "an attribute opens a date mask" internal/document/board_label.go \
   's.replace(" \x26\x26 !strings.Contains(value, dateMaskOpening)", "")' $boards -run '^(TestAnAttributeThatOpensADateMaskIsDropped)$'
 mutate "a date mask reaches over an element" internal/document/board_label.go \
@@ -8719,9 +8719,9 @@ mutate "a comment of a bundle holds a board" internal/exchange/bundlein.go \
 mutate "markup after a picture address does not count" internal/document/board_label.go \
   's.replace("s<>]*`)", "s]*`)")' $boards -run '^(TestPictureAddressesInTheWordsOfALabelCount)$'
 mutate "a label that reads another way is kept" internal/document/board_label.go \
-  's.replace("if cleanLabelHTML(clean, filling) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("if again.html(clean) != clean {", "if false {")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label holds a character XML cannot" internal/document/board_label.go \
-  's.replace("xmlText(cleanLabelHTML(label, filling))", "cleanLabelHTML(label, filling)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
+  's.replace("xmlText((\x26labelCleaner{filling: filling}).html(label))", "(\x26labelCleaner{filling: filling}).html(label)")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "an attribute of a label holds an address" internal/document/board_label.go \
   's.replace("return a.Val, !looksLikeAddress(a.Val)", "return a.Val, true")' $boards -run '^(TestTheBoardGateCleansEachPartOfALabel)$'
 mutate "a label link opens any target" internal/document/board_label.go \
@@ -8809,6 +8809,8 @@ mutate "a picture without its file passes the scanner" internal/attachments/boar
   's.replace("if !known \x26\x26 on {", "if !known \x26\x26 on \x26\x26 false {")' $app -run '^TestASaveThatWaitedWhileTheScannerWasTurnedOnIsScanned$'
 mutate "a rejected picture is saved again" internal/attachments/board_pictures.go \
   's.replace("if state != \"\" {", "if state == QuarantinePending {")' $app -run '^TestARejectedPictureNeverReachesReadersOrAVersion$'
+mutate "the gate for drawings keeps a picture of a label to itself" internal/document/board_label.go \
+  's.replace("if a.Key == \"src\" {", "if a.Key == \"\" {")' $boards -run '^TestAPictureIsHandedOutHoweverItIsWritten$'
 mutate "the gate for drawings keeps a picture to itself" internal/document/board_pictures.go \
   's.replace("c.addPicture(found)\n\treturn nil", "_ = found\n\treturn nil")' $boards -run '^TestTheGateHandsOutEveryPictureItLetsThrough$'
 mutate "the sweep takes a whiteboard out of the trash" internal/pages/whiteboard_version.go \
