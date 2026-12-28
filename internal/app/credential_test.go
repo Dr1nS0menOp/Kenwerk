@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
 	"slices"
@@ -98,6 +99,23 @@ type gateTokens struct {
 	granularExact, granularAllBut map[string]string
 	limited                       string
 	notAdmin                      []string
+
+	limitedOwner *user
+	limitedSpace string
+	wordOwners   map[string]*user
+}
+
+// routesPerGateToken is after how many routes the tokens every route is asked with are made anew:
+// the walk is longer than the calls one token may make in a minute.
+const routesPerGateToken = 400
+
+// renewGateTokens makes the tokens that every route of the walk is asked with.
+func (e *env) renewGateTokens(g *gateTokens) {
+	e.t.Helper()
+	g.limited = e.tokenWith(g.limitedOwner, g.notAdmin, g.limitedSpace)
+	for word, owner := range g.wordOwners {
+		g.words[word] = e.tokenWith(owner, []string{word}, "")
+	}
 }
 
 // tokensPerGateOwner keeps each owner of the walk below the 25 tokens an account may hold.
@@ -121,9 +139,9 @@ func (e *env) granularGateTokens(g *gateTokens, granular []string, perms []strin
 func (e *env) gateTokens(granular []string) gateTokens {
 	e.t.Helper()
 	perms := []string{identity.PermUseProduct, identity.PermCreateSpace}
-	exactOwner, otherOwner, limitedOwner := e.user("exact@example.com", perms...), e.user("other@example.com", perms...),
-		e.user("limited@example.com", perms...)
-	g := gateTokens{exact: map[string]string{}, allBut: map[string]string{}, words: map[string]string{}}
+	exactOwner, otherOwner := e.user("exact@example.com", perms...), e.user("other@example.com", perms...)
+	g := gateTokens{exact: map[string]string{}, allBut: map[string]string{}, words: map[string]string{},
+		limitedOwner: e.user("limited@example.com", perms...), wordOwners: map[string]*user{}}
 	for _, scope := range allScopes {
 		g.exact[scope] = e.tokenWith(exactOwner, []string{scope}, "")
 		g.allBut[scope] = e.tokenWith(otherOwner, slices.DeleteFunc(slices.Clone(allScopes), func(s string) bool { return s == scope }), "")
@@ -131,10 +149,9 @@ func (e *env) gateTokens(granular []string) gateTokens {
 			g.notAdmin = append(g.notAdmin, scope)
 		}
 	}
-	space, _ := limitedOwner.space("LIM")
-	g.limited = e.tokenWith(limitedOwner, g.notAdmin, space)
+	g.limitedSpace, _ = g.limitedOwner.space("LIM")
 	for word := range oldWords {
-		g.words[word] = e.tokenWith(e.user(word+"@example.com", perms...), []string{word}, "")
+		g.wordOwners[word] = e.user(word+"@example.com", perms...)
 	}
 	e.granularGateTokens(&g, granular, perms)
 	return g
@@ -156,7 +173,10 @@ func (r gateRoute) answer(token string) string {
 	if r.method != "GET" && r.method != "HEAD" {
 		body = "{}"
 	}
-	_, out := r.e.bearer(r.method, r.path, token, body)
+	status, out := r.e.bearer(r.method, r.path, token, body)
+	if status == http.StatusTooManyRequests {
+		r.e.t.Fatalf("%s: the token met a limit, so its answer says nothing about its scopes: %s", r.pattern, out)
+	}
 	return gateAnswer(out)
 }
 
@@ -233,6 +253,9 @@ func TestATokenReachesOnlyWhatItsScopesAndSpacesAllow(t *testing.T) {
 		method, path, found := strings.Cut(r.Pattern, " ")
 		if !found || r.Access.Scope() == "" {
 			continue
+		}
+		if checked%routesPerGateToken == 0 {
+			e.renewGateTokens(&g)
 		}
 		checked++
 		rule := r.Access.String()
