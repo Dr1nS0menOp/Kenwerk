@@ -38,21 +38,30 @@ func TestNoSwitchOfTheScreenLiesInsideAnother(t *testing.T) {
 		for mode, a := range modes {
 			for _, admin := range []bool{false, true} {
 				offered := offeredScopes(Person{Administrator: admin}, admin, a, asked)
-				held := identity.GrantedScopes(offered)
-				for _, scope := range offered {
-					if identity.IsGranularScope(scope) && slices.Contains(offered, identity.ClassicScopeOf(scope)) {
-						t.Errorf("%s, %s, administrator %v: %s is offered beside the scope that holds it", request, mode, admin, scope)
-					}
+				if inside := insideAnother(offered); len(inside) != 0 {
+					t.Errorf("%s, %s, administrator %v: %v are offered beside the scope that holds them", request, mode, admin, inside)
 				}
-				for _, scope := range asked {
-					givable := !identity.IsAdminScope(scope) && mode != "read only"
-					if givable && identity.IsGranularScope(scope) && !held.Contains(scope) {
-						t.Errorf("%s, %s, administrator %v: %s is out of reach", request, mode, admin, scope)
-					}
+				if lost := outOfReach(asked, offered); mode != "read only" && len(lost) != 0 {
+					t.Errorf("%s, %s, administrator %v: %v are out of reach", request, mode, admin, lost)
 				}
 			}
 		}
 	}
+}
+
+// insideAnother are the granular scopes of offered whose classic scope it holds too.
+func insideAnother(offered []string) []string {
+	return slices.DeleteFunc(slices.Clone(offered), func(scope string) bool {
+		return !identity.IsGranularScope(scope) || !slices.Contains(offered, identity.ClassicScopeOf(scope))
+	})
+}
+
+// outOfReach are the granular scopes outside Administration that the app asked for and no offered scope holds.
+func outOfReach(asked, offered []string) []string {
+	held := identity.GrantedScopes(offered)
+	return slices.DeleteFunc(outsideAdministration(asked), func(scope string) bool {
+		return !identity.IsGranularScope(scope) || held.Contains(scope)
+	})
 }
 
 // TestAnAppThatAsksForEverythingStartsWithReading: its screen starts with the scopes that read, and none of
