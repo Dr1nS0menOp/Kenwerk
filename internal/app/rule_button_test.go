@@ -354,6 +354,41 @@ func TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule(t *testing.T) {
 	}
 }
 
+// Each press is one of its own, by someone who has not pressed before, so only the limit of the rule
+// can refuse one.
+func TestPressesAtTheSameMomentRunTheRuleAsOftenAsTheLimitAllows(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	third := e.user("third@example.com", identity.PermUseProduct)
+	owner.grant(space, "user", third.id, permissions.TemplateViewer)
+	owner.ok("PUT", "/api/v1/admin/automation", map[string]any{"runs_per_hour": 2})
+	rule := owner.rule(space, "Label now", addsLabel())
+	tx, pid := e.holder()
+	ctx := context.Background()
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM automation_rules WHERE id = $1 FOR UPDATE", rule); err != nil {
+		t.Fatal(err)
+	}
+	waiting := []int{pid}
+	var sent []<-chan reply
+	for _, person := range []*user{owner, reader, third} {
+		body := mustJSON(t, map[string]any{"page_id": page, "press": uuid.NewString()})
+		sent = append(sent, e.sendAsync(person.c, "/api/v1/rules/"+rule+"/run", body))
+		waiting = append(waiting, e.blockedBy(waiting...))
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	answers := map[int]int{}
+	for _, press := range sent {
+		answers[e.awaitAnswer(press, "a press")]++
+	}
+	if answers[http.StatusAccepted] != 2 || answers[http.StatusTooManyRequests] != 1 {
+		t.Errorf("answers %v, want two taken and one refused", answers)
+	}
+	e.wantRows(2, "SELECT count(*) FROM automation_runs WHERE rule_id = $1", rule)
+	e.wantRows(0, "SELECT count(*) FROM automation_rules WHERE id = $1 AND paused_at IS NOT NULL", rule)
+}
+
 func TestPressesUpToTheirLimitDoNotStopARuleForEvents(t *testing.T) {
 	e := newEnv(t)
 	owner, reader, space, page := ruleTeam(t, e)

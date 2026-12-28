@@ -27,7 +27,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - API: `POST /rules/{id}/run` takes an optional `press`, an id that makes a repeated request one run, and answers with the run and its state. `GET /rules/{id}/runs/{run}/outcome` tells the person who started a run what became of it. Someone who may not manage a rule now gets `404` for a rule that is off or that they may not start, where it was `409` or `403`
 - A rule started by hand past its limit of runs in an hour is refused (`429 rule_at_limit`) and is no longer paused by it. One person can start one rule by hand at most ten times an hour, and never more than half of that limit (`429 too_many_presses`). Starts by hand and starts by events are counted apart, each against the limit. A start by an event over the limit still pauses the rule
 - Fixed: starting a page from a template failed on a site without https
-- Upgrade impact: none to do. While nodes of the previous release still run, a page cannot get its first button. After going back to the previous release, a page with a button can be read, but not saved until the button is removed
+- Upgrade impact: none to do. While nodes of the previous release still run, a page cannot get its first button, and those nodes count starts by hand towards the pause of a rule. A rule they paused stays paused until someone saves it. After going back to the previous release, a page with a button can be read, but not saved until the button is removed
 
 ### The editing service accepts one spelling of a page id (wave FX48)
 - **Editing together:** the editing service accepts the id of a page only as Kenwerk writes it, and refuses a connection that spells it in another way. The editor always sends that spelling, so nothing you use changes

@@ -9230,6 +9230,8 @@ mutate "a press over the limit runs" internal/automation/by_hand.go \
   's.replace("\tif ran >= limit {", "\tif false \x26\x26 ran >= limit {")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
 mutate "a press is judged by the limit of the events" internal/automation/by_hand.go \
   's.replace("\tif err := refusePressOverLimit(ctx, tx, r.ID, by); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n\tif err := s.queueRun(", "\tif err := s.startIn(")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
+mutate "the presses of the hour are counted before the rule is locked" internal/automation/by_hand.go \
+  's.replace("\tif err := refusePressOverLimit(ctx, tx, r.ID, by); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n", "").replace("\tif _, err := tx.Exec(ctx, \"SELECT 1 FROM automation_rules", "\tif err := refusePressOverLimit(ctx, tx, press.RuleID, by); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n\tif _, err := tx.Exec(ctx, \"SELECT 1 FROM automation_rules")' $app -run '^TestPressesAtTheSameMomentRunTheRuleAsOftenAsTheLimitAllows$'
 mutate "presses count in the hour of the events" internal/automation/match.go \
   's.replace("context->>\x27trigger\x27 IS DISTINCT FROM $2", "$2::text IS NOT NULL")' $app -run '^TestPressesUpToTheirLimitDoNotStopARuleForEvents$'
 mutate "presses count in the busiest hour of a rule" internal/automation/usage.go \
