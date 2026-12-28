@@ -477,6 +477,24 @@ test('a filter that nothing fits says so, and not that the list is empty', async
   await expect(page.getByText('No page fits this filter.')).toBeVisible();
 });
 
+test('a favourite that the filter hides leaves the selection', async ({ page }) => {
+  const space = await newSpace(page, 'Star picks');
+  const hidden = unique('Orchard');
+  const removed = unique('Meadow');
+  for (const title of [hidden, removed]) {
+    const id = await publishedPage(page, space.id, title, 'x');
+    expect((await page.request.put(`/api/v1/pages/${id}/favourite`, { data: {} })).status()).toBe(204);
+  }
+  await page.goto('/favourites');
+  await page.getByRole('checkbox', { name: `Select ${hidden}` }).check();
+  await page.getByRole('checkbox', { name: `Select ${removed}` }).check();
+  await expect(page.getByRole('button', { name: 'Remove 2 favourites' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Filter by title' }).fill('Meadow');
+  await page.getByRole('button', { name: 'Remove 1 favourite' }).click();
+  await expect(page.getByRole('checkbox', { name: `Select ${removed}` })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Filter by title' }).fill('');
+  await expect(page.getByRole('checkbox', { name: `Select ${hidden}` })).not.toBeChecked();
+});
 test('a page without a title is listed as Untitled among the favourites', async ({ page }) => {
   // A guided template may leave a title empty (spec 074); a link still needs a name.
   const space = await newSpace(page, 'Untitled space');
