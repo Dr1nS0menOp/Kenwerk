@@ -61,7 +61,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | `signing_rights` | P | Who may sign, and who enabled it |
 | `signing_confirmations` | S, P | S: `token_hash`. P: `user_id`, `method`, times |
 | `absences` | P | `starts_on`, `ends_on`, `stand_in` |
-| `pending_actions` | P, C | P: `asker_name`, `via`, `decided_by`. C: `body`, `result_body`. A body with a field named like a secret is refused before it is stored |
+| `pending_actions` | P, C | P: `asker_name`, `via`, `decided_by`. C: `body`, `result_body`. `words` is a hash of the proposals a request is about, never their text. A body with a field named like a secret is refused before it is stored |
 | `assistant_clients` | O | The published metadata of an assistant's app; `created_by` is P |
 | `assistant_grants` | P | Which person connected which assistant, with its scopes and spaces |
 | `assistant_codes`, `assistant_tokens`, `assistant_challenges` | S | Digests only, never a code or token |

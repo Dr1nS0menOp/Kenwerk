@@ -5129,7 +5129,7 @@ mutate "a person on an older generation is not told" internal/pages/share_propos
 mutate "a choice about one shared text counts for the next" internal/pages/share_proposals.go \
   's.replace("h.Over != nil \x26\x26 *h.Over == h.shared.Generation", "h.Over != nil")' $app -run '^TestAPersonOnAnOlderGenerationIsToldWhoseProposalsWouldGo$'
 mutate "a decision made since is not told" internal/pages/share_proposals.go \
-  's.replace("if len(authors) == 0 \x26\x26 settled == 0 {", "if len(authors) == 0 {")' $app -run '^TestADecisionAgainstOneMadeSinceIsTold$'
+  's.replace("if len(authors) == 0 \x26\x26 settled == 0 \x26\x26 !unpublished {", "if len(authors) == 0 {")' $app -run '^TestADecisionAgainstOneMadeSinceIsTold$'
 mutate "publishing anyway brings decided proposals back" internal/pages/share_proposals.go \
   's.replace("if h.replaces() {\n\t\tif err := h.settleMine()", "if false {\n\t\tif err := h.settleMine()")' $app -run '^TestPublishingAnywayKeepsWhatWasDecidedSince$'
 mutate "a publish changes the page for someone told it would not" internal/pages/share_proposals.go \
@@ -5460,9 +5460,9 @@ mutate_web "proposals brought in undo the versions since theirs" src/components/
 mutate_web "proposals brought in leave their title behind" src/components/editor/together.tsx \
   's.replace("if (from.title) writeSharedTitle(together, from.title);", "")' src/components/editor/replace-shared.test.ts
 mutate_web "proposals brought in late replace what others made of them" src/components/editor/together.tsx \
-  's.replace("!document || !lacksShared(editor.getJSON() as Json, document)", "!document")' src/components/editor/replace-shared.test.ts
+  's.replace("  if (!isStillToTake(editor.getJSON() as Json, shared, takenShared(together.doc))) return;\n", "  void isStillToTake;\n")' src/components/editor/replace-shared.test.ts
 mutate_web "proposals that are no longer shared are brought in" src/components/editor/together.tsx \
-  's.replace(" || !document || !lacksShared(editor.getJSON() as Json, document)) return;", " || (document \x26\x26 !lacksShared(editor.getJSON() as Json, document))) return;")' src/components/editor/replace-shared.test.ts
+  's.replace("if (editor.isDestroyed || !document) return;\n  if (!isStillToTake(", "if (editor.isDestroyed) return;\n  if (document \x26\x26 !isStillToTake(").replace("{ document, title, version, shared: generation }", "{ document: document as Json, title, version, shared: generation }")' src/components/editor/replace-shared.test.ts
 mutate_web "proposals are brought into an editor that closed" src/components/editor/together.tsx \
   's.replace("editor.isDestroyed || !document", "!document")' src/components/editor/replace-shared.test.ts
 mutate_web "a proposed break stays on the first block of a shared draft" src/components/editor/shared-clean.ts \
@@ -10093,7 +10093,7 @@ mutate "words the server accepted last are lost" internal/pages/share_proposals.
 mutate "a shared text that only repeats the version stays" internal/pages/share_proposals.go \
   's.replace("keep = !same", "keep = same || !same")' $app -run '^TestWhatTheServerRejectedLastLeavesNoSharedText$'
 mutate "an older text goes over what the server accepted" internal/pages/share_proposals.go \
-  's.replace("if settled == 0 \x26\x26 h.Generation != h.shared.Generation", "if false \x26\x26 h.Generation != h.shared.Generation")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
+  's.replace("if h.Generation != h.shared.Generation {\n\t\t// The person", "if false {\n\t\t// The person")' $app -run '^TestAnOlderTextIsNotPublishedOverWhatTheServerAccepted$'
 mutate "a version does not name whose proposals the server accepted" internal/pages/share_proposals.go \
   's.replace("h.replaces() \x26\x26 len(h.Decisions.Accept) == 0", "len(h.Decisions.Accept) == 0")' $app -run '^TestWhatTheServerAcceptedLastStaysInTheSharedText$'
 mutate "a version names people whose accepted words it left out" internal/pages/share_proposals.go \
@@ -10166,6 +10166,66 @@ mutate "a tool shows two texts of different moments as one page" internal/mcp/ca
   's.replace("if now.StoredAt != proposed.StoredAt {", "if false {")' ./internal/mcp/ -run '^TestTwoTextsOfDifferentMomentsAreNotShownBesideEachOther$'
 mutate "a person does not read why an assistant wants to decide" internal/mcp/catalogue_proposals.go \
   's.replace(", Reason: a.text(\"reason\")", "")' ./internal/mcp/ -run '^TestDecidingNamesTheProposalsAndSaysWhy$'
+# What the server accepted is kept by what the text says until a version or the shared draft has it; an
+# approval holds for the words that were seen; and a decision ends with the credential that asked.
+mutate "a version made since hides accepted words" internal/pages/share_proposals.go \
+  's.replace("return !same, err", "_ = same\n\treturn false, err")' $app -run '^TestAcceptedWordsOutliveEveryOtherVersionOfThePage$'
+mutate "proposals that wait count as accepted words" internal/pages/share_proposals.go \
+  's.replace("return !same, err", "_ = same\n\treturn true, err")' $app -run '^TestOpenProposalsAreNoUnpublishedWords$'
+mutate "an editor does not hear of accepted words" internal/pages/share_proposals.go \
+  's.replace("if out.UnpublishedWords, err = HoldsUnpublished(ctx, s.pool, id, stored); err != nil {", "if _, err = HoldsUnpublished(ctx, s.pool, id, stored); err != nil {")' $app -run '^TestAcceptedWordsStayUntilTheSharedDraftTookThem$'
+mutate "a shared draft takes accepted words away that it never took" internal/proposals/texts.go \
+  's.replace("if held == 0 {\n\t\treturn true, nil", "if held == 0 {\n\t\treturn false, nil")' $app -run '^TestAcceptedWordsStayUntilTheSharedDraftTookThem$'
+mutate "a shared text stays after the shared draft took it" internal/proposals/texts.go \
+  's.replace("if b.Taken == b.Generation {", "if false {")' $app -run '^TestAcceptedWordsStayUntilTheSharedDraftTookThem$'
+mutate "accepted words go with the proposal beside them" internal/proposals/texts.go \
+  's.replace("return b.Unpublished(ctx, tx, pageID, b.SharedText)", "return false, nil")' $app -run '^TestAcceptedWordsStayWhenOnlyTheProposalBesideThemWasTaken$'
+mutate "a decision leaves the shared text beside the draft that took it" internal/collab/decision.go \
+  's.replace("\t\tshared.Taken = *d.Generation\n", "")' $app -run '^TestADecisionThatTookTheAcceptedWordsLeavesOneText$'
+mutate "a decision outlives the token that asked for it" internal/collab/decision.go \
+  's.replace("if err == nil \x26\x26 !live {", "if false \x26\x26 !live {")' $app -run '^TestADecisionEndsWithTheCredentialThatAskedForIt$'
+mutate "a decision outlives the connection that asked for it" internal/app/app.go \
+  's.replace("return a.assistants.LockLiveGrant(ctx, tx, id)", "_ = id\n\t\treturn true, nil")' $app -run '^TestADecisionEndsWithTheConnectionThatAskedForIt$'
+mutate "a decision locks the proposals before the shared text" internal/collab/decision.go \
+  '(() => { const lock = "\tshared, err := s.lockSharedBefore(ctx, tx, pageID, in)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif err := d.takeFrom(\x26shared); err != nil {\n\t\treturn err\n\t}\n"; return s.replace(lock, "").replace("\t// The request was allowed a moment ago.", lock + "\t// The request was allowed a moment ago."); })()' $app -run '^TestADecisionInTheSharedDraftLocksTheSharedTextBeforeTheProposals$'
+mutate "a second try decides about proposals made since" internal/collab/decide.go \
+  's.replace("\tr.Decisions, r.All = d, \"\"\n", "")' $app -run '^TestAllIsWhatTheTextHeldWhenItWasAsked$'
+mutate "the service is asked for someone who may not decide" internal/collab/decide.go \
+  's.replace("if err := s.mayDecide(ctx, s.pool, c.UserID, pageID); err != nil {\n\t\treturn proposals.Counts{}, err", "if err := error(nil); err != nil {\n\t\treturn proposals.Counts{}, err")' $app -run '^TestTheRightToDecideIsCheckedBeforeTheServiceIsAsked$'
+mutate "the server decides in a shared text nobody takes turns in" internal/pages/decide_proposals.go \
+  's.replace("if err := s.requireTurns(ctx, tx); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestADecisionInTheSharedTextNeedsPeopleToTakeTurns$'
+mutate "an approval holds for words that changed since" internal/proposals/server.go \
+  's.replace("if !bytes.Equal(now, r.Seen) {", "if false \x26\x26 !bytes.Equal(now, r.Seen) {")' $app -run '^TestWordsThat(ChangedSinceTheRequest|ChangeWhileTheApprovedRequestRuns)AreNotDecided$'
+mutate "an approval ends when other words of the page change" internal/proposals/server.go \
+  's.replace("h := sha256.New()\n", "h := sha256.New()\n\th.Write(raw)\n")' $app -run '^TestOtherWordsOfThePageMayChangeWhileARequestWaits$'
+mutate "an approved run is not held to what was seen" internal/httpapi/handlers_proposals.go \
+  's.replace("if p.Approved != nil {\n\t\treq.Seen", "if false {\n\t\treq.Seen")' $app -run '^TestWordsThatChangedSinceTheRequestAreNotDecided$'
+mutate "an approval without words holds for any" internal/httpapi/handlers_proposals.go \
+  's.replace("return []byte{}", "return nil")' $app -run '^TestARequestThatKeepsNoWordsIsNotDecided$'
+mutate "a request that waits keeps no words" internal/httpapi/pending_ask.go \
+  's.replace("read := wordsAskedAbout[r.Pattern]; read != nil {", "read := wordsAskedAbout[r.Pattern]; false \x26\x26 read != nil {")' $app -run '^TestOtherWordsOfThePageMayChangeWhileARequestWaits$'
+mutate "asking to decide tells whether a page exists" internal/pages/working_text.go \
+  's.replace("ok \x26\x26 (refusal.Kind == apperr.KindNotFound || refusal.Kind == apperr.KindForbidden)", "ok \x26\x26 refusal == nil")' $app -run '^TestAskingToDecideTellsNothingOfThePage$'
+mutate_collab "a store does not say which shared text the draft took" document.mjs \
+  's.replace("return shared === undefined ? {} : { shared };", "return {};")' store.test.mjs
+mutate_collab "a store of a decision does not say which shared text the draft took" store.mjs \
+  's.replace("...sharedNote(document), decision", "decision")' store.test.mjs
+mutate_collab "a node of the previous release refuses a note of a shared text for good" document.mjs \
+  's.replace("return res.status === 400 ? put(body) : res;", "return res.status === 400 ? put({ ...body, ...note }) : res;")' document.test.mjs
+mutate_web "accepted words that no version has are not offered" src/components/editor/turns.ts \
+  's.replace("(shared.unpublished_words \x26\x26 taken !== shared.generation)", "false")' src/components/editor/turns.test.ts
+mutate_web "accepted words are offered again after they were taken" src/components/editor/turns.ts \
+  's.replace("taken !== shared.generation", "true")' src/components/editor/turns.test.ts
+mutate_web "a person is not told that accepted words would go" src/components/editor/turns.ts \
+  's.replace("unpublished: shared.unpublished === \x27true\x27", "unpublished: false")' src/components/editor/turns.test.ts
+mutate_web "a filled draft says it holds the shared text before it does" src/components/editor/together.tsx \
+  's.replace("  editor.chain().setMeta(\x27addToHistory\x27, false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();\n  noteTaken(together.doc, from.shared);", "  noteTaken(together.doc, from.shared);\n  editor.chain().setMeta(\x27addToHistory\x27, false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();")' src/components/editor/replace-shared.test.ts
+mutate_web "a replaced draft says it holds the shared text before it does" src/components/editor/together.tsx \
+  's.replace("  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();\n  noteTaken(together.doc, from.shared);", "  noteTaken(together.doc, from.shared);\n  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();")' src/components/editor/replace-shared.test.ts
+mutate_web "the approval page counts a proposal twice" src/views/pending-model.ts \
+  's.replace("new Set(list).size", "list.length")' src/views/pending-model.test.ts
+mutate_web "the approval page counts none for a request it cannot read" src/views/pending-model.ts \
+  's.replace("if (!Array.isArray(list)) return null;", "if (!Array.isArray(list)) continue;")' src/views/pending-model.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
