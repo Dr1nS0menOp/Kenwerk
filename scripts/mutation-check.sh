@@ -10200,10 +10200,16 @@ mutate "an approval ends when other words of the page change" internal/proposals
   's.replace("h := sha256.New()\n", "h := sha256.New()\n\th.Write(raw)\n")' $app -run '^TestOtherWordsOfThePageMayChangeWhileARequestWaits$'
 mutate "an approval holds for the same words in another sentence" internal/proposals/server.go \
   's.replace("h.Write([]byte(surroundings[id]))", "_ = surroundings")' $app -run '^TestAProposalThatMovedToAnotherSentenceIsNotDecided$'
-mutate "an approval holds for the same words in another row" internal/document/wordings.go \
-  's.replace("places.read(n, cell{})", "_ = places")' $app -run '^TestAProposalThatMovedToAnotherRowIsNotDecided$'
+mutate "an approval holds for the same words in another row" internal/document/places.go \
+  's.replace("near, empty := rest, 0\n", "if c.named[id] {\n\t\treturn\n\t}\n\tnear, empty := rest, 0\n")' $app -run '^TestAProposalThatMovedToAnotherRowIsNotDecided$'
 mutate "typing in the cell beside a proposal ends an approval" internal/document/places.go \
   's.replace("c.before, c.empty = start, 0 //", "_ = start //")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStandsInATable$'
+mutate "two rows without a start are one place" internal/document/places.go \
+  's.replace(", \"nth\": at.nth", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStandsInATable$'
+mutate "every proposal keeps the words near it" internal/document/places.go \
+  's.replace("return sumOfWords(b.String())", "return b.String()")' ./internal/document/ -run '^TestTheSurroundingsOfManyProposalsInALongTextStaySmall$'
+mutate "the text of a page is read for a person whose requests are at the limit" internal/httpapi/pending_ask.go \
+  's.replace("if err = s.deps.Pending.RoomFor(r.Context(), p.User.ID); err == nil {", "if err == nil {")' $app -run '^TestTheLimitOfWaitingRequestsComesBeforeTheTextOfThePage$'
 mutate "the row a proposal stands in may start with other words" internal/document/places.go \
   's.replace("\"row\": at.row, ", "")' ./internal/document/ -run '^TestTheSurroundingsOfAProposalSayWhereItStandsInATable$'
 mutate "the column a proposal stands in may start with other words" internal/document/places.go \
