@@ -8726,7 +8726,7 @@ mutate "a file let out by turning the scanner off is not read for search" intern
 mutate "a copy of a file that waits does not wait" internal/attachments/quarantine.go \
   's.replace("FROM file_quarantine WHERE object_key = $4`", "FROM file_quarantine WHERE object_key = $4 AND state = \x27rejected\x27`")' $app -run '^TestACopyOfAVersionThatWaitsWaitsToo$'
 mutate "a version names who left before the version before it" internal/officedocs/versions.go \
-  's.replace("GREATEST((SELECT created_at FROM attachment_versions WHERE attachment_id = $1 AND number = $2 - 1),", "GREATEST(NULL::timestamptz,")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
+  's.replace("\t\tsaved.PreviousStoredAt)", "\t\t(*time.Time)(nil))")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
 mutate "a version names who left before anyone came back" internal/officedocs/versions.go \
   's.replace("(SELECT min(created_at) FROM office_tokens", "(SELECT min(NULL::timestamptz) FROM office_tokens")' $app -run '^TestAVersionNamesNobodyWhoLeftBeforeItsWork$'
 mutate "a version forgets who left while it was made" internal/officedocs/versions.go \

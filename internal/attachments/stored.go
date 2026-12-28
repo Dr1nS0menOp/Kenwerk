@@ -25,14 +25,17 @@ type StoredVersion struct {
 	// StoredAt is when this version was stored. Renaming or moving the file leaves it alone, so two
 	// equal times mean the same bytes.
 	StoredAt time.Time
-	key      string
+	// PreviousStoredAt is when the version before this one was stored; nil for the first.
+	PreviousStoredAt *time.Time
+	key              string
 }
 
 // newestVersion asks versionAt for the current version, whatever its number.
 const newestVersion = 0
 
 const versionAtSQL = `SELECT a.id, a.page_id, a.space_id, a.filename, v.number, v.size, v.content_type, a.created_by, a.updated_at,
-		encode(v.sha256, 'hex'), COALESCE(q.state, ''), v.object_key, v.created_at
+		encode(v.sha256, 'hex'), COALESCE(q.state, ''), v.object_key, v.created_at,
+		(SELECT p.created_at FROM attachment_versions p WHERE p.attachment_id = v.attachment_id AND p.number = v.number - 1)
 	FROM attachments a
 	JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = CASE WHEN $2 = 0 THEN a.current_version ELSE $2 END
 	LEFT JOIN file_quarantine q ON q.object_key = v.object_key
@@ -41,7 +44,7 @@ const versionAtSQL = `SELECT a.id, a.page_id, a.space_id, a.filename, v.number, 
 func versionAt(ctx context.Context, q db.Querier, id uuid.UUID, number int) (StoredVersion, error) {
 	var v StoredVersion
 	err := q.QueryRow(ctx, versionAtSQL, id, number).Scan(&v.ID, &v.PageID, &v.SpaceID, &v.Filename, &v.Version, &v.Size, &v.ContentType,
-		&v.CreatedBy, &v.UpdatedAt, &v.SHA256, &v.Quarantine, &v.key, &v.StoredAt)
+		&v.CreatedBy, &v.UpdatedAt, &v.SHA256, &v.Quarantine, &v.key, &v.StoredAt, &v.PreviousStoredAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, apperr.NotFound()
 	}
