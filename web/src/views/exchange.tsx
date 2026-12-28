@@ -8,6 +8,7 @@ import type { TFunction } from 'i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
+  ApiError,
   type ExportOptions,
   type ExportPolicy,
   type ExportRun,
@@ -990,16 +991,19 @@ export function PublicLinkDialog({ page, onClose }: { page: { id: string }; onCl
       return refresh();
     },
   });
+  // A link that was withdrawn is not found any more, and the query keeps the answer from before.
+  const isGone = link.error instanceof ApiError && link.error.status === 404;
+  const live = isGone ? undefined : link.data;
   // Only the answer that makes a link holds its address: it is kept as a hash, so it is shown once.
   const madePath = make.data?.page_id === page.id ? make.data.path : undefined;
   return (
     <Dialog title={t('exchange.publicLink')} onClose={onClose}>
       <ErrorNote error={make.error ?? withdraw.error} />
-      {link.data ? (
+      {live ? (
         <>
           {madePath ? (
             <>
-              <p>{t('exchange.linkVersion', { version: link.data.version })}</p>
+              <p>{t('exchange.linkVersion', { version: live.version })}</p>
               <div className="row">
                 <code>{madePath}</code>
                 <CopyText text={madePath} />
@@ -1009,7 +1013,7 @@ export function PublicLinkDialog({ page, onClose }: { page: { id: string }; onCl
             </>
           ) : (
             <>
-              <p>{t('exchange.linkVersionPublic', { version: link.data.version })}</p>
+              <p>{t('exchange.linkVersionPublic', { version: live.version })}</p>
               <p className="muted">{t('exchange.linkAddressGone')}</p>
             </>
           )}
