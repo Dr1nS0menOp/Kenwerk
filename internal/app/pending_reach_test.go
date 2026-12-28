@@ -198,6 +198,17 @@ func TestAtMostTwentyActionsOfAPersonWait(t *testing.T) {
 	}
 }
 
+// bodyToAsk is a body with which a route asks. Deciding on proposals never asks for what cannot run (spec 105).
+func bodyToAsk(pattern, method string) string {
+	switch {
+	case method == http.MethodGet:
+		return ""
+	case pattern == "POST /api/v1/pages/{id}/proposals/decisions":
+		return `{"accept":["` + proposalID(1) + `"]}`
+	}
+	return "{}"
+}
+
 // TestEveryRouteThatAsksMakesAPendingAction (AC-1): walking the real route table, an assistant's
 // token with every scope is asked to wait on every route that asks, and a script's token only on
 // the session-only ones. A new route is covered the moment it exists.
@@ -217,10 +228,7 @@ func TestEveryRouteThatAsksMakesAPendingAction(t *testing.T) {
 			assistant = assistantToken(w.owner, everyScopeWithAdministration, "")
 		}
 		method, path := samplePath(r.Pattern)
-		body := ""
-		if method != http.MethodGet {
-			body = "{}"
-		}
+		body := bodyToAsk(r.Pattern, method)
 		w.e.ask(assistant, method, path, body)
 		sessionOnly := strings.HasPrefix(r.Access.String(), "session-only") || strings.HasPrefix(r.Access.String(), "sensitive")
 		if _, out := w.e.bearer(method, path, script, body); strings.Contains(out, "approval_required") != sessionOnly {
