@@ -171,36 +171,35 @@ func stillCurrent(ctx context.Context, tx pgx.Tx, v Site, number int) (bool, err
 	return building && number > v.LiveBuild, err
 }
 
-// settle holds what is live now to the rule, without changing it, and removes the builds that
-// nobody can go back to any more.
+// settle holds what is live now to the rule, without changing it. Only a site that fits is tidied
+// after that: a clean-up can fail or take long, and must not stand between a closed page and the
+// verdict on it. So the verdict counts, also beside an error.
 func (s *Service) settle(ctx context.Context, id uuid.UUID) (fitness, error) {
 	var verdict fitness
-	var root string
-	var forgotten []int
-	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
-		root = s.folder(v)
-		err := s.removeStrayBuilds(ctx, tx, v)
-		if err != nil {
+	var strays []string
+	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) (err error) {
+		if verdict, err = s.judgeLive(ctx, tx, v); err != nil || verdict != fits {
 			return err
 		}
-		if verdict, err = s.judgeLive(ctx, tx, v); err != nil {
+		if err = forgetBuilds(ctx, tx, v); err != nil {
 			return err
 		}
-		forgotten, err = forgetBuilds(ctx, tx, v)
+		strays, err = s.strayBuilds(ctx, tx, v)
 		return err
 	})
 	if apperr.IsNotFound(err) {
 		return siteGone, nil
 	}
-	if err != nil {
+	if err != nil || len(strays) == 0 {
 		return verdict, err
 	}
-	return verdict, removeBuilds(root, forgotten)
+	return verdict, s.removeStrayBuilds(ctx, id)
 }
 
 // withdrawUnfit takes a site down when what is live may not be public, and says whether it did.
-// It has a time of its own, because it is the way out when the time of a rebuild is over.
-func (s *Service) withdrawUnfit(ctx context.Context, id uuid.UUID) (withdrawn bool, err error) {
+// It has a time of its own, because it is the way out when the time of a rebuild is over. With
+// again, the site is built once more when there is time, so that it comes back by itself.
+func (s *Service) withdrawUnfit(ctx context.Context, id uuid.UUID, again bool) (withdrawn bool, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), repairTimeout)
 	defer cancel()
 	err = s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
@@ -209,16 +208,23 @@ func (s *Service) withdrawUnfit(ctx context.Context, id uuid.UUID) (withdrawn bo
 			return err
 		}
 		withdrawn = true
-		return s.withdrawLocked(ctx, tx, system(), v)
+		if err := s.withdrawLocked(ctx, tx, system(), v); err != nil || !again {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE public_sites SET build_requested = now() WHERE id = $1`, id)
+		return err
 	})
 	if apperr.IsNotFound(err) {
 		return false, nil
 	}
-	return withdrawn && err == nil, err
+	if err != nil || !withdrawn {
+		return false, err
+	}
+	return true, s.removeStrayBuilds(ctx, id)
 }
 
-// withdrawLocked empties the target, leaves a page that says so, and forgets every other
-// build, also one that is still being made.
+// withdrawLocked makes the address say that the site was withdrawn, and forgets every other build,
+// also one that is still being made. The caller removes their files once that is stored.
 func (s *Service) withdrawLocked(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site) error {
 	number, err := nextNumber(ctx, tx, v.ID)
 	if err != nil {
@@ -231,9 +237,6 @@ func (s *Service) withdrawLocked(ctx context.Context, tx pgx.Tx, c identity.Call
 		}
 		if err := switchLive(root, number); err != nil {
 			return errors.Join(err, closeAddress(root))
-		}
-		if err := removeOtherBuilds(root, number); err != nil {
-			return err
 		}
 	}
 	return storeWithdrawn(ctx, tx, c, v, number)

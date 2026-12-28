@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/kenwerk/kenwerk/internal/apperr"
 )
 
 // What a site leaves on disk goes by what is on record, so that nothing of a page that was
@@ -104,59 +106,54 @@ func foldersIn(dir string) ([]string, error) {
 	return out, nil
 }
 
-// removeStrayBuilds removes the files of builds that are not on record, or that can never go
-// live any more. The caller holds the lock on the site and has put its files right. A build is
-// on record before its folder is made, so one that is still being written stays.
-func (s *Service) removeStrayBuilds(ctx context.Context, tx pgx.Tx, v Site) error {
+// strayBuilds names the folders of builds that are not on record, or that can never go live any
+// more. The caller holds the lock on the site and has put its files right. A build is on record
+// before its folder is made, so one that is still being written is not among them.
+func (s *Service) strayBuilds(ctx context.Context, tx pgx.Tx, v Site) ([]string, error) {
 	if s.options.PublishDir == "" {
-		return nil
+		return nil, nil
 	}
-	root := s.folder(v)
-	folders, err := foldersIn(filepath.Join(root, buildsFolder))
+	folders, err := foldersIn(filepath.Join(s.folder(v), buildsFolder))
 	if err != nil || len(folders) == 0 {
-		return err
+		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT number FROM public_site_builds WHERE site_id = $1 AND (state IN ('live', 'old')
+	rows, err := tx.Query(ctx, `SELECT number::text FROM public_site_builds WHERE site_id = $1 AND (state IN ('live', 'old')
 		OR state = 'building' AND number > $2 AND started_at > now() - $3::interval)`, v.ID, v.LiveBuild, buildAbandoned.String())
-	if err != nil {
-		return err
-	}
-	kept, err := pgx.CollectRows(rows, pgx.RowTo[int])
-	if err != nil {
-		return err
-	}
-	for _, name := range folders {
-		if number, err := strconv.Atoi(name); err == nil && slices.Contains(kept, number) {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(root, buildsFolder, name)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// forgetBuilds takes builds off the record that nobody can go back to: all but the last few, and
-// each that holds a page or a version that was deleted for good. The caller removes their files
-// once that is stored; when it cannot, removeStrayBuilds does the next time.
-func forgetBuilds(ctx context.Context, tx pgx.Tx, v Site) ([]int, error) {
-	rows, err := tx.Query(ctx, `DELETE FROM public_site_builds b WHERE b.site_id = $1
-		AND (b.state = 'old' OR b.state = 'live' AND $2 > 0 AND b.number <> $2)
-		AND (b.number IN (SELECT number FROM public_site_builds WHERE site_id = $1 AND state = 'old' ORDER BY number DESC OFFSET $3)
-			OR EXISTS (SELECT 1 FROM jsonb_each_text(b.report -> 'versions') AS shown (page_id, number)
-				WHERE NOT EXISTS (SELECT 1 FROM page_versions p WHERE p.page_id = shown.page_id::uuid AND p.number = shown.number::int)))
-		RETURNING b.number`, v.ID, v.LiveBuild, keptBuilds-1)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[int])
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(folders, func(name string) bool { return slices.Contains(kept, name) }), nil
 }
 
-func removeBuilds(root string, numbers []int) error {
-	for _, number := range numbers {
-		if err := os.RemoveAll(buildFolder(root, number)); err != nil {
-			return err
+// removeStrayBuilds removes the files that strayBuilds finds. It looks again under a lock of its
+// own, after the record was stored: a number that was forgotten may be in use again by then.
+func (s *Service) removeStrayBuilds(ctx context.Context, id uuid.UUID) error {
+	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
+		strays, err := s.strayBuilds(ctx, tx, v)
+		failed := []error{err}
+		for _, name := range strays {
+			failed = append(failed, os.RemoveAll(filepath.Join(s.folder(v), buildsFolder, name)))
 		}
+		return errors.Join(failed...)
+	})
+	if apperr.IsNotFound(err) {
+		return nil
 	}
-	return nil
+	return err
+}
+
+// forgetBuilds takes builds off the record that nobody can go back to: all but the last few, and
+// each that holds a page or a version that was deleted for good. Their files are strays then.
+func forgetBuilds(ctx context.Context, tx pgx.Tx, v Site) error {
+	_, err := tx.Exec(ctx, `DELETE FROM public_site_builds b WHERE b.site_id = $1
+		AND (b.state = 'old' OR b.state = 'live' AND $2 > 0 AND b.number <> $2)
+		AND (b.number IN (SELECT number FROM public_site_builds WHERE site_id = $1 AND state = 'old' ORDER BY number DESC OFFSET $3)
+			OR EXISTS (SELECT 1 FROM jsonb_each_text(b.report -> 'versions') AS shown (page_id, number)
+				WHERE NOT EXISTS (SELECT 1 FROM page_versions p WHERE p.page_id = shown.page_id::uuid AND p.number = shown.number::int)))`,
+		v.ID, v.LiveBuild, keptBuilds-1)
+	return err
 }

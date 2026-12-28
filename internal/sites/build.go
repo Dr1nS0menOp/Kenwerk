@@ -552,16 +552,14 @@ func (s *Service) build(ctx context.Context, c identity.Caller, id uuid.UUID) (R
 		// Once more, now that it is stored: an event may have been handled just before.
 		return s.settle(ctx, id)
 	})
-	if err != nil {
-		return report, err
-	}
 	switch verdict {
-	case fits:
-		return report, nil
+	case "", fits:
+		return report, err
 	case siteGone:
-		return report, errors.Join(errNotLive(siteGone), s.removeOrphanSites(ctx))
+		return report, errors.Join(err, errNotLive(siteGone), s.removeOrphanSites(ctx))
 	}
-	if _, err := s.withdrawUnfit(ctx, id); err != nil {
+	_, closing := s.withdrawUnfit(ctx, id, false)
+	if err := errors.Join(err, closing); err != nil {
 		return report, err
 	}
 	return report, errNotLive(verdict)
@@ -856,10 +854,10 @@ func (s *Service) Rollback(ctx context.Context, c identity.Caller, id uuid.UUID,
 	}
 	// Once more, now that it is stored: an event may have been handled just before.
 	verdict, err := s.settle(ctx, id)
-	if err != nil || verdict == fits {
+	if verdict == "" || verdict == fits {
 		return err
 	}
-	if err := s.closeUnfit(ctx, id, verdict, rebuildTime(ctx, 1)); err != nil {
+	if err := errors.Join(err, s.closeUnfit(ctx, id, verdict, rebuildTime(ctx, 1))); err != nil {
 		return err
 	}
 	return errNotLive(verdict)
@@ -899,9 +897,13 @@ func (s *Service) Withdraw(ctx context.Context, c identity.Caller, id uuid.UUID)
 	if _, err := s.owned(ctx, c, id); err != nil {
 		return err
 	}
-	return s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
+	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
 		return s.withdrawLocked(ctx, tx, c, v)
 	})
+	if err != nil {
+		return err
+	}
+	return s.removeStrayBuilds(ctx, id)
 }
 
 // storeWithdrawn records that the address of a site shows the withdrawn page of a build, and
@@ -934,21 +936,6 @@ func writeWithdrawnBuild(dir string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "robots.txt"), []byte("User-agent: *\nDisallow: /\n"), fileMode)
-}
-
-func removeOtherBuilds(root string, keep int) error {
-	folders, err := os.ReadDir(filepath.Join(root, buildsFolder))
-	if err != nil {
-		return err
-	}
-	for _, f := range folders {
-		if f.Name() != strconv.Itoa(keep) {
-			if err := os.RemoveAll(filepath.Join(root, buildsFolder, f.Name())); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // WriteZip writes the live build of a site as a zip.
