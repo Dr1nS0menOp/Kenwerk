@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
@@ -380,6 +381,18 @@ func TestAFileMoveByOneWhoLosesTheRightMeanwhileIsRefused(t *testing.T) {
 	c.e.wantRows(1, "SELECT count(*) FROM attachments WHERE id = $1 AND page_id = $2", file, c.page)
 }
 
+// waitsBehindAnotherThan waits until the connection pid got what holder held and stands behind another one. How
+// many connections wait does not tell: as many did before.
+func (e *env) waitsBehindAnotherThan(holder, pid int) {
+	e.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if e.count("SELECT count(*) FROM (SELECT pg_blocking_pids($1) AS pids) b WHERE cardinality(pids) > 0 AND NOT $2 = ANY(pids)", pid, holder) > 0 {
+			return
+		}
+	}
+	e.t.Fatalf("%d did not come to wait behind another connection than %d", pid, holder)
+}
+
 // Two files change places. Each move writes both pages.
 func TestTwoFileMovesThatCrossBothEnd(t *testing.T) {
 	for what, hold := range map[string]string{
@@ -392,13 +405,15 @@ func TestTwoFileMovesThatCrossBothEnd(t *testing.T) {
 			here := c.uploaded("here.txt", "words")
 			status, body := c.editor.upload(other, "there.txt", "words")
 			there := fileID(t, status, body)
-			atPage, _ := c.e.holding(hold, c.page)
+			atPage, pagePID := c.e.holding(hold, c.page)
 			atOther, _ := c.e.holding(hold, other)
 			first := c.movesFile(here, other)
-			c.e.awaitWaiting(1)
+			mover := c.e.blockedBy(pagePID)
 			second := c.movesFile(there, c.page)
 			c.e.awaitWaiting(2)
 			c.e.letGo(atPage)
+			// The first has its page before the second can go on, so each holds what the other wants if the order is wrong.
+			c.e.waitsBehindAnotherThan(pagePID, mover)
 			c.e.letGo(atOther)
 			awaitStatus(t, first, "the first move", http.StatusOK)
 			awaitStatus(t, second, "the second move", http.StatusOK)
@@ -521,13 +536,14 @@ func TestTwoWritersOfTheSearchRowsOfTwoPagesBothEnd(t *testing.T) {
 			c := newCollabTeam(t)
 			other, here, there := c.filesOnTwoPages()
 			hold := "SELECT 1 FROM search_documents WHERE page_id = $1 FOR UPDATE"
-			atPage, _ := c.e.holding(hold, c.page)
+			atPage, pagePID := c.e.holding(hold, c.page)
 			atOther, _ := c.e.holding(hold, other)
 			deleted := c.deletesFiles(here[0], there[0])
-			c.e.awaitWaiting(1)
+			deleter := c.e.blockedBy(pagePID)
 			done := second(c, here[1], there[1])
 			c.e.awaitWaiting(2)
 			c.e.letGo(atPage)
+			c.e.waitsBehindAnotherThan(pagePID, deleter)
 			c.e.letGo(atOther)
 			awaitStatus(t, deleted, "the first delete", http.StatusOK)
 			awaitStatus(t, done, "the second request", http.StatusOK)
