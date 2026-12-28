@@ -50,7 +50,7 @@ func markdownAndRest(raw json.RawMessage) (markdown string, leftOut []string, er
 	for _, loss := range document.NotInMarkdown(doc) {
 		leftOut = append(leftOut, fmt.Sprintf("%s: %d", loss.What, loss.Before))
 	}
-	return document.ToMarkdown(doc, func(id uuid.UUID) string { return attachmentScheme + id.String() }), leftOut, nil
+	return document.ToMarkdownWithMerges(doc, func(id uuid.UUID) string { return attachmentScheme + id.String() }), leftOut, nil
 }
 
 // lostBy says what a page held in the version before and holds fewer of in its new text.
@@ -77,7 +77,7 @@ func documentOf(markdown string) (json.RawMessage, []string, error) {
 	if len(markdown) > maxMarkdownIn {
 		return nil, nil, errMarkdownTooLong
 	}
-	doc, warnings := document.FromMarkdown([]byte(markdown), func(destination string) (uuid.UUID, bool) {
+	doc, warnings := document.FromMarkdownWithMerges([]byte(markdown), func(destination string) (uuid.UUID, bool) {
 		id, err := uuid.Parse(strings.TrimPrefix(destination, attachmentScheme))
 		return id, err == nil && strings.HasPrefix(destination, attachmentScheme)
 	})

@@ -780,11 +780,11 @@ An assistant reads and writes pages as Markdown, and Markdown has no notation fo
 - **What a write took away:** `update_page` compares the page before with the page after. When there are fewer merged cells, charts, mentions or other parts of that list, a warning says how many there were and are, and which version still has them.
 - **Text stays text.** Backslashes and entities belong to the notation. They are taken away when Markdown is read, and written where words look like an entity, so a page read and written back several times keeps its words. A paragraph that starts like a heading, a quote or a list gets a backslash and stays a paragraph.
 
-The export to files uses the same writer, so its tables carry the same marks, and the import reads them.
+Only the tools of an assistant write and read these marks. The export to files and the text that goes to an AI provider leave the other places of a merged cell empty, so their values stand right as well. An import, a paste and an answer of an AI provider take the words of a mark for text. Search reads the document and not its Markdown.
 
 ### Decided on the product owner's behalf on 2026-12-28, may be overruled
 
-- **D75. A merged cell is marked in words of our own, not with an HTML table.** A table in HTML keeps the merges too, but an assistant that changes one cell would have to rewrite HTML, and our reader takes no HTML tables. The marks keep the table a Markdown table, line by line. Text in a cell that is the same as a mark is written with a backslash, so it stays text.
+- **D75. A merged cell is marked in words of our own, not with an HTML table.** A table in HTML keeps the merges too, but an assistant that changes one cell would have to rewrite HTML, and our reader takes no HTML tables. The marks keep the table a Markdown table, line by line. Text in a cell that is the same as a mark is written with a backslash, so it stays text. The marks are for whoever writes the text back; a person who opens an export has no use for them.
 - **D76. A write that loses something is not refused, it is reported.** An assistant may mean to remove a chart. The version before stays in the history, and the warning names it.
 - **D77. A document writes at most 50,000 merge marks.** A few cells can each claim a thousand columns and rows. A table that goes over the limit is written without marks, with a line above it that says so.
 
