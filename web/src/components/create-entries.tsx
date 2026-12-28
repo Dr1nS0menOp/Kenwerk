@@ -13,6 +13,7 @@ import {
   IconPage,
   IconPencil,
   IconSheet,
+  IconWhiteboard,
   IconSmartLink,
 } from './icons';
 import { MenuItem, MenuLink, MenuSeparator } from './menu';
@@ -27,6 +28,7 @@ const ENTRY_NAME: Record<CreateEntry, string> = {
   live: 'createMenu.live',
   page: 'createMenu.page',
   database: 'createMenu.database',
+  whiteboard: 'createMenu.whiteboard',
   smartLink: 'createMenu.smartLink',
   folder: 'createMenu.folder',
   link: 'createMenu.link',
@@ -42,6 +44,7 @@ const ENTRY_ICON: Partial<Record<CreateEntry, ComponentType<{ size?: number }>>>
   live: IconLive,
   page: IconPage,
   database: IconSheet,
+  whiteboard: IconWhiteboard,
   smartLink: IconSmartLink,
   folder: IconFolder,
   link: IconLink,
