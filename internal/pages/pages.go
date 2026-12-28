@@ -598,6 +598,9 @@ func (s *Service) checkVersionText(ctx context.Context, tx pgx.Tx, p Page, doc d
 // returned is then what its authors see, marked working.
 func (s *Service) appendVersion(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, in newVersion) (Page, error) {
 	title, doc, author := in.Title, in.Doc, in.Author
+	if p.Status == StatusTrashed {
+		return Page{}, apperr.NotFound()
+	}
 	if document.HasProposals(doc) {
 		// Every caller takes proposals out first (document.ForPublish); one that forgot is stopped
 		// here, so unapproved words never reach a reader (spec 105, principle 1).
@@ -680,7 +683,8 @@ type current struct {
 }
 
 // makeCurrent makes a written version the current one: the page row, search, links,
-// blocks, mentions and tasks follow it, and watchers hear of it.
+// blocks, mentions and tasks follow it, and watchers hear of it. A page in the trash is not found: this publishes
+// the page, and what is published while its trash item stays would be deleted for good with that item.
 func (s *Service) makeCurrent(ctx context.Context, tx pgx.Tx, c identity.Caller, p Page, in current) (Page, error) {
 	number, title, doc, author := in.number, in.title, in.doc, in.author
 	first := p.CurrentVersion == 0
@@ -692,7 +696,10 @@ func (s *Service) makeCurrent(ctx context.Context, tx pgx.Tx, c identity.Caller,
 	}
 	p, err := scanPage(tx.QueryRow(ctx, `UPDATE pages SET current_version = $2, title = $3, status = 'published', updated_by = $4, updated_at = now(),
 			published_at = COALESCE(published_at, now())
-		WHERE id = $1 RETURNING `+pageColumns, p.ID, number, title, author))
+		WHERE id = $1 AND status <> 'trashed' RETURNING `+pageColumns, p.ID, number, title, author))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, apperr.NotFound()
+	}
 	if err != nil {
 		return p, err
 	}

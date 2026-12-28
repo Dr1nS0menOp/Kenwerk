@@ -85,10 +85,7 @@ func (s *Service) AddLabel(ctx context.Context, c identity.Caller, id uuid.UUID,
 	}
 	var out []string
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
 		if err != nil {
 			return err
 		}
@@ -112,10 +109,7 @@ func (s *Service) AddLabel(ctx context.Context, c identity.Caller, id uuid.UUID,
 func (s *Service) RemoveLabel(ctx context.Context, c identity.Caller, id uuid.UUID, label string) ([]string, error) {
 	var out []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
-			return err
-		}
-		p, err := lockPage(ctx, tx, id)
+		p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
 		if err != nil {
 			return err
 		}
