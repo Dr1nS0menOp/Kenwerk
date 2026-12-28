@@ -10073,7 +10073,7 @@ mutate "decisions wait for the service without a gate" internal/httpapi/handlers
 mutate "an assistant withdraws what its person proposed" internal/httpapi/handlers_proposals.go \
   's.replace("if PrincipalFrom(r.Context()).Assistant {", "if false {")' $app -run '^TestAnAssistantWithdrawsNothingItsPersonMade$'
 mutate "withdrawing tells that a proposal of someone else exists" internal/proposals/service.go \
-  's.replace("!known || standing.Author != c.UserID", "!known")' $app -run '^TestAPersonWithdrawsTheirOwnProposalWithoutABrowser$'
+  's.replace("!known || standing.Author != c.UserID", "!known \x26\x26 standing.Author != c.UserID")' $app -run '^TestAPersonWithdrawsTheirOwnProposalWithoutABrowser$'
 mutate "withdrawing a proposal moves to page:read" internal/httpapi/scopes.go \
   's.replace(/("DELETE \/api\/v1\/pages\/\{id\}\/proposals\/\{proposal\}":\s+)"page:write"/, "$1\"page:read\"")' $httpapi -run '^TestEveryGranularScopeOfARouteIsTheOneTheInventoryNames$'
 mutate "the working text of a page needs only what a space needs" internal/httpapi/scopes.go \
@@ -10105,7 +10105,7 @@ mutate "a proposal that closed meanwhile is decided" internal/proposals/server.g
 mutate "a proposal the text does not hold is decided" internal/proposals/server.go \
   's.replace("if missing {", "if false \x26\x26 missing {")' $app -run '^TestAProposalOfTheOtherTextIsNotDecided$'
 mutate "the server withdraws the proposal of someone else" internal/proposals/server.go \
-  's.replace("if standings[id].Author != caller {", "if false {").replace("if err := refuseForeignWithdrawals(rows, r.Withdraw, c.UserID); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestADecisionByTheServerNeedsTheRightOfThatMoment$'
+  's.replace("if standings[id].Author != caller {", "if false \x26\x26 standings[id].Author != caller {").replace("if err := refuseForeignWithdrawals(rows, r.Withdraw, c.UserID); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestADecisionByTheServerNeedsTheRightOfThatMoment$'
 mutate "all takes the proposals that another list names" internal/proposals/server.go \
   's.replace(" \x26\x26 !slices.Contains(named, p.ID)", "").replace("named := d.IDs()", "_ = d.IDs()")' $app -run '^TestAllIsEveryOpenProposalThatIsNotNamed$'
 mutate "all takes the proposals of everybody" internal/proposals/server.go \
@@ -10163,7 +10163,7 @@ mutate "a tool that rejects proposals does not say it takes something away" inte
 mutate "a tool for proposals is offered while suggest mode is off" internal/mcp/catalogue_proposals.go \
   's.replace("part: features.ExperimentalSuggestMode,", "part: features.ExperimentalSuggestMode[:0],")' $app -run '^TestAssistantsAreOfferedTheToolsForProposalsOnlyWhileSuggestModeIsOn$'
 mutate "a tool shows two texts of different moments as one page" internal/mcp/catalogue_proposals.go \
-  's.replace("if now.StoredAt != proposed.StoredAt {", "if false {")' ./internal/mcp/ -run '^TestTwoTextsOfDifferentMomentsAreNotShownBesideEachOther$'
+  's.replace("if now.StoredAt != proposed.StoredAt {", "if false \x26\x26 now.StoredAt != proposed.StoredAt {")' ./internal/mcp/ -run '^TestTwoTextsOfDifferentMomentsAreNotShownBesideEachOther$'
 mutate "a person does not read why an assistant wants to decide" internal/mcp/catalogue_proposals.go \
   's.replace(", Reason: a.text(\"reason\")", "")' ./internal/mcp/ -run '^TestDecidingNamesTheProposalsAndSaysWhy$'
 # What the server accepted is kept by what the text says until a version or the shared draft has it; an
