@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Spec 020, J1: the small things a writer feels every day.
 import type { Page } from '@playwright/test';
+import type { Editor } from '@tiptap/core';
 import {
   ADMIN,
   checkAccessibility,
@@ -34,6 +35,20 @@ async function editing(page: Page, name: string, content: unknown[]) {
 async function intoBody(page: Page) {
   await body(page).click();
   await editorSettled(page);
+}
+
+/**
+ * Presses Home, or Shift and Home, and waits until the editor has it too. The browser moves its
+ * cursor at once but tells the editor a moment later, and a Delete or a cut that comes in between
+ * does nothing. The keys of a test follow each other fast enough for that, in any kind of text.
+ */
+async function pressHome(page: Page, key: 'Home' | 'Shift+Home') {
+  await page.keyboard.press(key);
+  const startOfSelection = () =>
+    body(page).evaluate(
+      (root) => (root as unknown as { editor: Editor }).editor.state.selection.$from.parentOffset,
+    );
+  await expect.poll(startOfSelection).toBe(0);
 }
 
 async function clickBelowTheText(page: Page) {
@@ -261,7 +276,7 @@ test.describe('shortcuts that come with the editor', () => {
       name: 'three letters with Delete',
       first: 'abc',
       empty: async (page) => {
-        await page.keyboard.press('Home');
+        await pressHome(page, 'Home');
         for (let i = 0; i < 3; i++) await page.keyboard.press('Delete');
       },
     },
@@ -281,7 +296,7 @@ test.describe('shortcuts that come with the editor', () => {
       name: 'a selection with cut',
       first: 'abc',
       empty: async (page) => {
-        await page.keyboard.press('Shift+Home');
+        await pressHome(page, 'Shift+Home');
         await page.keyboard.press('Control+x');
       },
     },
