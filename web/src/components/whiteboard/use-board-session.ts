@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+// The drawing session of a screen: it opens once the frame is there, so a drawing service that is
+// away never holds a board (spec 128, 7.2), and ends when the screen goes.
+import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../api';
+import { boardServer, takeOverBoard } from './board-server';
+import { BoardSession, holderIn, type BoardHolder, type BoardState, type TakenBoard } from './session';
+
+export type Opening =
+  /** Waiting for the frame, and then for the lock. */
+  | { kind: 'opening' }
+  | { kind: 'held'; by: BoardHolder }
+  | { kind: 'failed'; error: unknown }
+  | { kind: 'open'; session: BoardSession; state: BoardState };
+
+interface Use {
+  /** Everything the frame showed is stored. */
+  onAllStored: () => void;
+  /** The session ended with all of it stored, while the screen is still there. */
+  onEnded: () => void;
+  /** The screen went away with the session: it still has to store what is left, and let go. */
+  onLeft: (session: BoardSession) => void;
+}
+
+export function useBoardSession(id: string, use: Use) {
+  const [opening, setOpening] = useState<Opening>({ kind: 'opening' });
+  /** The drawing the frame has to show: the one the lock came with, or one that replaced it. */
+  const [drawing, setDrawing] = useState<string | null>(null);
+  const session = useRef<BoardSession | null>(null);
+  const isAsked = useRef(false);
+  const isTakeover = useRef(false);
+  const isHere = useRef(false);
+  const latest = useRef(use);
+  latest.current = use;
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+      const left = session.current;
+      session.current = null;
+      if (left) latest.current.onLeft(left);
+    };
+  }, []);
+
+  const start = (taken: TakenBoard) => {
+    const made: BoardSession = new BoardSession(taken, boardServer(id), {
+      onState: (state) => setOpening({ kind: 'open', session: made, state }),
+      onAllStored: () => latest.current.onAllStored(),
+      onEnded: () => {
+        if (isHere.current) latest.current.onEnded();
+      },
+      onReplaced: setDrawing,
+    });
+    session.current = made;
+    setDrawing(taken.diagram);
+    setOpening({ kind: 'open', session: made, state: made.current });
+  };
+
+  /** Asks for the lock, once: the frame says again that it is ready when it was loaded anew. */
+  const open = async () => {
+    if (isAsked.current) return;
+    isAsked.current = true;
+    const server = boardServer(id);
+    try {
+      const taken = await (isTakeover.current ? takeOverBoard(id) : server.take());
+      if (isHere.current) start(taken);
+      // Nobody draws, so nobody holds the board. A lock that stays runs out by itself.
+      else await server.release(taken.token).catch(() => undefined);
+    } catch (error) {
+      if (!isHere.current) return;
+      const isHeld = error instanceof ApiError && error.code === 'whiteboard_in_use';
+      setOpening(isHeld ? { kind: 'held', by: holderIn(error) } : { kind: 'failed', error });
+    }
+  };
+
+  /** Starts over, for someone who found the board held. */
+  const askAgain = (mode: 'when free' | 'take over') => {
+    isAsked.current = false;
+    isTakeover.current = mode === 'take over';
+    setOpening({ kind: 'opening' });
+  };
+  return { opening, drawing, open, askAgain, replace: setDrawing };
+}

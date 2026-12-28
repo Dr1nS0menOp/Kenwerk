@@ -8,8 +8,10 @@ import { drawingAddress, DrawingServiceFrame, sendToDrawing, type DrawingMessage
 import {
   boardParameters,
   configureAction,
+  exportAction,
   loadAction,
   readBoardMessage,
+  saveAction,
   savedAction,
   type BoardEvent,
   type BoardRole,
@@ -20,10 +22,20 @@ import {
 type FrameOnlyEvent = 'configure' | 'init' | 'loaded';
 export type BoardFrameEvent = Exclude<BoardEvent, { kind: FrameOnlyEvent }>;
 
+/** How long draw.io may take over a picture of a large board. */
+const EXPORT_MS = 30_000;
+
 /** What the screen may ask of the frame. */
 export interface BoardFrameHandle {
+  /** Asks for an SVG of what is shown. It comes as an `exported` event, without a file when it failed. */
+  askSvg: () => void;
   /** Tells the editor that all it holds is stored, so its Exit does not ask. */
   tellStored: () => void;
+  /**
+   * Has the editor finish the label being typed and give its drawing, as a `save` event. Answers
+   * whether it was asked: before the drawing is there, there is nothing to give.
+   */
+  askSave: () => boolean;
 }
 
 /**
@@ -57,6 +69,7 @@ export function BoardFrame({
   const { language } = usePreferences().preferences;
   const frame = useRef<HTMLIFrameElement>(null);
   const isReady = useRef(false);
+  const exportEnds = useRef<number>(undefined);
   const state = useRef<FrameState>({ role, isLoaded: false, isExportAsked: false });
   // Another theme or language would load the editor again, and with it the place someone reads.
   const [address] = useState(() =>
@@ -72,14 +85,35 @@ export function BoardFrame({
   useEffect(() => {
     if (isReady.current) latestLoad.current(drawing);
   }, [drawing]);
+  useEffect(() => () => window.clearTimeout(exportEnds.current), []);
+  const endExport = (svg: Blob | null) => {
+    window.clearTimeout(exportEnds.current);
+    state.current.isExportAsked = false;
+    onEvent({ kind: 'exported', svg });
+  };
+  const latestEndExport = useRef(endExport);
+  latestEndExport.current = endExport;
   useImperativeHandle(handle, () => ({
+    askSvg: () => {
+      if (state.current.isExportAsked) return;
+      if (!state.current.isLoaded) {
+        endExport(null);
+        return;
+      }
+      state.current.isExportAsked = true;
+      sendToDrawing(frame, origin, exportAction());
+      exportEnds.current = window.setTimeout(() => latestEndExport.current(null), EXPORT_MS);
+    },
+    askSave: () => {
+      if (state.current.isLoaded) sendToDrawing(frame, origin, saveAction());
+      return state.current.isLoaded;
+    },
     tellStored: () => sendToDrawing(frame, origin, savedAction(t('whiteboard.saved'))),
   }));
   const onMessage = (message: DrawingMessage) => {
     const event = readBoardMessage(message, state.current, window.location.origin);
-    switch (event?.kind) {
-      case undefined:
-        return;
+    if (!event) return;
+    switch (event.kind) {
       case 'configure':
         sendToDrawing(frame, origin, configureAction());
         return;
@@ -91,6 +125,9 @@ export function BoardFrame({
         return;
       case 'loaded':
         state.current.isLoaded = true;
+        return;
+      case 'exported':
+        endExport(event.svg);
         return;
       default:
         onEvent(event);

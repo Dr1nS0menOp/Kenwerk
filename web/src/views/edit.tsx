@@ -41,6 +41,7 @@ import {
   type Together,
 } from '../components/editor/together';
 import { SheetEditor } from '../components/sheet/editor';
+import { BoardDrawing } from '../components/whiteboard/board-drawing';
 import { PageHeader, usePageLook } from '../components/page-header';
 import { LabelBar } from '../components/page-labels';
 import {
@@ -150,8 +151,8 @@ function readOffers(key: string): Offer[] {
     .sort((a, b) => b.backup.at.localeCompare(a.backup.at));
 }
 
-async function load(id: string, suggestModeOn: boolean): Promise<Loaded> {
-  const page = await api.get<PageDetail>(`/pages/${id}`);
+async function load(page: PageDetail, suggestModeOn: boolean): Promise<Loaded> {
+  const { id } = page;
   const info = await api.get<CollabInfo>(`/pages/${id}/collab?level=${FORMAT_LEVEL}`);
   // A sheet has no shared draft: editing together works on the text of a document.
   const collab = info.enabled && page.kind !== 'database' ? info : null;
@@ -1057,7 +1058,10 @@ export function EditView({ pageId }: { pageId: string }) {
     queryFn: async () => {
       // An editor of this page that was just left can still be saving, and its text comes first.
       await saveQueueOf(person, pageId).idle();
-      return load(pageId, (await readCapabilities(client)).suggest_mode);
+      const page = await api.get<PageDetail>(`/pages/${pageId}`);
+      // A whiteboard has no text, no draft and nothing shared: its screen reads what it needs.
+      if (page.kind === 'whiteboard') return { board: page };
+      return { text: await load(page, (await readCapabilities(client)).suggest_mode) };
     },
     staleTime: Infinity,
     gcTime: 0,
@@ -1065,5 +1069,6 @@ export function EditView({ pageId }: { pageId: string }) {
   });
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
-  return <EditModes key={pageId} data={q.data} />;
+  if (q.data.board) return <BoardDrawing key={pageId} page={q.data.board} />;
+  return <EditModes key={pageId} data={q.data.text} />;
 }
