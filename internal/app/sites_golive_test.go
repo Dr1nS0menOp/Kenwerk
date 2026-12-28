@@ -232,6 +232,7 @@ func TestARollbackDoesNotUndoAWithdrawalOfThatMoment(t *testing.T) {
 		t.Fatal("the site is not withdrawn on record")
 	}
 }
+
 func TestABuildThatCannotBeStoredLeavesTheSiteOnRecord(t *testing.T) {
 	s := siteSetup(t)
 	s.choose(s.home)

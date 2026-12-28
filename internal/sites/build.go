@@ -532,8 +532,11 @@ func (s *Service) build(ctx context.Context, c identity.Caller, id uuid.UUID) (R
 	if err != nil {
 		return report, err
 	}
-	if verdict == fits {
-		return report, s.pruneBuilds(ctx, id)
+	switch verdict {
+	case fits:
+		return report, nil
+	case siteGone:
+		return report, errors.Join(errNotLive(siteGone), s.removeOrphanSites(ctx))
 	}
 	if _, err := s.withdrawUnfit(ctx, id); err != nil {
 		return report, err
@@ -546,6 +549,9 @@ func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID
 	report := newReport()
 	if s.options.PublishDir == "" {
 		return *report, "", apperr.Conflict("sites_off", "Public sites are off on this instance.")
+	}
+	if err := s.requireOwnFolder(); err != nil {
+		return *report, "", err
 	}
 	v, number, err := s.startBuild(ctx, id)
 	if err != nil {
@@ -561,11 +567,8 @@ func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return *report, "", errors.Join(err, s.dropBuild(ctx, v, number, report, err))
 	}
-	if verdict == fits {
-		return *report, fits, nil
-	}
-	if verdict == siteGone {
-		return *report, siteGone, s.removeFolder(v)
+	if verdict == fits || verdict == siteGone {
+		return *report, verdict, nil
 	}
 	return *report, verdict, s.dropBuild(ctx, v, number, report, errNotLive(verdict))
 }
@@ -655,35 +658,6 @@ func storeLive(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site, number
 		return err
 	}
 	return record(ctx, tx, c, "site.published", v, map[string]any{"build": number, "pages": report.Pages, "left_out": len(report.Left)})
-}
-
-// pruneBuilds keeps the last few, so a build can be rolled back. The record goes first, so
-// nobody goes back to a build whose files are being removed.
-func (s *Service) pruneBuilds(ctx context.Context, id uuid.UUID) error {
-	var root string
-	var old []int
-	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
-		root = s.folder(v)
-		rows, err := tx.Query(ctx, `DELETE FROM public_site_builds WHERE site_id = $1 AND number IN
-			(SELECT number FROM public_site_builds WHERE site_id = $1 AND state = 'old' ORDER BY number DESC OFFSET $2) RETURNING number`, id, keptBuilds-1)
-		if err != nil {
-			return err
-		}
-		old, err = pgx.CollectRows(rows, pgx.RowTo[int])
-		return err
-	})
-	if apperr.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, number := range old {
-		if err := os.RemoveAll(buildFolder(root, number)); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Preview says what the next build would add, change and remove, and what to watch.

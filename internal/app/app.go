@@ -375,7 +375,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 				return a.identity.HasGlobalPermission(ctx, userID, identity.PermAdministrator)
 			}})
 	a.sites = sites.NewService(a.pools, a.perms, a.pages, a.attach, a.exchange, a.jobs,
-		sites.Options{PublishDir: cfg.PublishDir, Origin: cfg.PublicOrigin(), Log: log})
+		sites.Options{PublishDir: cfg.PublishDir, Origin: cfg.PublicOrigin(), InstanceID: a.instanceID, Log: log})
 	// Runs of more than one page are work of the worker, so every role knows them (spec 073).
 	a.publishing = publishing.NewService(a.pools, a.perms, publishing.Deps{Pages: a.pages, Spaces: a.spaces, Attachments: a.attach,
 		Jobs: a.jobs, Features: a.features})
@@ -753,6 +753,12 @@ func (a *App) Serve(ctx context.Context, ln net.Listener) error {
 	wg.Add(2)
 	go func() { defer wg.Done(); a.watchRestore(workCtx, restoreStarted) }()
 	go func() { defer wg.Done(); a.heartbeat(workCtx) }()
+
+	// Public sites of another installation in the same folder are no reason not to start: this one
+	// then builds nothing there, and says so to whoever publishes.
+	if err := a.sites.ClaimFolder(); err != nil {
+		a.log.Error("the folder for public sites cannot be used", "error", err)
+	}
 
 	if a.cfg.Role.RunsWorker() {
 		// What a worker left behind when it stopped at the wrong moment goes first (SEC-355). A

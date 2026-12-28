@@ -31,6 +31,8 @@ const (
 	maxBuildTries = 3
 	// repairTimeout bounds putting the files right after a change of what is live failed.
 	repairTimeout = 10 * time.Second
+	// buildAbandoned is when a build that never ended is not running any more.
+	buildAbandoned = 24 * time.Hour
 	// noBuild stands for no build: no address, or none on record.
 	noBuild = 0
 )
@@ -168,18 +170,31 @@ func stillCurrent(ctx context.Context, tx pgx.Tx, id uuid.UUID, number int) (boo
 	return current, err
 }
 
-// settle holds what is live now to the rule, without changing it.
+// settle holds what is live now to the rule, without changing it, and removes the builds that
+// nobody can go back to any more.
 func (s *Service) settle(ctx context.Context, id uuid.UUID) (fitness, error) {
 	var verdict fitness
+	var root string
+	var forgotten []int
 	err := s.withSite(ctx, id, func(tx pgx.Tx, v Site) error {
-		var err error
-		verdict, err = s.judgeLive(ctx, tx, v)
+		root = s.folder(v)
+		err := s.removeStrayBuilds(ctx, tx, v)
+		if err != nil {
+			return err
+		}
+		if verdict, err = s.judgeLive(ctx, tx, v); err != nil {
+			return err
+		}
+		forgotten, err = forgetBuilds(ctx, tx, v)
 		return err
 	})
 	if apperr.IsNotFound(err) {
 		return siteGone, nil
 	}
-	return verdict, err
+	if err != nil {
+		return verdict, err
+	}
+	return verdict, removeBuilds(root, forgotten)
 }
 
 // withdrawUnfit takes a site down when what is live may not be public, and says whether it did.

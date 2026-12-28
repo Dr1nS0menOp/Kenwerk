@@ -53,7 +53,7 @@ func (s *Service) requireLinks(ctx context.Context) error {
 	if !limits.PublicLinks || s.options.PublishDir == "" {
 		return apperr.Conflict("links_off", "Public links are off on this instance. An administrator can turn them on.")
 	}
-	return nil
+	return s.requireOwnFolder()
 }
 
 func (s *Service) requirePublisher(ctx context.Context, q db.Querier, c identity.Caller, pageID uuid.UUID) (uuid.UUID, error) {
@@ -340,6 +340,9 @@ func (s *Service) enforceLinks(ctx context.Context) error {
 func (s *Service) removeOrphanLinks(ctx context.Context) error {
 	if s.options.PublishDir == "" {
 		return nil
+	}
+	if own, err := s.ownsFolder(); err != nil || !own {
+		return err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+linkHash+` FROM public_links WHERE withdrawn_at IS NULL`)
 	if err != nil {
