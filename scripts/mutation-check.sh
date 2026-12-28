@@ -5147,7 +5147,7 @@ mutate "an older browser gets the shared text" internal/pages/share_proposals.go
 mutate "a draft shows proposals of others to someone who may no longer edit" internal/pages/share_proposals.go \
   's.replace("if !may.Allowed {", "if !may.Allowed \x26\x26 false {")' $app -run '^TestSomeoneWhoMayNoLongerEditReadsNoOneElsesProposalInTheirDraft$'
 mutate "a draft brings a decided proposal into the shared draft" internal/pages/share_proposals.go \
-  's.replace("return proposals.Settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
+  's.replace("return settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
 mutate "a publish that says nothing of proposals drops those of the draft" internal/pages/share_proposals.go \
   's.replace("if !s.together() \x26\x26 document.HasProposals(w.working) \x26\x26 holdsAll(w.working, stored) {", "if false {")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
 mutate "a draft kept after a publish names someone else" internal/pages/share_proposals.go \
@@ -5278,7 +5278,7 @@ mutate "a script removes a draft that holds proposals" internal/pages/share_prop
 mutate "a draft takes a proposal an older release would lose" internal/pages/versions.go \
   's.replace("return s.features.RefuseWhileOlderReleaseRuns(ctx, features.ExperimentalSuggestMode)", "return nil")' $app -run '^TestADraftTakesNoNewProposalWhileAnOlderReleaseRuns$'
 mutate "the shared text holds what was decided since" internal/pages/share_proposals.go \
-  's.replace("return document.Marshal(proposals.Settle(text, uuid.Nil, standings))", "_ = standings\n\treturn document.Marshal(text)")' $app -run '^TestTheSharedTextHoldsNothingThatWasDecidedSince$'
+  's.replace("return document.Marshal(settle(text, uuid.Nil, standings))", "_ = standings\n\treturn document.Marshal(text)")' $app -run '^TestTheSharedTextHoldsNothingThatWasDecidedSince$'
 mutate "nobody hears that a second text holds proposals" internal/pages/share_proposals.go \
   's.replace("now.alsoTyped, err = holdsOtherOpen(", "_, err = holdsOtherOpen(")' $app -run '^TestThePersonIsToldThatASecondTextHoldsProposals$'
 mutate "an author does not hear that their older words came back" internal/pages/share_proposals.go \
