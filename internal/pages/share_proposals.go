@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -281,6 +282,16 @@ func (h *sharing) settledSince() int {
 	return n
 }
 
+// acceptedUnpublished counts the proposals of a page that were accepted after its newest version: only
+// the working text holds their words.
+func acceptedUnpublished(ctx context.Context, q db.Querier, pageID uuid.UUID) (int, error) {
+	var newest *time.Time
+	if err := q.QueryRow(ctx, "SELECT max(created_at) FROM page_versions WHERE page_id = $1", pageID).Scan(&newest); err != nil {
+		return 0, err
+	}
+	return proposals.CountAcceptedSince(ctx, q, pageID, newest)
+}
+
 // refuseStale tells a person what publishing their text would do to the proposals of others, unless
 // they chose that for exactly the shared text of now.
 func (h *sharing) refuseStale(ctx context.Context, q db.Querier, versionChanged bool) error {
@@ -292,7 +303,7 @@ func (h *sharing) refuseStale(ctx context.Context, q db.Querier, versionChanged 
 	if settled == 0 && h.Generation != h.shared.Generation && h.shared.Document != nil {
 		// The person's text can be from before a proposal that was made and accepted since.
 		var err error
-		if settled, err = proposals.AcceptedUnpublished(ctx, q, h.pageID); err != nil {
+		if settled, err = acceptedUnpublished(ctx, q, h.pageID); err != nil {
 			return err
 		}
 	}
