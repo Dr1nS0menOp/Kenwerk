@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
+- On a site with https, a browser now takes the short-lived cookie of a login or a signature through the identity provider only from Kenwerk's own address. A site without https works as before
+- Upgrade impact: someone who is on the page of the identity provider during the upgrade, to log in or to sign, has to start that login or signature again. Nobody who is logged in is logged out
+
 ### Whiteboards can be changed through the API and MCP (spec 128, wave WB2)
 - The experimental part Whiteboards gets its lock, saves and versions. One person edits a board at a time; someone else who may edit can take over, and what was saved until then is kept as a version. The screen for drawing comes with the next wave
 - Readers see each save at once. The saves of one editing session become one version, and a long session makes one every half hour

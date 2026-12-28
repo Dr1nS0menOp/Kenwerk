@@ -51,7 +51,7 @@ Written for: the organisation that runs an instance (the controller), its data p
 
 ## Cookies
 
-One session cookie (`kenwerk_session`, `__Host-kenwerk_session` over https) and, during single sign-on or signing at the identity provider, one cookie that lives 10 minutes (`kenwerk_oidc`). Both are needed for the service to work. Whether that is enough to need no consent under the ePrivacy rules is for the controller's advisers (SEC-906).
+One session cookie (`kenwerk_session`, `__Host-kenwerk_session` over https) and, during single sign-on or signing at the identity provider, one cookie that lives 10 minutes (`kenwerk_oidc`, `__Host-kenwerk_oidc` over https). Both are needed for the service to work. Whether that is enough to need no consent under the ePrivacy rules is for the controller's advisers (SEC-906).
 
 ## Special categories
 

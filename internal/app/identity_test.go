@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -515,31 +516,94 @@ func (e *env) oidcLogin(p *idp, c *http.Client, claims map[string]any) string {
 }
 
 func newEnvWithOIDC(t *testing.T, p *idp) *env {
+	t.Helper()
+	return newEnvWithOIDCAt(t, p, plainAddress)
+}
+
+// The public addresses of an installation without and with https.
+const (
+	plainAddress  = "http://localhost"
+	secureAddress = "https://wiki.example.com"
+)
+
+// newEnvWithOIDCAt is newEnvWithOIDC for an installation at the given public address.
+func newEnvWithOIDCAt(t *testing.T, p *idp, public string) *env {
+	t.Helper()
+	address, err := url.Parse(public)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return newEnvWith(t, func(c *config.Config) {
+		c.PublicURL = address
 		c.OIDC = config.OIDC{Issuer: p.srv.URL, ClientID: "client", ClientSecret: "secret", DisplayName: "Authentik", AutoCreate: true, GroupsClaim: "groups"}
 	})
 }
 
-// SEC-153: on https the cookie of the login flow carries the __Secure- prefix, so a browser
-// takes it only from a secure page (ASVS 3.3.1). On plain http the prefix cannot work.
-func TestTheLoginFlowCookieIsSecureByNameOnHTTPS(t *testing.T) {
+// wantFlowCookie checks the one flow cookie of an answer: set for ten minutes, or cleared. On
+// https it is bound to the host by its __Host- name. On plain http that prefix cannot work.
+func wantFlowCookie(t *testing.T, resp *http.Response, public string, set bool) {
+	t.Helper()
+	name, value, age := "kenwerk_oidc", "[^;]+", "600"
+	path, secure := "/api/v1/auth/oidc", ""
+	if public == secureAddress {
+		name, path, secure = "__Host-kenwerk_oidc", "/", " Secure;"
+	}
+	if !set {
+		value, age = "", "0"
+	}
+	want := regexp.MustCompile("^" + name + "=" + value + "; Path=" + path + "; Max-Age=" + age + "; HttpOnly;" + secure + " SameSite=Lax$")
+	if got := resp.Header.Values("Set-Cookie"); len(got) != 1 || !want.MatchString(got[0]) {
+		t.Fatalf("%s: cookies %q, want one like %s", public, got, want)
+	}
+}
+
+// SEC-153: on https the cookie of the login flow is bound to the host, both when it is set and
+// when it is cleared (ASVS 3.3.1), and a login works from start to end with and without https.
+func TestTheLoginFlowCookieIsBoundToTheHostOnHTTPS(t *testing.T) {
 	p := newIDP(t)
-	flowCookie := func(public string) string {
-		e := newEnvWith(t, func(c *config.Config) {
-			c.OIDC = config.OIDC{Issuer: p.srv.URL, ClientID: "client", ClientSecret: "secret", DisplayName: "Authentik"}
-			c.PublicURL, _ = url.Parse(public)
-		})
+	for _, public := range []string{plainAddress, secureAddress} {
+		e := newEnvWithOIDCAt(t, p, public)
 		resp, _ := e.do(noRedirect(), "GET", "/api/v1/auth/oidc/start", "")
-		if resp.StatusCode != http.StatusFound {
-			t.Fatalf("%s: start: %d", public, resp.StatusCode)
+		wantFlowCookie(t, resp, public, true)
+		resp, _ = e.do(noRedirect(), "GET", "/api/v1/auth/oidc/callback?state=x&code=y", "")
+		wantFlowCookie(t, resp, public, false)
+
+		c := noRedirect()
+		if to := e.oidcLogin(p, c, map[string]any{"sub": "bound", "email": "bound@example.com", "name": "Bound", "email_verified": true}); to != "/" {
+			t.Fatalf("%s: login ended at %q", public, to)
 		}
-		return resp.Header.Get("Set-Cookie")
+		if resp, body := e.do(c, "GET", "/api/v1/me", ""); resp.StatusCode != http.StatusOK || !strings.Contains(body, "bound@example.com") {
+			t.Fatalf("%s: after the login: %d %s", public, resp.StatusCode, body)
+		}
 	}
-	if got := flowCookie("https://wiki.example.com"); !strings.HasPrefix(got, "__Secure-kenwerk_oidc=") || !strings.Contains(got, "; Secure") {
-		t.Fatalf("on https: %q", got)
+}
+
+// On https the return from the provider reads the flow cookie only under the name that is bound
+// to the host: a right value under any other name opens no session. The last name begins with a
+// no-break space, which browsers send as it is.
+func TestAFlowCookieThatIsNotBoundToTheHostIsRefusedOnHTTPS(t *testing.T) {
+	p := newIDP(t)
+	e := newEnvWithOIDCAt(t, p, secureAddress)
+	for _, name := range []string{"__Secure-kenwerk_oidc", "kenwerk_oidc", "\u00a0__Host-kenwerk_oidc"} {
+		resp, _ := e.do(noRedirect(), "GET", "/api/v1/auth/oidc/start", "")
+		loc, err := url.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, code := loc.Query(), "code-for-"+name
+		p.mu.Lock()
+		p.codes[code] = map[string]any{"sub": "elsewhere", "email": "elsewhere@example.com", "name": "Elsewhere", "email_verified": true}
+		p.nonces[code], p.challenges[code] = q.Get("nonce"), q.Get("code_challenge")
+		p.mu.Unlock()
+		back := "/api/v1/auth/oidc/callback?state=" + url.QueryEscape(q.Get("state")) + "&code=" + url.QueryEscape(code)
+		resp, _ = e.do(noRedirect(), "GET", back, "", "Cookie", name+"="+resp.Cookies()[0].Value)
+		if to := resp.Header.Get("Location"); !strings.Contains(to, "oidc_failed") {
+			t.Errorf("with the cookie %s the login ended at %q", name, to)
+		}
+		wantFlowCookie(t, resp, secureAddress, false) // and no session beside it
 	}
-	if got := flowCookie("http://localhost"); !strings.HasPrefix(got, "kenwerk_oidc=") {
-		t.Fatalf("on http: %q", got)
+	if n := e.count("SELECT count(*) FROM users WHERE email = 'elsewhere@example.com'"); n != 0 {
+		t.Errorf("a refused login made %d account(s)", n)
 	}
 }
 

@@ -228,12 +228,22 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=oidc_unavailable", http.StatusFound)
 		return
 	}
+	s.setFlowCookie(w, binding)
+	http.Redirect(w, r, url, http.StatusFound)
+}
+
+// setFlowCookie sets the cookie that binds a round trip to the identity provider to this browser,
+// for a login and for a signing step, or clears it when binding is empty.
+func (s *Server) setFlowCookie(w http.ResponseWriter, binding string) {
+	maxAge := 600
+	if binding == "" {
+		maxAge = -1
+	}
 	// Lax on purpose: this cookie must come back on the redirect from the provider. Secure
 	// follows the public address: on for https, off only on plain http.
 	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
-	http.SetCookie(w, &http.Cookie{Name: s.flowCookie, Value: binding, Path: "/api/v1/auth/oidc", HttpOnly: true,
-		Secure: s.deps.Config.SecureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: 600})
-	http.Redirect(w, r, url, http.StatusFound)
+	http.SetCookie(w, &http.Cookie{Name: s.flowCookie, Value: binding, Path: s.flowCookiePath, HttpOnly: true, //nolint:gosec // G124: Lax so it comes back from the provider; Secure follows the public address
+		Secure: s.deps.Config.SecureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
 func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
@@ -246,9 +256,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(s.flowCookie); err == nil {
 		binding = c.Value
 	}
-	// Clears the flow cookie; Secure follows the public address, as when it was set.
-	// nosemgrep: go.lang.security.audit.net.cookie-missing-secure.cookie-missing-secure
-	http.SetCookie(w, &http.Cookie{Name: s.flowCookie, Value: "", Path: "/api/v1/auth/oidc", MaxAge: -1, HttpOnly: true, Secure: s.deps.Config.SecureCookies()})
+	s.setFlowCookie(w, "")
 	q := r.URL.Query()
 	if code := q.Get("error"); code != "" {
 		if err := provider.Refused(r.Context(), q.Get("state"), code, metaFrom(r)); err != nil {

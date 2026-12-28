@@ -532,8 +532,15 @@ func TestAPasskeySignsOnlyWithUserVerification(t *testing.T) {
 // there, after the signing step began. An old authentication time, or another account at the
 // provider, confirms nothing; the login opens no session of its own.
 func TestTheIdentityProviderMustConfirmAfterTheSigningStepBegan(t *testing.T) {
+	for _, public := range []string{plainAddress, secureAddress} {
+		t.Run(public, func(t *testing.T) { confirmASigningStepAtTheProvider(t, public) })
+	}
+}
+
+func confirmASigningStepAtTheProvider(t *testing.T, public string) {
+	t.Helper()
 	p := newIDP(t)
-	e := newEnvWithOIDC(t, p)
+	e := newEnvWithOIDCAt(t, p, public)
 	root := admin(e)
 	owner := e.user("idp-owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
 	space, home := owner.space("IDP")
@@ -565,6 +572,7 @@ func TestTheIdentityProviderMustConfirmAfterTheSigningStepBegan(t *testing.T) {
 		if resp.StatusCode != http.StatusFound {
 			t.Fatalf("start: %d", resp.StatusCode)
 		}
+		wantFlowCookie(t, resp, public, true)
 		loc, _ := url.Parse(resp.Header.Get("Location"))
 		q := loc.Query()
 		code := fmt.Sprintf("code-%d", time.Now().UnixNano())
