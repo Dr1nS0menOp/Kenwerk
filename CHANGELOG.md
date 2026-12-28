@@ -136,7 +136,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Added: an assistant can go through the proposals of a page (wave SG6, part C)
 - Assistants get three tools: `list_proposals`, `get_page_with_proposals`, which gives the text without the open proposals and with all of them accepted, and `decide_proposals`, which accepts and rejects proposals by their ids. Deciding waits for the approval of its person
-- Upgrade impact: none. The tools work only where Suggest mode is on
+- Upgrade impact: none. The tools are offered only while Suggest mode is on
 
 ### Added: a script or an assistant accepts and rejects proposals (wave SG6, part B)
 - `POST /api/v1/pages/{id}/proposals/decisions` now also works without a browser: the server changes the text and records who decided. All named proposals are decided or none. While somebody has the page open in the editor nothing changes, and the answer says so
@@ -147,7 +147,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Upgrade impact: none. The parts that change a shared draft need the editing service of this release; an older one makes the answer `editing_service_unreachable`
 
 ### Added: the editing service can put a decided text in a shared draft (wave SG6, part A)
-- The editing service can read the shared draft of a page and replace its text when the application asks for it and nobody is editing the page. Whoever opens the page meanwhile waits a moment and then sees the new text. Nothing asks for it yet: deciding on proposals through the API comes in the next part
+- The editing service can read the shared draft of a page and replace its text when the application asks for it and nobody is editing the page. Whoever opens the page meanwhile waits a moment and then sees the new text. Deciding on proposals through the API, above, asks for it
 - Upgrade impact: none. Update the editing service together with the application
 
 ### Prepared: slides, documents and spreadsheets as items in a space (spec 126, wave OF2)
