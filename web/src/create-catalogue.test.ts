@@ -100,6 +100,24 @@ describe('the live document entry', () => {
   });
 });
 
+describe('the whiteboard entry', () => {
+  const takesBoards = { 'page.create': true, 'page.whiteboard': true };
+
+  it('stands after the pages and databases where the space takes whiteboards', () => {
+    expect(itemGroups({ can: takesBoards, ...noDatabases })[1]).toEqual(['page', 'whiteboard', 'smartLink']);
+  });
+
+  it('is absent where the space refuses them or does not say', () => {
+    const refused = { ...writer, 'page.whiteboard': false };
+    expect(itemGroups({ can: refused, ...noDatabases }).flat()).not.toContain('whiteboard');
+    expect(itemGroups({ can: writer, ...noDatabases }).flat()).not.toContain('whiteboard');
+  });
+
+  it('is absent without page.create', () => {
+    expect(itemGroups({ can: { 'page.whiteboard': true }, ...noDatabases })).toEqual([]);
+  });
+});
+
 describe('the entries of the top bar', () => {
   const blogAndSpace = { blog: true, canCreateSpace: true };
 
