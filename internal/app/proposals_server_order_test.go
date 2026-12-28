@@ -76,6 +76,11 @@ func TestDecisionsByTheServerRunBesideEverythingElseOnAPage(t *testing.T) {
 		}
 	}
 	all.Wait()
+	wantNoServerErrors(t, got)
+}
+
+func wantNoServerErrors(t *testing.T, got map[string][]int) {
+	t.Helper()
 	for name, statuses := range got {
 		for _, status := range statuses {
 			if status < http.StatusOK || status == http.StatusInternalServerError {

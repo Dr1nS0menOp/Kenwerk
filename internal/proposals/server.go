@@ -194,10 +194,8 @@ func DecideByServer(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, c identity
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range r.IDs() {
-		if row, ok := rows[id]; !ok || row.state != stateOpen {
-			return nil, Closed()
-		}
+	if err := refuseClosed(rows, r.IDs()); err != nil {
+		return nil, err
 	}
 	if err := refuseForeignWithdrawals(rows, r.Withdraw, c.UserID); err != nil {
 		return nil, err
@@ -213,6 +211,16 @@ func DecideByServer(ctx context.Context, tx pgx.Tx, pageID uuid.UUID, c identity
 		}
 	}
 	return &Recorded{report: p}, nil
+}
+
+// refuseClosed refuses a decision that names a proposal that is no longer open, or never was.
+func refuseClosed(rows map[uuid.UUID]*decided, ids []uuid.UUID) error {
+	for _, id := range ids {
+		if row, ok := rows[id]; !ok || row.state != stateOpen {
+			return Closed()
+		}
+	}
+	return nil
 }
 
 // decideAll writes one act on all its rows at once. The rows stay open until Follow sees them leave
