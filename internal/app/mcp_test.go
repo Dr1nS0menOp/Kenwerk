@@ -237,24 +237,7 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 	out := map[string]any{}
 	for _, name := range required {
 		property, _ := properties[name.(string)].(map[string]any)
-		switch property["type"] {
-		case "integer":
-			out[name.(string)] = 1
-		case "boolean":
-			out[name.(string)] = true
-		case "object":
-			out[name.(string)] = map[string]any{}
-		case "array":
-			out[name.(string)] = []any{map[string]any{}}
-		default:
-			out[name.(string)] = "x"
-			if property["format"] == "uuid" {
-				out[name.(string)] = id
-			}
-			if choices, _ := property["enum"].([]any); len(choices) > 0 {
-				out[name.(string)] = choices[0]
-			}
-		}
+		out[name.(string)] = argumentFor(property, id)
 	}
 	if tool.Name == "call_api" {
 		out["method"], out["path"] = "DELETE", "/api/v1/pages/"+id
@@ -268,6 +251,27 @@ func fill(tool *sdk.Tool, id string) map[string]any {
 		out["markdown"] = "x"
 	}
 	return out
+}
+
+// argumentFor is a value of the type a property of a tool asks for; an id is id.
+func argumentFor(property map[string]any, id string) any {
+	switch property["type"] {
+	case "integer":
+		return 1
+	case "boolean":
+		return true
+	case "object":
+		return map[string]any{}
+	case "array":
+		return []any{map[string]any{}}
+	}
+	if choices, _ := property["enum"].([]any); len(choices) > 0 {
+		return choices[0]
+	}
+	if property["format"] == "uuid" {
+		return id
+	}
+	return "x"
 }
 
 // TestATokenDoesNoMoreThroughMCPThanThroughTheAPI (AC-1, AC-13): a token that can only read,
