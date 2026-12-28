@@ -246,6 +246,68 @@ test.describe('shortcuts that come with the editor', () => {
     await expect(body(page).locator('pre')).toHaveText(code);
   });
 
+  // The browser takes the empty element of the code away with its last character, so what is typed
+  // next lands beside it: shown, and once never saved.
+  const waysToEmpty: { name: string; first: string; empty: (page: Page) => Promise<void> }[] = [
+    { name: 'one letter with Backspace', first: 'x', empty: (page) => page.keyboard.press('Backspace') },
+    {
+      name: 'three letters with Backspace',
+      first: 'abc',
+      empty: async (page) => {
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+      },
+    },
+    {
+      name: 'three letters with Delete',
+      first: 'abc',
+      empty: async (page) => {
+        await page.keyboard.press('Home');
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Delete');
+      },
+    },
+    {
+      name: 'a selection by double click with Delete',
+      first: 'abc',
+      empty: async (page) => {
+        // On the word: the element is as wide as the block.
+        await body(page)
+          .locator('pre code')
+          .dblclick({ position: { x: 5, y: 10 } });
+        await editorSettled(page);
+        await page.keyboard.press('Delete');
+      },
+    },
+    {
+      name: 'a selection with cut',
+      first: 'abc',
+      empty: async (page) => {
+        await page.keyboard.press('Shift+Home');
+        await page.keyboard.press('Control+x');
+      },
+    },
+  ];
+  for (const { name, first, empty } of waysToEmpty) {
+    test(`code typed after taking back ${name} is published`, async ({ page }) => {
+      const id = await editing(page, 'Retyped code', [{ type: 'codeBlock' }]);
+      await body(page).locator('pre').click();
+      await editorSettled(page);
+      await page.keyboard.type(first);
+      await empty(page);
+      await page.keyboard.type('let kept = 1;');
+      await expect(body(page).locator('pre code')).toHaveText('let kept = 1;');
+      await page.keyboard.press('Control+z');
+      await expect(body(page).locator('pre')).not.toContainText('kept');
+      await page.keyboard.press('Control+Shift+z');
+      await expect(body(page).locator('pre code')).toHaveText('let kept = 1;');
+      await page.keyboard.press('Control+Enter');
+      await expect(page).not.toHaveURL(/\/edit\b/);
+      await expect(page.locator('.prose pre code')).toHaveText('let kept = 1;');
+      const saved = await page.request.get(`/api/v1/pages/${id}`);
+      const { document } = (await saved.json()) as { document: { content: { content?: unknown }[] } };
+      expect(document.content[0]?.content).toEqual([{ type: 'text', text: 'let kept = 1;' }]);
+    });
+  }
+
   test('Ctrl Shift V pastes without formatting', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await editing(page, 'Plain paste', [paragraph('')]);

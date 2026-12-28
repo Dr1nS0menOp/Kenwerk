@@ -55,6 +55,7 @@
   --leading-title: var(--leading-title);
   --leading-ui: var(--leading-ui);
   --leading-prose: var(--leading-prose);
+  --leading-outer: var(--leading-outer);
 
   --spacing-0: 0;
   --spacing-0\.5: var(--space-0-5);

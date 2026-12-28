@@ -194,6 +194,13 @@ const editorJSON = (page: Page) =>
     (document.querySelector('.prose.editing') as unknown as { editor: Editor }).editor.getJSON(),
   );
 
+/** The kind and the text of every top block, so that text in the wrong block shows. */
+const editorBlocks = (page: Page) =>
+  page.evaluate(() => {
+    const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+    return editor.state.doc.children.map((block) => `${block.type.name}: ${block.textContent}`);
+  });
+
 /** Puts a whole text into the shared draft from the editor of `page`. */
 async function replaceText(page: Page, doc: unknown) {
   await page.evaluate((json) => {
@@ -316,6 +323,40 @@ test.describe('editing together', () => {
     await colleague.context().close();
   });
 
+  test('two people type in one code block, one empties it, and nothing goes elsewhere', async ({
+    browser,
+    page,
+  }) => {
+    await openEditor(page, target);
+    await typeAtEnd(page, '');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('/Code block');
+    await page
+      .getByRole('option', { name: /^Code block/ })
+      .first()
+      .click();
+    await page.keyboard.type('mine');
+    const other = await asPerson(browser, colleagueEmail);
+    await openEditor(other, target);
+    const code = editorOf(other).locator('pre');
+    await expect(code).toContainText('mine', SYNC);
+    // The cursor of the first person stands in the block all the time.
+    await expect(code.locator('.collab-caret')).toBeVisible(SYNC);
+    await code.getByText('mine').click();
+    await other.keyboard.press('End');
+    await other.keyboard.type(' too');
+    for (const letter of 'mine too') {
+      await other.keyboard.press('Backspace');
+      expect(await editorText(other), `after taking back “${letter}”`).toContain('Start.');
+    }
+    await other.keyboard.type('kept');
+    // An empty paragraph always follows a code block that comes last.
+    const blocks = ['paragraph: Start.', 'codeBlock: kept', 'paragraph: '];
+    for (const each of [other, page]) await expect.poll(() => editorBlocks(each), SYNC).toEqual(blocks);
+    await publishFromEditor(other);
+    await published(other);
+    expect(await publishedText(page, target)).toContain('"text":"kept"');
+  });
   test('undo takes back only your own work', async ({ browser, page }) => {
     const colleague = await asPerson(browser, colleagueEmail);
     await openEditor(page, target);
