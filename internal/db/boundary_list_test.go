@@ -545,8 +545,9 @@ var crossings = map[crossing]int{
 	// The control history and the auditor's export name the author of each version (DOC-1010).
 	// Delegation, absence, reminders, reports and the reading list name and check active
 	// members (spec 064, DC5). The set of a rule's For each step finds pages whose owner is not
-	// active, in the same query as the Content screen (spec 121, AU4).
-	{"internal/pages", "users"}: 49,
+	// active, in the same query as the Content screen (spec 121, AU4). An open reading screen of a
+	// whiteboard asks every half minute who edits it, in one statement (spec 128, D101).
+	{"internal/pages", "users"}: 50,
 	// Document control resolves the people, groups and roles a review state names when a
 	// round starts, inside the transaction of the step, and names them on the panel and in
 	// the editor (spec 064, DOC-200, DOC-201), and the groups asked to confirm reading

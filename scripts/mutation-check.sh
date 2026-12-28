@@ -2226,8 +2226,58 @@ mutate "the office helper in the environment locks nothing" internal/app/connect
   's.replace("\t\toffice.setting, office.set = \"OFFICE_URL\", true\n", "")' $app -run '^TestTheOfficeHelperInTheEnvironmentLocksTheOfficeService$'
 mutate "the office password is logged" internal/config/report.go \
   's.replace("\"OFFICE_PASSWORD\": true", "\"OFFICE_PASSWORD\": false")' ./internal/config/ -run '^TestTheReportNamesEverySourceAndHidesSecrets$'
-mutate_web "the drawing frame loads plugins" src/components/editor/drawing.tsx \
-  's.replace("    plugins: \x270\x27,\n", "")' src/components/editor/drawing.test.ts
+mutate_web "the drawing frame loads plugins" src/components/drawing-service.tsx \
+  's.replace("  plugins: \x270\x27,\n", "")' src/components/drawing-service.test.tsx
+mutate_web "a screen can unlock the drawing frame" src/components/drawing-service.tsx \
+  's.replace("{ ...more, ...LOCKED_PARAMETERS }", "{ ...LOCKED_PARAMETERS, ...more }")' src/components/drawing-service.test.tsx
+mutate_web "the drawing frame may open windows" src/components/drawing-service.tsx \
+  's.replace("\x27allow-scripts allow-same-origin\x27", "\x27allow-scripts allow-same-origin allow-popups\x27")' src/components/drawing-service.test.tsx
+mutate_web "the frame of a reader can change a board" src/components/whiteboard/messages.ts \
+  's.replace("return state.role === \x27holder\x27 ? readDrawing(message) : null;", "return readDrawing(message);")' src/components/whiteboard/messages.test.ts
+mutate_web "the frame changes a board before it showed it" src/components/whiteboard/messages.ts \
+  's.replace("if (!state.isLoaded) return null;", "")' src/components/whiteboard/messages.test.ts
+mutate_web "a reader gets a frame that can edit" src/components/whiteboard/messages.ts \
+  's.replace("readOnly: 1", "autosave: 1")' src/components/whiteboard/messages.test.ts
+mutate_web "a link on a board can go anywhere" src/components/whiteboard/messages.ts \
+  's.replace("if (!OPENED_PROTOCOLS.includes(address.protocol)) return null;", "")' src/components/whiteboard/messages.test.ts
+mutate_web "a path on a board can lead to another site" src/components/whiteboard/messages.ts \
+  's.replace("isPath && address.origin !== home ? null : address.href", "address.href")' src/components/whiteboard/messages.test.ts
+mutate_web "the SVG of a board is a page of this site" src/components/whiteboard/messages.ts \
+  's.replace("type: FILE_TYPE", "type: \x27image/svg+xml\x27")' src/components/whiteboard/messages.test.ts
+mutate_web "bare text on a board counts as a path of this site" src/components/whiteboard/messages.ts \
+  's.replace("isPath ? new URL(href, home) : new URL(href)", "new URL(href, home)")' src/components/whiteboard/messages.test.ts
+mutate_web "a save between the time and the drawing goes unseen" src/components/whiteboard/board-queries.ts \
+  's.replace("const info = await", "const drawing = await api.text(`/whiteboards/${id}/diagram`);\n  const info = await").replace("drawing: await api.text(`/whiteboards/${id}/diagram`)", "drawing")' src/components/whiteboard/board-reading.test.tsx
+mutate_web "a drawing screen left open keeps a login alive" src/components/whiteboard/board-server.ts \
+  's.replace(", { background: true }", "")' src/components/whiteboard/board-server.test.ts
+mutate_web "the unsaved drawing of someone else is offered" src/components/whiteboard/board-copy.ts \
+  's.replace("unsavedKey(person, ", "unsavedKey(\x27\x27, ")' src/components/whiteboard/board-copy.test.ts
+mutate_web "an SVG nobody asked for is saved" src/components/whiteboard/messages.ts \
+  's.replace("!state.isExportAsked || ", "")' src/components/whiteboard/messages.test.ts
+mutate_web "the last request of a tab dies with it" src/api.ts \
+  's.replace("if (call.keepalive) init.keepalive = true;", "")' src/api.test.ts
+mutate_web "nobody hears who holds a board" src/api.ts \
+  's.replace("details = e.error?.details ?? {};", "")' src/api.test.ts
+mutate_web "what is drawn during a save counts as saved" src/components/whiteboard/session.ts \
+  's.replace("Math.max(this.stored, revision)", "this.drawn")' src/components/whiteboard/session.test.ts
+mutate_web "two saves of a board go out at once" src/components/whiteboard/session.ts \
+  's.replace("if (this.sending) {", "if (this.sending && this.isDue) {")' src/components/whiteboard/session.test.ts
+mutate_web "a save of a board is sent again under its old number" src/components/whiteboard/session.ts \
+  's.replace("const number = ++this.number;", "const number = this.failures > 0 ? this.number : ++this.number;")' src/components/whiteboard/session.test.ts
+mutate_web "an outdated save counts as stored" src/components/whiteboard/session.ts \
+  's.replace("|| 0);\n      return \x27again\x27;", "|| 0);\n      this.stored = revision;\n      return \x27settled\x27;")' src/components/whiteboard/session.test.ts
+mutate_web "a lock that ran out writes over what was saved meanwhile" src/components/whiteboard/session.ts \
+  's.replace("const isUnchanged = this.isAsWeLeftIt(taken);", "const isUnchanged = true;")' src/components/whiteboard/session.test.ts
+mutate_web "a restore of a board never saved goes unseen" src/components/whiteboard/session.ts \
+  's.replace(" && (taken.saved_at !== null || taken.version === this.version)", "")' src/components/whiteboard/session.test.ts
+mutate_web "someone else who signed in saves the board" src/components/whiteboard/session.ts \
+  's.replace("if (error.code === \x27person_changed\x27) return { kind: \x27other_person\x27 };", "")' src/components/whiteboard/session.test.ts
+mutate_web "Done lets go of a board that is not stored" src/components/whiteboard/session.ts \
+  's.replace("if (this.hasUnsaved || this.phaseKind() === \x27choosing\x27) {", "if (this.phaseKind() === \x27choosing\x27) {")' src/components/whiteboard/session.test.ts
+mutate_web "a refused drawing is sent again by itself" src/components/whiteboard/session.ts \
+  's.replace("|| isWorthRetrying(error)", "|| error.code !== \x27save_outdated\x27")' src/components/whiteboard/session.test.ts
+mutate_web "a tab that closes lets go of unsaved work" src/components/whiteboard/session.ts \
+  's.replace("if (!this.hasUnsaved) {\n      this.server.releaseAsLastWords", "if (this.hasUnsaved) {\n      this.server.releaseAsLastWords")' src/components/whiteboard/session.test.ts
 mutate_web "a new drawing starts as a file the editor refuses" src/components/editor/drawing.tsx \
   's.replace("const EMPTY_DRAWING = \x27\x27;", "const EMPTY_DRAWING = \x27<mxfile/>\x27;")' src/components/editor/drawing.test.ts
 mutate "the PDF helper fetches addresses it is given" deploy/pdf/start.sh \
@@ -8994,9 +9044,19 @@ mutate "a whiteboard moves into a controlled space" internal/pages/whiteboard.go
 mutate "a whiteboard is copied into a controlled space" internal/pages/whiteboard.go \
   's.replace("if p.Kind != KindWhiteboard {\n\t\treturn nil\n\t}", "if true {\n\t\treturn nil\n\t}")' $app -run '^(TestAWhiteboardIsNotMovedOrCopiedIntoAControlledSpace)$'
 mutate "the board of a page someone may not see is read" internal/pages/whiteboard.go \
-  's.replace("permissions.ActionPageView, uuid.Nil); err != nil {", "permissions.ActionPageView, uuid.Nil); err != nil \x26\x26 false {")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+  's.replace("\treturn s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil)\n", "\treturn nil\n")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
 mutate "the read routes answer while whiteboards are off" internal/pages/whiteboard.go \
-  's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn Page{}, err\n\t}", "")' $app -run '^(TestSwitchingWhiteboardsOffClosesTheirRoutesAndKeepsTheBoards)$'
+  's.replace("if err := s.features.RequireExperimental(ctx, s.pool, features.ExperimentalWhiteboards); err != nil {\n\t\treturn err\n\t}", "")' $app -run '^(TestSwitchingWhiteboardsOffClosesTheirRoutesAndKeepsTheBoards)$'
+mutate "a page of another kind is told as a whiteboard" internal/pages/whiteboard.go \
+  's.replace("WHERE p.id = $1 AND p.kind = $2`", "WHERE p.id = $1 AND $2::text IS NOT NULL`")' $app -run '^(TestTheReadRoutesOfAWhiteboardFollowViewAccess)$'
+mutate "a lease that ran out still holds a whiteboard for readers" internal/pages/whiteboard.go \
+  's.replace(" AND l.expires_at \x3e clock_timestamp()", "")' $app -run '^TestAReadingScreenSeesNobodyOnceTheLeaseRanOut$'
+mutate "a space offers whiteboards where none can be made" internal/pages/whiteboard.go \
+  's.replace("return false, nil\n\t}\n\treturn err == nil, err", "return true, nil\n\t}\n\treturn err == nil, err")' $app -run '^TestASpaceSaysWhetherItTakesWhiteboards$'
+mutate "the lock does not tell when the board was saved" internal/pages/whiteboard_lock.go \
+  's.replace("latest.drawing, latest.savedAt", "latest.drawing, nil")' $app -run '^TestWhoTakesTheLockAgainLearnsWhetherTheBoardChanged$'
+mutate "the screens are offered whiteboards while they are off" internal/httpapi/handlers.go \
+  's.replace("slices.Contains(experimental.On, features.ExperimentalWhiteboards)", "true")' $app -run '^TestTheCapabilitiesSayWhetherWhiteboardsAreOn$'
 
 mutate "whiteboards are turned on while an older release runs" internal/features/experimental.go \
   's.replace("[]string{ExperimentalWhiteboards, ExperimentalOfficeDocuments,\n", "[]string{ExperimentalOfficeDocuments,\n")' $app -run '^(TestWhiteboardsStayOffWhileAnOlderReleaseRuns)$'
