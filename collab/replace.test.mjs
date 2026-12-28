@@ -228,8 +228,8 @@ test('a change counts all that the document keeps, also of what was typed long a
   for (const doc of [shared(tinted('a', 10)), shared(tinted('a', 400)), typed]) {
     const asked = documentJSON(doc);
     asked.content[0].attrs = { tone: 'b' };
-    // Those of both pages, in their paragraph and in the text of it.
-    const letters = 4 * plain(doc).join('').length;
+    // Those of both pages, in the text and in its paragraph, there with two quotes and no marks: {}.
+    const letters = 4 * plain(doc).join('').length + 2 * 4 * (asked.content.length - 1);
     const oneChange = keptBy(doc) + 2 * asked.content.length;
     const asking = (work) => () => replaceText(doc, asked, { parts: 3000, work: letters + work });
     assert.throws(asking(oneChange - 1), TooMuchError);
@@ -262,8 +262,18 @@ const cutUp = (count, pieces) => {
 
 test('every piece that is looked at counts', () => {
   const asking = (work) => () => replaceText(shared(cutUp(1, 400)), page(...lines(30)), { parts: 1000, work });
-  assert.throws(asking(15_000), TooMuchError);
+  assert.throws(asking(18_000), TooMuchError);
   asking(100_000)();
+});
+
+test('settings count at every level of blocks around them', () => {
+  const nested = (levels, inner) => (levels === 0 ? inner : block('panel', [nested(levels - 1, inner)]));
+  const asking = (levels) => () => {
+    const asked = page(nested(levels, block('codeBlock', [words('a')], { language: 'x'.repeat(1000) })));
+    replaceText(new Y.Doc(), asked, { parts: 1000, work: 20_000 });
+  };
+  asking(5)();
+  assert.throws(asking(50), TooMuchError);
 });
 
 test('a search that spent its steps looks at nothing more', () => {
