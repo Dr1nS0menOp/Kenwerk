@@ -216,7 +216,9 @@ export function ArchiveList({ space }: { space: Space }) {
       />
       {q.isPending && <Loading />}
       <ErrorNote error={q.error ?? restore.error} />
-      {q.data && pages.length === 0 && <p className="muted">{t('organise.archiveEmpty')}</p>}
+      {q.data && pages.length === 0 && (
+        <p className="muted">{t(q.data.pages.length > 0 ? 'recent.noneFit' : 'organise.archiveEmpty')}</p>
+      )}
       <ul className="page-list">
         {pages.map((p) => (
           <li key={p.id}>
