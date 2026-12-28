@@ -18,6 +18,7 @@ import { useDocumentTitle } from './page-title';
 import { screenNameKey } from './screen-title';
 import {
   NewDatabaseDialog,
+  NewWhiteboardDialog,
   NewFolderDialog,
   NewLinkDialog,
   NewLiveDialog,
@@ -232,6 +233,13 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
         )}
         {creating === 'database' && target && (
           <NewDatabaseDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />
+        )}
+        {creating === 'whiteboard' && target && (
+          <NewWhiteboardDialog
+            space={target.space}
+            parent={target.parent}
+            onClose={() => setCreating(null)}
+          />
         )}
         {creating === 'smartLink' && target && (
           <NewSmartLinkDialog space={target.space} parent={target.parent} onClose={() => setCreating(null)} />

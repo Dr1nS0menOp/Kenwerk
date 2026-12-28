@@ -2150,6 +2150,8 @@ mutate_web "the unsaved drawing of someone else is offered" src/components/white
   's.replace("unsavedKey(person, ", "unsavedKey(\x27\x27, ")' src/components/whiteboard/board-copy.test.ts
 mutate "a page's answer carries the whole drawing of a whiteboard" internal/httpapi/handlers_content.go \
   's.replace("if d.Kind == pages.KindWhiteboard {", "if d.Kind == pages.KindWhiteboard && false {")' $app -run 'TestAWhiteboardReadAsAPageLeavesItsDrawingOut'
+mutate_web "a whiteboard is offered where the space takes none" src/create-catalogue.ts \
+  's.replace("if (entry === \x27whiteboard\x27 && !scope.can?.[\x27page.whiteboard\x27]) return false;", "")' src/create-catalogue.test.ts
 mutate_web "Done takes a silent editor for one that gave its drawing" src/components/whiteboard/editor-answer.ts \
   's.replace("setTimeout(() => end(false)", "setTimeout(() => end(true)")' src/components/whiteboard/editor-answer.test.ts
 mutate_web "an SVG nobody asked for is saved" src/components/whiteboard/messages.ts \

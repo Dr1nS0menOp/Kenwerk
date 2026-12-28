@@ -20,6 +20,7 @@ import { DeleteSpaceDialog } from '../views/space-organise';
 import { mayOpenSpaceSettings } from '../views/space-sections';
 import {
   NewDatabaseDialog,
+  NewWhiteboardDialog,
   NewFolderDialog,
   NewLinkDialog,
   NewLiveDialog,
@@ -454,6 +455,7 @@ function ContentGroup({ space, current, parent }: { space: Space; current?: stri
       {making === 'live' && <NewLiveDialog space={space} parent={under} onClose={close} />}
       {making === 'page' && <NewPageDialog space={space} parent={under} onClose={close} />}
       {making === 'database' && <NewDatabaseDialog space={space} parent={under} onClose={close} />}
+      {making === 'whiteboard' && <NewWhiteboardDialog space={space} parent={under} onClose={close} />}
       {making === 'smartLink' && <NewSmartLinkDialog space={space} parent={under} onClose={close} />}
       {making === 'folder' && <NewFolderDialog space={space} parent={under} onClose={close} />}
       {making === 'link' && <NewLinkDialog space={space} parent={under} onClose={close} />}

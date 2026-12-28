@@ -20,7 +20,16 @@ type Can = Record<string, boolean> | undefined;
 
 /** An entry that makes an item of the space's tree, or starts one from a template or with the AI. */
 export type ItemEntry =
-  'writeAI' | 'connectAI' | 'template' | 'live' | 'page' | 'database' | 'smartLink' | 'folder' | 'link';
+  | 'writeAI'
+  | 'connectAI'
+  | 'template'
+  | 'live'
+  | 'page'
+  | 'database'
+  | 'whiteboard'
+  | 'smartLink'
+  | 'folder'
+  | 'link';
 
 /** Every entry of a create menu: the items, then what only the top bar's arrow adds. */
 export type CreateEntry = ItemEntry | 'post' | 'space';
@@ -44,7 +53,7 @@ export interface BarExtras {
 /** The items in the order of SPC-163: the help to start, the kinds, then the structure. */
 const ITEM_GROUPS: ItemEntry[][] = [
   ['writeAI', 'connectAI', 'template'],
-  ['live', 'page', 'database', 'smartLink'],
+  ['live', 'page', 'database', 'whiteboard', 'smartLink'],
   ['folder', 'link'],
 ];
 
@@ -57,6 +66,8 @@ function isOffered(entry: ItemEntry, scope: ItemScope): boolean {
   // The space says whether it takes live documents: it needs the editing service and no
   // document control.
   if (entry === 'live' && !scope.can?.['page.live']) return false;
+  // The same for whiteboards: the part, the drawing service and no document control.
+  if (entry === 'whiteboard' && !scope.can?.['page.whiteboard']) return false;
   // At most one of the two shows: Connect an AI stands in the place of Write with it (D19).
   if (entry === 'writeAI' && scope.ai !== 'write') return false;
   if (entry === 'connectAI' && scope.ai !== 'connect') return false;
