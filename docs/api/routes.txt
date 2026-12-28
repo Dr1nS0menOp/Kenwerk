@@ -43,6 +43,7 @@ DELETE /api/v1/pages/{id}/draft                                object:page.view 
 DELETE /api/v1/pages/{id}/favourite                            object:page.view scope:watch:write classic:content:write
 DELETE /api/v1/pages/{id}/labels/{label}                       object:page.edit scope:label:write classic:content:write
 DELETE /api/v1/pages/{id}/leave-out                            object:space.release scope:release:manage classic:spaces:manage
+DELETE /api/v1/pages/{id}/proposals/{proposal}                 object:page.edit scope:page:write classic:content:write
 DELETE /api/v1/pages/{id}/public-link                          object:site.publish scope:page:share classic:content:share ask
 DELETE /api/v1/pages/{id}/reactions/{emoji}                    object:page.view scope:page:write classic:content:write
 DELETE /api/v1/pages/{id}/schedule                             object:page.edit scope:page:write classic:content:write
@@ -242,6 +243,7 @@ GET /api/v1/pages/{id}/preview                                 object:page.view 
 GET /api/v1/pages/{id}/preview/picture                         object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/proposals                               object:page.edit scope:page:read classic:content:read
 GET /api/v1/pages/{id}/proposals/shared                        object:page.edit scope:page:read classic:content:read
+GET /api/v1/pages/{id}/proposals/text                          object:page.edit scope:page:read classic:content:read
 GET /api/v1/pages/{id}/public-link                             object:site.publish scope:page:read classic:content:read
 GET /api/v1/pages/{id}/public-state                            object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/reactions                               object:page.view scope:page:read classic:content:read
@@ -539,7 +541,7 @@ POST /api/v1/pages/{id}/kind                                   object:page.edit 
 POST /api/v1/pages/{id}/labels                                 object:page.edit scope:label:write classic:content:write
 POST /api/v1/pages/{id}/move                                   object:page.edit scope:page:write classic:content:write
 POST /api/v1/pages/{id}/placeholders                           object:page.view scope:page:write classic:content:write
-POST /api/v1/pages/{id}/proposals/decisions                    object:page.edit scope:page:write classic:content:write
+POST /api/v1/pages/{id}/proposals/decisions                    object:page.edit scope:page:write classic:content:write ask
 POST /api/v1/pages/{id}/publish                                object:page.edit scope:page:write classic:content:write
 POST /api/v1/pages/{id}/read-confirmation                      session-only authenticated scope:none
 POST /api/v1/pages/{id}/release                                object:space.release scope:release:manage classic:spaces:manage

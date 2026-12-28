@@ -10219,7 +10219,8 @@
         "tags": [
           "pages"
         ],
-        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-access": "object:page.edit scope:page:write classic:content:write ask",
+        "x-ask": true,
         "x-classic-scope": "content:write",
         "x-scope": "page:write"
       }
@@ -10251,6 +10252,72 @@
         "x-access": "object:page.edit scope:page:read classic:content:read",
         "x-classic-scope": "content:read",
         "x-scope": "page:read"
+      }
+    },
+    "/api/v1/pages/{id}/proposals/text": {
+      "get": {
+        "operationId": "get /api/v1/pages/{id}/proposals/text",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pages"
+        ],
+        "x-access": "object:page.edit scope:page:read classic:content:read",
+        "x-classic-scope": "content:read",
+        "x-scope": "page:read"
+      }
+    },
+    "/api/v1/pages/{id}/proposals/{proposal}": {
+      "delete": {
+        "operationId": "delete /api/v1/pages/{id}/proposals/{proposal}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "pages"
+        ],
+        "x-access": "object:page.edit scope:page:write classic:content:write",
+        "x-classic-scope": "content:write",
+        "x-scope": "page:write"
       }
     },
     "/api/v1/pages/{id}/public-link": {
