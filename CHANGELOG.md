@@ -10,6 +10,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When an invitation by mail failed while sharing a page, sending again told everyone else a second time. Now only what failed is sent again
 - While giving someone a role in a space, a long name disappeared behind the choice of the role. The choice now takes the next line
 - The people of a space no longer make the screen scroll sideways on a phone
+- After Withdraw, the Public link dialog still said that the page was public. It now shows that there is no link
 - Upgrade impact: none
 
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
