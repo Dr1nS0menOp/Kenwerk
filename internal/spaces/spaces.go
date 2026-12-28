@@ -519,11 +519,25 @@ func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it tr
 	return s.remove(ctx, tx, c, it.ObjectID)
 }
 
-// RemoveIn deletes a space for good inside tx, past the trash. The caller has checked who may, and that the
-// space holds no signed record.
+// ErrSignedRecords refuses to delete a space for good that holds a signed record, which is kept until its
+// retention ends (DOC-770).
+var ErrSignedRecords = errors.New("spaces: the space holds signed records")
+
+// RemoveIn deletes a space for good inside tx, past the trash, or gives ErrSignedRecords. The caller has
+// checked who may.
 func (s *Service) RemoveIn(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) error {
 	if err := holdAlone(ctx, tx, id); err != nil {
 		return err
+	}
+	if err := pages.HoldForRemoval(ctx, tx, id); err != nil {
+		return err
+	}
+	kept, err := trash.HoldsSignedRecords(ctx, tx, trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id})
+	if err != nil {
+		return err
+	}
+	if kept {
+		return ErrSignedRecords
 	}
 	return s.remove(ctx, tx, c, id)
 }

@@ -12,9 +12,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Starting a draft space from a space with content could collide with someone who changed a file or deleted or moved a page there, and one of the two failed with an error. Linking two spaces could collide with a file that moved from one to the other. Now one waits for the other, and a change in what has become the published space is refused
 - Starting a draft space now waits for a change of rights in the space that is under way
 - When two files get the same name on a page at the same moment, or a file with that name comes back from the trash, the second person now reads that the name is taken. Before, it was an error
+- A file that kept the space its page had left, because it was uploaded during the move, belongs to the space of its page again, and so does its place in the trash
+- Removing the example space while someone signs a page in it says that the signed version is kept. Before, it could be an error
 - A file that moves to a page that is deleted for good at the same moment no longer leaves its content in the storage
 - Restoring a comment or a file, or moving a file, that is deleted for good at the same moment now says that it is not there any more
-- Upgrade impact: none
+- Upgrade impact: a migration reads all files once and corrects those whose space is not that of their page. It is short and is safe beside a node of the version before. Such a node can still make a file like that while it runs: an upload to a page at the moment that page moves to another space. Renaming, replacing or moving that file then says that the page just moved, until the page moves once more. The next release repeats the correction
 
 ### Fixed: deleting a page for good while something still happens to it (wave FX38)
 - Deleting a page for good, by hand or when its time in the trash ends, could collide with the editing service saving that page, with a decision or a comment about a proposal that was still on its way, or with deleting a file of the page or saving or removing a version of one, and one of the two failed with an error. Now one waits for the other

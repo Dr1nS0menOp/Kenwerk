@@ -31,7 +31,6 @@ import (
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/spaces"
 	"github.com/kenwerk/kenwerk/internal/templates"
-	"github.com/kenwerk/kenwerk/internal/trash"
 	"github.com/kenwerk/kenwerk/internal/watches"
 )
 
@@ -456,14 +455,11 @@ func (s *Service) purgeSpace(ctx context.Context, tx pgx.Tx, c identity.Caller, 
 	if err != nil || !found {
 		return false, err
 	}
-	item := trash.Item{SpaceID: id, ObjectType: trash.TypeSpace, ObjectID: id}
-	kept, err := trash.HoldsSignedRecords(ctx, tx, item)
-	if err != nil {
-		return false, err
-	}
-	if kept {
+	if err := s.d.Spaces.RemoveIn(ctx, tx, c, id); errors.Is(err, spaces.ErrSignedRecords) {
 		return false, apperr.Conflict("signed_records", "The example space holds signed versions, which are kept until the retention of "+
 			"signed records ends, so it cannot be removed. Delete the space instead: it then stays in the trash.")
+	} else if err != nil {
+		return false, err
 	}
-	return true, s.d.Spaces.RemoveIn(ctx, tx, c, id)
+	return true, nil
 }

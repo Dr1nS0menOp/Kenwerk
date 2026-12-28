@@ -1115,7 +1115,7 @@ mutate "an identity provider sees example people" internal/identity/users.go \
 mutate "removing the example keeps its people" internal/example/example.go \
   's.replace("people, err = s.d.Identity.RemoveExamplePeopleIn(ctx, tx, c)", "people, err = 0, error(nil)")' $app -run TestRemovingTheExampleLeavesNothingBehind
 mutate "removing the example keeps the space" internal/example/example.go \
-  's.replace("return true, s.d.Spaces.RemoveIn(ctx, tx, c, id)", "return true, nil")' $app -run TestRemovingTheExampleLeavesNothingBehind
+  's.replace("if err := s.d.Spaces.RemoveIn(ctx, tx, c, id); errors", "if err := error(nil); errors")' $app -run TestRemovingTheExampleLeavesNothingBehind
 mutate "first setup ignores the box" internal/example/example.go \
   's.replace("\tif err := settings.Store(ctx, tx, choiceKey, raw); err != nil {", "\tif err := settings.Store(ctx, tx, choiceKey+\"-\", raw); err != nil {")' $app -run TestFirstSetupCanLeaveTheWelcomeSpaceOut
 mutate "the environment does not lock the choice" internal/example/example.go \
@@ -1148,7 +1148,7 @@ mutate "the worker repeats a making that failed halfway" internal/example/exampl
   's.replace("if !errors.Is(failure, errUndone) {", "if true {")' $app -run TestAFailureWhileTheExampleIsFilledIsNotTriedAgainByTheWorker
 mutate "the worker gives up after a failure before anything was made" internal/example/example.go \
   's.replace("if !errors.Is(failure, errUndone) {", "if false {")' $app -run TestAFailureBeforeAnythingWasMadeIsTriedAgainByTheWorker
-mutate "removing the example removes a signed version" internal/example/example.go \
+mutate "removing the example removes a signed version" internal/spaces/spaces.go \
   's.replace("\tif kept {\n", "\tif kept \x26\x26 false {\n")' $app -run 'TestRemovingTheExampleIsRefusedWhileASignedVersionIsKept|TestRemovingTheExampleFromTheTrashIsRefusedWhileASignedVersionIsKept'
 mutate "the database lets an example person have a signing step" internal/db/migrations/0085_example_person_signing_step.sql \
   's.replace("CREATE TRIGGER signing_confirmations_no_example_person BEFORE INSERT OR UPDATE OF user_id ON signing_confirmations\n    FOR EACH ROW EXECUTE FUNCTION example_person_refused();", "SELECT 1;")' $app -run TestTheDatabaseRefusesEveryCredentialOfAnExamplePerson
@@ -1647,7 +1647,7 @@ mutate_web "the mark of old unsaved shared typing stays" src/personal.ts \
 mutate_web "unsaved work goes at logout" src/personal.ts \
   's.replace(" && !key.includes(UNSAVED_PART))\n    .forEach", ")\n    .forEach")' src/personal.test.ts
 mutate "a move skips add on the target" internal/attachments/moves.go \
-  's.replace("c.UserID, target, permissions.AttachmentAdd, uuid.Nil); err != nil {\n\t\t\treturn err", "c.UserID, target, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\t\treturn err")' $app -run TestMovingAFileNeedsDeleteOnTheSourceAndAddOnTheTarget
+  's.replace("return s.perms.RequirePage(ctx, tx, c.UserID, target, permissions.AttachmentAdd, uuid.Nil)", "return s.perms.RequirePage(ctx, tx, c.UserID, target, permissions.ActionPageView, uuid.Nil)")' $app -run TestMovingAFileNeedsDeleteOnTheSourceAndAddOnTheTarget
 mutate "a copy skips add on the target" internal/attachments/moves.go \
   's.replace("c.UserID, target, permissions.AttachmentAdd, uuid.Nil); err != nil {\n\t\treturn Attachment{}, err", "c.UserID, target, permissions.ActionPageView, uuid.Nil); err != nil {\n\t\treturn Attachment{}, err")' $app -run TestACopyDoesNotTellWhatAPageItMayNotChangeHolds
 mutate "a move overwrites a file with the same name" internal/attachments/moves.go \
@@ -5283,7 +5283,7 @@ mutate "an upload takes its page before its space" internal/attachments/attachme
 mutate "a file moves to a space that it does not hold" internal/attachments/locks.go \
   's.replace("\t\tif err := s.holdSpace(ctx, tx, id); err != nil {", "\t\tif id == to {\n\t\t\tcontinue\n\t\t}\n\t\tif err := s.holdSpace(ctx, tx, id); err != nil {")' $app -run '^TestAFileThatComesToASpaceAndThePurgeOfThatSpaceBothEnd$'
 mutate "a new version by its id takes its turn at a full space after its file" internal/attachments/locks.go \
-  's.replace("\tif err := lockRoom(ctx, tx, seen.SpaceID); err != nil {\n\t\treturn Attachment{}, err\n\t}\n", "")' $app -run '^TestTwoNewVersionsInASpaceWithALimitBothEnd$'
+  's.replace("AND storage_limit_mib > 0 FOR NO KEY UPDATE)", "AND storage_limit_mib > 0)").replace("\tpage, err := lockFile(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n", "\tpage, err := lockFile(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif err := lockRoom(ctx, tx, space); err != nil {\n\t\treturn err\n\t}\n")' $app -run '^TestTwoNewVersionsInASpaceWithALimitBothEnd$'
 mutate "an office save takes its page after what it writes" internal/attachments/office.go \
   's.replace("if err := s.holdToGrow(ctx, tx, id); err != nil {", "if _, err := getHeld(ctx, tx, id); err != nil {")' $app -run '^TestAnOfficeSaveAndANewFileOnItsPageBothEnd$'
 mutate "a file that moves takes its turn at a full space after the pages" internal/attachments/locks.go \
@@ -5311,7 +5311,7 @@ mutate "a delete of many files writes the search rows one by one between the fil
 mutate "the search rows of two pages are written in no fixed order" internal/attachments/attachments.go \
   's.replace("\tslices.SortFunc(pageIDs, byID)\n", "")' $app -run '^TestTwoWritersOfTheSearchRowsOfTwoPagesBothEnd$'
 mutate "a file moves without being held" internal/attachments/locks.go \
-  's.replace("\ta, err := getHeld(ctx, tx, id)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err", "\ta, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err")' $app -run '^TestAMoveOfAFileThatWentMeanwhileFindsNothing$'
+  's.replace("\ta, err := getHeld(ctx, tx, seen.ID)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err", "\ta, err := get(ctx, tx, seen.ID)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err")' $app -run '^TestAMoveOfAFileThatWentMeanwhileFindsNothing$'
 mutate "a change that waited for a move is refused at once" internal/attachments/locks.go \
   's.replace("const maxPlaces = 3", "const maxPlaces = 1")' $app -run '^TestA(ChangeOfA|New)FileDuringAMove'
 mutate "a name that is taken meanwhile is an error" internal/attachments/moves.go \
@@ -8391,9 +8391,29 @@ mutate "a fetch of the keys ends with its call" internal/officedocs/wopi.go \
 mutate "a reader of a controlled page opens a version that is not approved" internal/attachments/stored.go \
   's.replace("if pinnedVersion \x26\x26 number != a.Version {", "if false \x26\x26 pinnedVersion \x26\x26 number != a.Version {")' $app -run '^TestAReaderOfAControlledPageOpensOnlyTheApprovedVersion$'
 mutate "a write to a file does not wait for the write before it" internal/attachments/stored.go \
-  's.replace("SELECT page_id FROM attachments WHERE id = $1 FOR NO KEY UPDATE", "SELECT page_id FROM attachments WHERE id = $1")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheFileBeforeThePage$'
+  's.replace("SELECT page_id FROM attachments WHERE id = $1 FOR NO KEY UPDATE", "SELECT page_id FROM attachments WHERE id = $1")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheSpaceThenTheFileThenThePage$'
+mutate "a write takes the file before its space" internal/attachments/locks.go \
+  's.replace("\tif err := s.holdSpace(ctx, tx, space); err != nil {\n\t\treturn err\n\t}\n\tpage, err := lockFile(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n", "\tpage, err := lockFile(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif err := s.holdSpace(ctx, tx, space); err != nil {\n\t\treturn err\n\t}\n")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheSpaceThenTheFileThenThePage$'
+mutate "a write is repeated although its file did not move" internal/attachments/office.go \
+  's.replace("if now.SpaceID == moved.space {", "if now.SpaceID == moved.space \x26\x26 false {")' ./internal/attachments/ -run '^TestAWriteIsNotRepeatedWhenItsFileDidNotMove$'
+mutate "a write follows a file that keeps moving without a limit" internal/attachments/office.go \
+  's.replace(" || round == maxWritePlaces {", " {")' ./internal/attachments/ -run '^TestAWriteToAFileThatKeepsMovingIsGivenUp$'
+mutate "the engine reads a save that was given up as a conflict" internal/officedocs/save.go \
+  's.replace("if attachments.IsMoved(err) {", "if attachments.IsMoved(err) \x26\x26 false {")' $app -run '^TestAWriteOfAnOfficeDocumentInTheSpaceItsPageLeft'
+mutate "a file stays in the space its page left" internal/db/migrations/0144_files_in_the_space_of_their_page.sql \
+  's.replace("UPDATE attachments a SET space_id = p.space_id FROM pages p WHERE a.id", "UPDATE attachments a SET space_id = a.space_id FROM pages p WHERE a.id")' $app -run '^(TestAFileInTheSpaceItsPageLeftCanBeChangedAfterTheMigration|TestAWriteOfAnOfficeDocumentInTheSpaceItsPageLeft)'
+mutate "the trash item of a file stays in the space its page left" internal/db/migrations/0144_files_in_the_space_of_their_page.sql \
+  's.replace("UPDATE trash_items t SET space_id = p.space_id", "UPDATE trash_items t SET space_id = t.space_id")' $app -run '^TestTheMigrationGivesFilesAndTheirTrashItemsTheSpaceOfTheirPage$'
+mutate "the migration of files writes files that are right" internal/db/migrations/0144_files_in_the_space_of_their_page.sql \
+  's.replace("WHERE a.space_id <> p.space_id\n", "WHERE true\n")' $app -run '^TestTheMigrationGivesFilesAndTheirTrashItemsTheSpaceOfTheirPage$'
+mutate "the migration of files stops at a published space" internal/db/migrations/0144_files_in_the_space_of_their_page.sql \
+  's.replace("PERFORM set_config(\x27kenwerk.release\x27, \x27on\x27, true);", "")' $app -run '^TestTheMigrationGivesFilesAndTheirTrashItemsTheSpaceOfTheirPage$'
+mutate "the migration of files waits for a page that is held" internal/db/migrations/0144_files_in_the_space_of_their_page.sql \
+  's.replace("OF a NOWAIT FOR SHARE OF p NOWAIT", "OF a NOWAIT FOR SHARE OF p")' $app -run '^TestTheMigrationOfFilesDoesNotWaitForAPageThatIsHeld$'
+mutate "the example asks for signed records before it holds the pages" internal/spaces/spaces.go \
+  's.replace("\tif err := pages.HoldForRemoval(ctx, tx, id); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestRemovingTheExampleWaitsForASignatureThatIsUnderWay$'
 mutate "a write takes the page of a file before the file" internal/attachments/locks.go \
-  's.replace("\tpage, err := lockFile(ctx, tx, id)\n", "\tseen, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif _, err := s.holdPage(ctx, tx, seen.PageID); err != nil {\n\t\treturn err\n\t}\n\tpage, err := lockFile(ctx, tx, id)\n")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheFileBeforeThePage$'
+  's.replace("\tpage, err := lockFile(ctx, tx, id)\n", "\tseen, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif _, err := s.holdPage(ctx, tx, seen.PageID); err != nil {\n\t\treturn err\n\t}\n\tpage, err := lockFile(ctx, tx, id)\n")' $app -run '^TestAWriteOfAnOfficeDocumentTakesTheSpaceThenTheFileThenThePage$'
 mutate "two saves of one version both see it as the newest" internal/attachments/office.go \
   's.replace("if err := s.holdToGrow(ctx, tx, id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestTwoSavesOfOneVersionAtOnceDoNotBothGoThrough$'
 mutate "a refused save leaves its bytes behind" internal/attachments/stored.go \

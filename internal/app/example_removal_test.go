@@ -75,6 +75,23 @@ func TestRemovingTheExampleIsRefusedWhileASignedVersionIsKept(t *testing.T) {
 	}
 }
 
+// A version that is signed during the removal is kept too, and the answer says why.
+func TestRemovingTheExampleWaitsForASignatureThatIsUnderWay(t *testing.T) {
+	e, admin := exampleSpace(t)
+	// Whoever signs holds the page first.
+	tx, pid := e.holding("SELECT 1 FROM pages WHERE space_id = $1 FOR NO KEY UPDATE", e.exampleSpaceID())
+	if _, err := tx.Exec(t.Context(), signedVersionStatements["signatures"], e.exampleSpaceID()); err != nil {
+		t.Fatal(err)
+	}
+	removed := inBackground(func() int { return e.statusOf(admin, "DELETE", "/api/v1/admin/example-space", "") })
+	e.blockedBy(pid)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitStatus(t, removed, "the removal", http.StatusConflict)
+	removalRefusedAndNothingChanged(t, e, admin)
+}
+
 func TestRemovingTheExampleFromTheTrashIsRefusedWhileASignedVersionIsKept(t *testing.T) {
 	e, admin := exampleSpace(t)
 	e.signAVersionOfTheExample("signatures")

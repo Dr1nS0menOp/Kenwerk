@@ -22,6 +22,18 @@ import (
 // it holds the space of the old place, not that of the new one.
 var errMoved = apperr.Conflict("page_moved", "This page just moved to another space. Try again.")
 
+// IsMoved reports whether a change was given up because its page or file kept moving.
+func IsMoved(err error) bool { return errors.Is(err, errMoved) }
+
+// movedFrom is errMoved with the space that the change held.
+type movedFrom struct{ space uuid.UUID }
+
+func (m movedFrom) Error() string {
+	return "the change held the space " + m.space.String() + ": " + errMoved.Error()
+}
+
+func (m movedFrom) Unwrap() error { return errMoved }
+
 // maxPlaces is how often a change starts again because its page or file moved, before it is refused.
 const maxPlaces = 3
 
@@ -113,7 +125,12 @@ func (s *Service) holdToGrow(ctx context.Context, tx pgx.Tx, id uuid.UUID) error
 	if err != nil {
 		return err
 	}
-	return s.holdPageIn(ctx, tx, page, space)
+	if err := s.holdPageIn(ctx, tx, page, space); errors.Is(err, errMoved) {
+		return movedFrom{space}
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) holdSeen(ctx context.Context, tx pgx.Tx, seen Attachment) (Attachment, error) {

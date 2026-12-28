@@ -45,6 +45,14 @@ func HoldForStart(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
 	return err
 }
 
+// HoldForRemoval locks every page of a space that the caller holds alone and is about to delete, by id. Whoever
+// signs a version holds its page and not the space, so what the caller asks about signed records after this
+// still holds when it deletes the pages.
+func HoldForRemoval(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM pages WHERE space_id = $1 ORDER BY id FOR UPDATE", spaceID)
+	return err
+}
+
 // ControlledPagesIn counts the pages of a space that follow a workflow. A published space has
 // none (PUB-703), so a space with such pages cannot become one by a start.
 func ControlledPagesIn(ctx context.Context, q db.Querier, spaceID uuid.UUID) (int, error) {
