@@ -10,6 +10,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When a page closes while its public link is being made, the link is not made, and the dialog says that the page has a restriction or is not published
 - The folder of a site goes when its space is deleted for good, and an earlier build goes when a page in it is deleted for good
 - A page that a release takes off, or puts below a restricted page, leaves its site and its link at once
+- A controlled page that is withdrawn because its review was not done in time leaves its site and its link at once
 - A site that cannot be built again in time without a page that closed is taken down until that build is done, and does not keep other sites and links waiting
 - A file that is deleted, moved to another page or rejected by the virus scanner leaves the site at once. A public link that shows it is withdrawn
 - The folder for public sites belongs to one installation. A file in it, `.kenwerk-installation`, says which. Another installation builds and removes nothing there, and says so
