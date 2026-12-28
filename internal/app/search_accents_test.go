@@ -36,7 +36,8 @@ func TestAWordIsFoundWithAndWithoutItsAccents(t *testing.T) {
 				inTitle := owner.page(space, nil, "The "+way.written+" of the week", "x")
 				inText := owner.page(space, nil, "Notes", "ask the "+way.written+" first")
 				onFile := owner.page(space, nil, "Files", "x")
-				owner.file(onFile, "list-"+way.written+"-2026.txt", "x")
+				file := "list " + way.written + " 2026.txt"
+				owner.file(onFile, file, "x")
 				typed := url.QueryEscape(way.typed)
 				for place, page := range map[string]string{"title": inTitle, "text": inText, "file name": onFile} {
 					if found, _ := searchFinds(viewer, page, typed); !found {
@@ -46,10 +47,10 @@ func TestAWordIsFoundWithAndWithoutItsAccents(t *testing.T) {
 				if !quickFinds(viewer, inTitle, typed) {
 					t.Errorf("the box does not find %q by %q", way.written, way.typed)
 				}
-				if got := quickFiles(viewer, way.typed); !has(got, "list-"+way.written+"-2026.txt") {
+				if got := quickFiles(viewer, way.typed); !has(got, file) {
 					t.Errorf("the box does not find the file of %q by %q: %v", way.written, way.typed, got)
 				}
-				if got := screenFiles(viewer, space, way.typed); !has(got, "list-"+way.written+"-2026.txt") {
+				if got := screenFiles(viewer, space, way.typed); !has(got, file) {
 					t.Errorf("the Files screen does not find the file of %q by %q: %v", way.written, way.typed, got)
 				}
 			}
@@ -254,7 +255,14 @@ func TestAPartOfATitleAndATypoAreFoundWithoutAccents(t *testing.T) {
 			t.Errorf("%q: %v", typed, got)
 		}
 	}
-	if got := quickFiles(viewer, "ordinator"); !has(got, "vergaderingcoördinator.txt") {
+	// Four letters are too few for a typo, so only a part of the word that holds an accent finds these.
+	owner.page(space, nil, "Überprüfung", "x")
+	for _, typed := range []string{"pruf", "PRÜF"} {
+		if got := quickTitles(viewer, typed); !has(got, "Überprüfung") {
+			t.Errorf("%q: %v", typed, got)
+		}
+	}
+	if got := quickFiles(viewer, "coor"); !has(got, "vergaderingcoördinator.txt") {
 		t.Errorf("a part of a file name: %v", got)
 	}
 }
@@ -262,8 +270,6 @@ func TestAPartOfATitleAndATypoAreFoundWithoutAccents(t *testing.T) {
 // Text without spaces between words: a word in the middle of a sentence is found, marked, and
 // never taken for the same signs further apart (spec 080, FX55).
 func TestAWordInsideASentenceWithoutSpacesIsFound(t *testing.T) {
-	e := newEnv(t)
-	owner, _, viewer, space := e.team("ENG")
 	for _, text := range []struct {
 		language, sentence string
 		finds, not         []string
@@ -274,6 +280,9 @@ func TestAWordInsideASentenceWithoutSpacesIsFound(t *testing.T) {
 		{"Thai", "ฉันอยู่ที่ประเทศไทย", []string{"ประเทศ", "ไทย", "ที่"}, []string{"ไทยประเทศ", "เทศไท่"}},
 	} {
 		t.Run(text.language, func(t *testing.T) {
+			// A world for each language: one person may search only so often in a minute.
+			e := newEnv(t)
+			owner, _, viewer, space := e.team("ENG")
 			inTitle := owner.page(space, nil, text.sentence, "x")
 			inText := owner.page(space, nil, "Notes", "x "+text.sentence)
 			onFile := owner.page(space, nil, "Files", "x")
