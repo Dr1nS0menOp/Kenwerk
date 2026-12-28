@@ -322,7 +322,17 @@ func TestASweepThatStoppedBeforeItsEndRanInPart(t *testing.T) {
 	}
 }
 
-func TestAPressOnARuleAtItsLimitSaysThatNothingRan(t *testing.T) {
+// refusedPress presses once more and wants it refused with this code.
+func (u *user) refusedPress(rule, page, code string) {
+	u.e.t.Helper()
+	status, out := u.do("POST", "/api/v1/rules/"+rule+"/run", map[string]any{"page_id": page, "press": uuid.NewString()})
+	if status != http.StatusTooManyRequests || !strings.Contains(out, code) {
+		u.e.t.Fatalf("want 429 %s, got %d %s", code, status, out)
+	}
+}
+
+// D209: whoever sees the page could else switch the rule off for everybody.
+func TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule(t *testing.T) {
 	e := newEnv(t)
 	owner, reader, space, page := ruleTeam(t, e)
 	owner.ok("PUT", "/api/v1/admin/automation", map[string]any{"runs_per_hour": 1})
@@ -330,17 +340,68 @@ func TestAPressOnARuleAtItsLimitSaysThatNothingRan(t *testing.T) {
 	press := uuid.NewString()
 	reader.press(rule, page, press)
 	// A repeat of the press that ran is no second run, so it does not reach the limit.
-	if _, _, state := reader.press(rule, page, press); state != "queued" {
-		t.Fatalf("a repeat at the limit: %q", state)
+	if status, _, state := reader.press(rule, page, press); status != http.StatusAccepted || state != "queued" {
+		t.Fatalf("a repeat at the limit: %d %q", status, state)
 	}
+	reader.refusedPress(rule, page, "rule_at_limit")
+	owner.refusedPress(rule, page, "rule_at_limit")
+	e.wantRows(1, "SELECT count(*) FROM automation_runs WHERE rule_id = $1", rule)
 	e.wantRows(0, "SELECT count(*) FROM automation_rules WHERE id = $1 AND paused_at IS NOT NULL", rule)
-	if status, _, state := reader.press(rule, page, uuid.NewString()); status != http.StatusAccepted || state != "skipped" {
-		t.Fatalf("past the limit: %d %q", status, state)
+	e.wantRows(0, "SELECT count(*) FROM notifications WHERE user_id = $1 AND type = 'rule'", owner.id)
+	e.sql("UPDATE automation_runs SET created_at = created_at - interval '61 minutes' WHERE rule_id = $1", rule)
+	if status, _, state := reader.press(rule, page, uuid.NewString()); status != http.StatusAccepted || state != "queued" {
+		t.Fatalf("an hour later: %d %q", status, state)
 	}
-	e.wantRows(1, "SELECT count(*) FROM automation_rules WHERE id = $1 AND paused_at IS NOT NULL", rule)
-	if status, _, _ := reader.press(rule, page, uuid.NewString()); status != http.StatusNotFound {
-		t.Fatalf("a paused rule: %d", status)
+}
+
+func TestOnePersonCannotUseUpTheHourOfARuleForTheOthers(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	owner.ok("PUT", "/api/v1/admin/automation", map[string]any{"runs_per_hour": 4})
+	rule := owner.rule(space, "Label now", addsLabel())
+	for range 2 {
+		if status, _, _ := reader.press(rule, page, uuid.NewString()); status != http.StatusAccepted {
+			t.Fatalf("a press within the share of one person: %d", status)
+		}
 	}
+	reader.refusedPress(rule, page, "too_many_presses")
+	if status, _, state := owner.press(rule, page, uuid.NewString()); status != http.StatusAccepted || state != "queued" {
+		t.Fatalf("someone else: %d %q", status, state)
+	}
+	// Another rule has an hour of its own.
+	other := owner.rule(space, "Label again", addsLabel())
+	if status, _, _ := reader.press(other, page, uuid.NewString()); status != http.StatusAccepted {
+		t.Fatalf("another rule: %d", status)
+	}
+}
+
+func TestAPressWhoseRunDidNothingCountsForItsPerson(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	owner.ok("PUT", "/api/v1/admin/automation", map[string]any{"runs_per_hour": 4})
+	d := addsLabel()
+	d["conditions"] = map[string]any{"kind": "has_label", "value": "wanted"}
+	rule := owner.rule(space, "Never", d)
+	for range 2 {
+		_, run, _ := reader.press(rule, page, uuid.NewString())
+		e.settle()
+		if state := reader.outcome(rule, run); state != "skipped" {
+			t.Fatalf("a press whose condition does not hold: %q", state)
+		}
+	}
+	reader.refusedPress(rule, page, "too_many_presses")
+}
+
+func TestOnePersonStartsARuleAtMostTenTimesAnHour(t *testing.T) {
+	e := newEnv(t)
+	owner, reader, space, page := ruleTeam(t, e)
+	rule := owner.rule(space, "Label now", addsLabel())
+	for i := range 10 {
+		if status, _, _ := reader.press(rule, page, uuid.NewString()); status != http.StatusAccepted {
+			t.Fatalf("press %d: %d", i+1, status)
+		}
+	}
+	reader.refusedPress(rule, page, "too_many_presses")
 }
 
 func TestATokenOfAnotherSpaceNeitherPressesNorReadsTheOutcome(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 )
 
 // Rules started by hand on a page: from the More menu and from a button in the text (spec 015 H5,
-// spec 121 D196 to D207).
+// spec 121 D196 to D209).
 
 // Press is one start of a rule by hand on a page.
 type Press struct {
@@ -46,6 +46,9 @@ type StartedRun struct {
 
 // statePartly is the state told of a run that ended with a step left out or failed.
 const statePartly = "partly"
+
+// maxPressesPerPerson bounds how often one person starts one rule by hand in an hour.
+const maxPressesPerPerson = 10
 
 // RunByHand starts a rule with a manual trigger, for someone who can see the page. Its
 // holder chose to offer it there. A rule with another trigger runs by hand only for its
@@ -124,10 +127,45 @@ func (s *Service) pressIn(ctx context.Context, tx pgx.Tx, seen Rule, press Press
 	if !allowed || !r.Enabled || r.PausedAt != nil {
 		return StartedRun{}, errPressRefused
 	}
-	if err := s.startIn(ctx, tx, r, event, rc); err != nil {
+	if err := refusePressOverLimit(ctx, tx, r.ID, by); err != nil {
+		return StartedRun{}, err
+	}
+	if err := s.queueRun(ctx, tx, r, event, rc); err != nil {
 		return StartedRun{}, err
 	}
 	return startedRun(ctx, tx, r.ID, event)
+}
+
+// refusePressOverLimit refuses a press on a rule that ran as often as it may in an hour, or that this
+// person started as often as one person may. It never pauses the rule: whoever sees the page could
+// then switch it off for everybody (spec 121, D209). The rule is locked, so the presses it counts
+// cannot grow meanwhile.
+func refusePressOverLimit(ctx context.Context, tx pgx.Tx, rule, by uuid.UUID) error {
+	limit, err := runsPerHour(ctx, tx)
+	if err != nil {
+		return err
+	}
+	// A press whose run did nothing counts for its person, because it was started all the same.
+	var ran, own int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state <> 'skipped'),
+			count(*) FILTER (WHERE context->>'trigger' = $2 AND context->>'actor_id' = $3)
+		FROM automation_runs WHERE rule_id = $1 AND created_at > now() - interval '1 hour'`,
+		rule, TriggerManual, by.String()).Scan(&ran, &own); err != nil {
+		return err
+	}
+	if ran >= limit {
+		return apperr.TooMany("rule_at_limit", "This rule has run as often as it may in an hour. Try again later.")
+	}
+	if own >= pressesPerPerson(limit) {
+		return apperr.TooMany("too_many_presses", "You have started this rule as often as one person may in an hour. Try again later.")
+	}
+	return nil
+}
+
+// pressesPerPerson is how often one person may start one rule by hand in an hour: never more than
+// half of what the rule may run, so that others can start it too.
+func pressesPerPerson(runsPerHour int) int {
+	return max(1, min(maxPressesPerPerson, runsPerHour/2))
 }
 
 // pressedOn is what a press gives its run: the page, for a person who still sees it, and the space it

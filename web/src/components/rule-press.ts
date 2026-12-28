@@ -122,7 +122,7 @@ export function useRunRule(pageId: string) {
     } finally {
       busy.current = false;
       setRunning(false);
-      // A rule that was switched off or reached its limit has no button any more.
+      // A rule that was switched off has no button any more; one that is only refused keeps it.
       void client.invalidateQueries({ queryKey: ['page-rules', pageId] });
     }
   };

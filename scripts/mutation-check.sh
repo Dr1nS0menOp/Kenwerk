@@ -9225,7 +9225,19 @@ mutate "a press stands for that of someone else" internal/automation/by_hand.go 
 mutate "a press stands for one on another page" internal/automation/by_hand.go \
   's.replace("+p.PageID.String()+", "+")' $app -run '^TestAPressOfSomeoneElseWithTheSameIDIsAPressOfItsOwn$'
 mutate "a repeated press counts against the limit" internal/automation/by_hand.go \
-  's.replace("if err != nil || made.RunID != uuid.Nil {", "if err != nil {")' $app -run '^TestAPressOnARuleAtItsLimitSaysThatNothingRan$'
+  's.replace("if err != nil || made.RunID != uuid.Nil {", "if err != nil {")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
+mutate "a press over the limit runs" internal/automation/by_hand.go \
+  's.replace("\tif ran >= limit {", "\tif false \x26\x26 ran >= limit {")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
+mutate "a press over the limit pauses the rule" internal/automation/by_hand.go \
+  's.replace("\tif err := refusePressOverLimit(ctx, tx, r.ID, by); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n\tif err := s.queueRun(", "\tif err := s.startIn(")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
+mutate "one person uses up the hour of a rule" internal/automation/by_hand.go \
+  's.replace("\tif own >= pressesPerPerson(limit) {", "\tif false \x26\x26 own >= pressesPerPerson(limit) {")' $app -run '^TestOnePersonCannotUseUpTheHourOfARuleForTheOthers$'
+mutate "the presses of others count for a person" internal/automation/by_hand.go \
+  's.replace("context->>\x27trigger\x27 = $2 AND context->>\x27actor_id\x27 = $3)", "context->>\x27trigger\x27 = $2 AND $3::text IS NOT NULL)")' $app -run '^TestOnePersonCannotUseUpTheHourOfARuleForTheOthers$'
+mutate "a press whose run did nothing does not count for its person" internal/automation/by_hand.go \
+  's.replace("context->>\x27actor_id\x27 = $3)", "context->>\x27actor_id\x27 = $3 AND state <> \x27skipped\x27)")' $app -run '^TestAPressWhoseRunDidNothingCountsForItsPerson$'
+mutate "one person may take half of a large limit" internal/automation/by_hand.go \
+  's.replace("min(maxPressesPerPerson, runsPerHour/2)", "min(maxPressesPerPerson*1000, runsPerHour/2)")' $app -run '^TestOnePersonStartsARuleAtMostTenTimesAnHour$'
 mutate "a press does not wait for a change of its rule" internal/automation/by_hand.go \
   's.replace(" FOR NO KEY UPDATE", "")' $app -run '^TestARuleChangedWhileAPressWaitsIsNotStarted$'
 mutate "a rule that starts another way by now is started" internal/automation/by_hand.go \
