@@ -8958,8 +8958,12 @@ mutate "an API write goes under the hands of an editor" internal/pages/whiteboar
   's.replace("if err := refuseWhileHeld(ctx, tx, id); err != nil {", "if err := error(nil); err != nil {")' $app -run '^TestAnAPIWriteThatWaitedMeetsTheLock$'
 mutate "added elements replace those of another call" internal/pages/whiteboard_save.go \
   's.replace("if now.state != *base {", "if now.state != *base \x26\x26 false {")' $app -run '^TestTwoCallsThatAddElementsBothStay$'
-mutate "an API write goes over a save whose picture passed" internal/pages/whiteboard_save.go \
-  's.replace("(latest_waits_for \x3c\x3e \x27[]\x27 OR latest_saved_by \x3c\x3e $2)", "latest_saved_by \x3c\x3e $2")' $app -run '^TestAWriteThroughTheAPIKeepsASaveWhosePicturePassed$'
+mutate "an API write joins what a session of the same person left" internal/pages/whiteboard_save.go \
+  's.replace("(NOT in_series OR latest_waits_for", "(latest_waits_for")' $app -run '^TestAnAPIWriteNeverReplacesWhatASessionLeft$'
+mutate "the saves of a session count as a series of API writes" internal/pages/whiteboard_save.go \
+  's.replace("p.CurrentVersion, save.inSeries)", "p.CurrentVersion, true)")' $app -run '^TestAnAPIWriteNeverReplacesWhatASessionLeft$'
+mutate "an API write goes over one of the same person that waits" internal/pages/whiteboard_save.go \
+  's.replace("OR latest_waits_for \x3c\x3e \x27[]\x27 OR", "OR")' $app -run '^TestAWriteThatWaitsForAPictureIsNotReplacedByItsWriter$'
 mutate "an API write goes over the writes of another person" internal/pages/whiteboard_save.go \
   's.replace("OR latest_saved_by \x3c\x3e $2)", "OR $2::uuid IS NULL)")' $app -run '^TestAWriteByAnotherPersonFirstMakesAVersion$'
 mutate "an API write goes over a save that waits for a picture" internal/pages/whiteboard_save.go \
