@@ -137,6 +137,7 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 		if err := lockFiles(ctx, tx, list); err != nil {
 			return err
 		}
+		var changed []uuid.UUID
 		for _, id := range list {
 			a, err := s.mayTrash(ctx, tx, c, id, belongs)
 			if _, refused := apperr.As(err); refused {
@@ -146,12 +147,13 @@ func (s *Service) trashAll(ctx context.Context, c identity.Caller, list []uuid.U
 			if err != nil {
 				return err
 			}
-			if err := s.trashOne(ctx, tx, c, a, retention); err != nil {
+			if err := s.trashUnindexed(ctx, tx, c, a, retention); err != nil {
 				return err
 			}
+			changed = append(changed, a.PageID)
 			out.Deleted++
 		}
-		return nil
+		return s.reindexPages(ctx, tx, changed...)
 	})
 	return out, err
 }

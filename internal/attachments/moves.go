@@ -90,10 +90,7 @@ func (s *Service) Move(ctx context.Context, c identity.Caller, id, target uuid.U
 		if err := addEvent(ctx, tx, c, target, id, a.Filename, eventMovedHere); err != nil {
 			return err
 		}
-		if err := s.reindexNames(ctx, tx, a.PageID); err != nil {
-			return err
-		}
-		if err := s.reindexNames(ctx, tx, target); err != nil {
+		if err := s.reindexPages(ctx, tx, a.PageID, target); err != nil {
 			return err
 		}
 		if err := record(ctx, tx, c, "attachment.moved", a, map[string]any{"to_page": target, "to_space": spaceID}); err != nil {

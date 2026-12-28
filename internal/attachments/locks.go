@@ -43,11 +43,14 @@ func holdSpace(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
 	return err
 }
 
+// byID compares ids as the database orders them.
+func byID(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) }
+
 // holdSpacesOfMove is holdSpace for both spaces of a file that moves, and takes a turn at a new one that has
 // a limit. It is done with one space before it takes the next, by id, as whoever links two spaces is.
 func holdSpacesOfMove(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error {
 	list := []uuid.UUID{from, to}
-	slices.SortFunc(list, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	slices.SortFunc(list, byID)
 	for _, id := range list {
 		if id == to && from != to {
 			if err := lockRoom(ctx, tx, id); err != nil {
@@ -131,7 +134,7 @@ type pageIn struct{ page, space uuid.UUID }
 
 // holdPagesIn is holdPageIn for several pages, in the order of their ids.
 func (s *Service) holdPagesIn(ctx context.Context, tx pgx.Tx, list ...pageIn) error {
-	slices.SortFunc(list, func(a, b pageIn) int { return bytes.Compare(a.page[:], b.page[:]) })
+	slices.SortFunc(list, func(a, b pageIn) int { return byID(a.page, b.page) })
 	for _, p := range list {
 		if err := s.holdPageIn(ctx, tx, p.page, p.space); err != nil {
 			return err
