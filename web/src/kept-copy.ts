@@ -4,7 +4,7 @@
 // own, so typing on never takes its place.
 
 /** Whether two copies hold the same words. The moment they were made differs when a tab is put away. */
-function isSameText(one: string, other: string): boolean {
+export function isSameText(one: string, other: string): boolean {
   if (one === other) return true;
   try {
     return wordsOf(one) === wordsOf(other);
@@ -13,6 +13,8 @@ function isSameText(one: string, other: string): boolean {
     return false;
   }
 }
+
+const replacedPrefix = (key: string) => `${key}.replaced.`;
 
 function wordsOf(copy: string): string {
   const { title, document } = JSON.parse(copy) as { title: unknown; document: unknown };
@@ -25,9 +27,9 @@ function keysOf(key: string): string[] {
   );
 }
 
-function removeWhere(key: string, isMeant: (stored: string) => boolean): void {
+function removeWhere(key: string, isMeant: (stored: string, name: string) => boolean): void {
   keysOf(key)
-    .filter((name) => isMeant(localStorage.getItem(name) ?? ''))
+    .filter((name) => isMeant(localStorage.getItem(name) ?? '', name))
     .forEach((name) => localStorage.removeItem(name));
 }
 
@@ -47,12 +49,19 @@ export function keepCopy(key: string, copy: string, own: string | null): void {
   localStorage.setItem(key, copy);
 }
 
+/** Keeps a text that another one takes the place of. Throws when the browser has no room. */
+export function keepReplaced(key: string, copy: string): void {
+  localStorage.setItem(`${replacedPrefix(key)}${Date.now()}`, copy);
+}
+
 /**
  * Takes the copy away once the server answered for it. A copy of a newer text took its place when
- * more was typed meanwhile, and that one stays: its own save can still fail.
+ * more was typed meanwhile, and that one stays: its own save can still fail. A replaced text stays as
+ * well: the text that took its place is saved over it next.
  */
 export function forgetCopy(key: string, kept: string | null): void {
-  if (kept !== null) removeWhere(key, (stored) => isSameText(stored, kept));
+  if (kept === null) return;
+  removeWhere(key, (stored, name) => !name.startsWith(replacedPrefix(key)) && isSameText(stored, kept));
 }
 
 /** Takes away the one copy that the person threw away or put back. */

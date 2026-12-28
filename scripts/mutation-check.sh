@@ -9741,7 +9741,9 @@ mutate_web "a save asked for after the next person signed in counts as theirs" s
 mutate_web "a refused save stops every save after it" src/save-queue.ts \
   's.replace("answer.then(done, done)", "answer.then(done)")' src/save-queue.test.ts
 mutate_web "an older save takes the copy of a newer text away" src/kept-copy.ts \
-  's.replace("(stored) => isSameText(stored, kept)", "() => true")' src/kept-copy.test.ts
+  's.replace(" \x26\x26 isSameText(stored, kept)", "")' src/kept-copy.test.ts
+mutate_web "a text that was replaced while it was being saved has no way back" src/kept-copy.ts \
+  's.replace("!name.startsWith(replacedPrefix(key)) \x26\x26 ", "")' src/kept-copy.test.ts
 mutate_web "a copy made again of the same text is offered back" src/kept-copy.ts \
   's.replace("return wordsOf(one) === wordsOf(other);", "return false;")' src/kept-copy.test.ts
 mutate_web "a publish that waits keeps no copy of its text" src/views/draft-saver.ts \

@@ -20,7 +20,7 @@ import { ProposalsPanel } from './edit-proposals';
 import { Link, navigate } from '../router';
 import { unsavedKey, usePerson } from '../personal';
 import { useSaveBeforeReload } from '../before-reload';
-import { dropCopy, forgetCopy, keepCopy, keptCopies } from '../kept-copy';
+import { dropCopy, forgetCopy, isSameText, keepCopy, keepReplaced, keptCopies } from '../kept-copy';
 import { saveQueueOf } from '../save-queue';
 import { anchorOfSelection } from '../components/comments/anchor';
 import { NewThread } from '../components/comments/selection-bar';
@@ -317,6 +317,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const publishButton = useRef<HTMLButtonElement>(null);
   const [offers, setOffers] = useState(() => readOffers(backupKey));
   const offer = offers[0];
+  // The offer that would replace a text this browser has no room to keep, while the person is asked.
+  const [noWayBack, setNoWayBack] = useState<Offer | null>(null);
   const [start, setStart] = useState({ document: data.document, generation: 0 });
   const [typing, setTyping] = useState(false);
   const [commenting, setCommenting] = useState<CommentAnchor | null>(null);
@@ -365,15 +367,19 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   // The last copy this editor made, which its next one replaces. Any other one is not its to remove.
   const ownCopy = useRef<string | null>(null);
 
-  /** Keeps the text of this moment in the browser, and answers the last copy this editor made. */
-  const keepInBrowser = () => {
-    const kept: Backup = {
+  const presentText = (): Offer => {
+    const backup: Backup = {
       title: titleRef.current,
       document: doc.current,
       at: new Date().toISOString(),
       turn: turn.current,
     };
-    const copy = JSON.stringify({ ...kept, saved: Date.now() });
+    return { copy: JSON.stringify({ ...backup, saved: Date.now() }), backup };
+  };
+
+  /** Keeps the text of this moment in the browser, and answers the last copy this editor made. */
+  const keepInBrowser = () => {
+    const { copy } = presentText();
     try {
       keepCopy(backupKey, copy, ownCopy.current);
       ownCopy.current = copy;
@@ -682,7 +688,38 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     else setCloseFailed(isKept.current ? 'kept' : 'lost');
   };
 
-  const restoreBackup = ({ copy, backup: kept }: Offer) => {
+  /**
+   * Puts an offered text back. The text it replaces is kept first and offered in its turn, unless it
+   * is the published one, which the history has.
+   */
+  const restoreBackup = (wanted: Offer) => {
+    const present = presentText();
+    const published = JSON.stringify({ title: page.title, document: page.document });
+    if (together || isSameText(present.copy, wanted.copy) || isSameText(present.copy, published)) {
+      putBack(wanted, []);
+      return;
+    }
+    try {
+      keepReplaced(backupKey, present.copy);
+    } catch {
+      setNoWayBack(wanted);
+      return;
+    }
+    putBack(wanted, [present]);
+  };
+
+  const putBack = ({ copy, backup: kept }: Offer, replaced: Offer[]) => {
+    setOffers([...replaced, ...offers.filter((other) => other.copy !== copy)]);
+    if (together) {
+      // The shared editor starts from the shared text, so the words go in as a change of it, which
+      // Undo takes back. Their copy stays: nothing says when the service has them.
+      const editor = sharedEditor.current;
+      if (!editor) return;
+      editor.commands.setContent(kept.document);
+      doc.current = editor.getJSON() as Json;
+      changeTitle(kept.title);
+      return;
+    }
     doc.current = kept.document;
     titleRef.current = kept.title;
     // What it does not say it did not know: the server then tells what it would leave out.
@@ -690,10 +727,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       turn.current = kept.turn ?? { generation: 0, decisions: { accept: [], reject: [], withdraw: [] } };
     setTitle(kept.title);
     setStart({ document: kept.document, generation: start.generation + 1 });
-    setOffers(offers.slice(1));
     schedule();
-    // Editing together keeps no copy of its own, so that one stays.
-    if (together) return;
     keepInBrowser();
     if (isKept.current) dropCopy(backupKey, copy);
   };
@@ -952,6 +986,26 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
               {t('editor.closeAnyway')}
             </button>
             <button type="button" className="primary" onClick={() => setCloseFailed(null)}>
+              {t('editor.keepEditing')}
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {noWayBack && (
+        <Dialog title={t('editor.noWayBackTitle')} onClose={() => setNoWayBack(null)}>
+          <p>{t('editor.noWayBackText')}</p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                putBack(noWayBack, []);
+                setNoWayBack(null);
+              }}
+            >
+              {t('editor.noWayBackReplace')}
+            </button>
+            <button type="button" className="primary" onClick={() => setNoWayBack(null)}>
               {t('editor.keepEditing')}
             </button>
           </div>

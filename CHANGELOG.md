@@ -12,6 +12,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When the browser has no room to keep a copy of your text, the draft is still saved and you are told. Before, saving stopped without a word
 - A save that fails after you left the editor now says so
 - A text that the editor offers to put back stays until you put it back or throw it away. Before, typing on or pressing Ctrl+S could remove it, also on a page that is now edited together
+- "Put it back" keeps the text it replaces and offers that one in its turn. It now also works on a page that is edited together
 - Upgrade impact: none
 
 ### New: a setting for the image of the service for editing together

@@ -100,6 +100,16 @@ describe('saving the draft of an open editor', () => {
     expect(screen.kept).toBe('a');
   });
 
+  it('still counts the text as not saved when the queue refuses to send it for the next person', async () => {
+    const { requests, screen, saver, type } = editor();
+    type('a');
+    signIn('bob');
+    expect(await saver.save()).toBe(false);
+    expect(requests).toHaveLength(0);
+    expect(saver.isAtRisk).toBe(true);
+    expect(screen.kept).toBe('a');
+  });
+
   it('keeps later words for their writer when a slow save succeeds after the next person signed in', async () => {
     const { requests, screen, typeAndPause } = editor();
     await typeAndPause('a');

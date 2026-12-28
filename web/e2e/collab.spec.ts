@@ -784,6 +784,32 @@ test.describe('editing together', () => {
     await expect(offer).toBeVisible();
   });
 
+  test('a private text put back is in the editor before a publish holds it', async ({ page }) => {
+    await page.goto(`/pages/${target}`);
+    await page.evaluate(([key, text]) => localStorage.setItem(key, text), [
+      `kenwerk.person.${await myId(page)}.unsaved.${target}`,
+      JSON.stringify({
+        title: 'Shared',
+        document: paragraph('Never saved.'),
+        at: new Date().toISOString(),
+        saved: Date.now(),
+      }),
+    ] as const);
+    await openEditor(page, target);
+    await page.getByRole('button', { name: 'Put it back' }).click();
+    await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+    await expect(editorOf(page)).toBeVisible();
+    const shown = await editorOf(page).innerText();
+    await publishFromEditor(page);
+    await published(page);
+    const readers = await publishedText(page, target);
+    // Both in one answer, so a failure tells which text readers got.
+    expect({ shown: shown.trim(), readersGetIt: readers.includes('Never saved.') }).toEqual({
+      shown: 'Never saved.',
+      readersGetIt: true,
+    });
+  });
+
   test('a publish that fails for another reason leaves no private draft beside the shared one (spec 106)', async ({
     page,
   }) => {

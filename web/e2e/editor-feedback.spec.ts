@@ -785,9 +785,86 @@ test('a text offered back stays while the person types on and saves, until they 
   await page.getByRole('button', { name: 'Put it back' }).click();
   await expect(body(page)).toHaveText('start not saved');
   await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  // The text of the visit before has a way back too, also after this one ends.
   await page.reload();
   await expect(body(page)).toHaveText('start not saved');
-  await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start other');
+});
+
+test('a text put back while the present one is being saved leaves a way back to that one', async ({
+  page,
+}) => {
+  const { id, arrive } = await withSlowFirstDraft(page);
+  // A text from an earlier visit, which this editor finds when it opens.
+  await page.evaluate(
+    ([name, text]) => {
+      const person = sessionStorage.getItem('kenwerk.tab-person');
+      localStorage.setItem(`kenwerk.person.${person}.unsaved.${name}.1`, text);
+    },
+    [
+      id,
+      JSON.stringify({
+        title: 'Slow',
+        document: paragraph('from before'),
+        at: new Date().toISOString(),
+        saved: Date.now(),
+      }),
+    ] as const,
+  );
+  await arrive();
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await page.reload();
+  await expect(body(page)).toHaveText('start first');
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let noteAsked = () => {};
+  const asked = new Promise<void>((resolve) => (noteAsked = resolve));
+  await page.route(
+    `**/api/v1/pages/${id}/draft`,
+    async (route) => {
+      noteAsked();
+      await held;
+      return route.continue();
+    },
+    { times: 1 },
+  );
+  await body(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' second');
+  await asked;
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('from before');
+  letGo();
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await page.reload();
+  await expect(body(page)).toHaveText('from before');
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('a full browser asks before a text put back replaces one that it cannot keep', async ({ page }) => {
+  const { id } = await withSlowFirstDraft(page, { first: 'refused', later: 'refused' });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Put it back' })).toBeVisible();
+  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' now');
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  const ask = page.getByRole('dialog', { name: 'Replace your text?' });
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(body(page)).toHaveText('start now');
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await ask.getByRole('button', { name: 'Replace it' }).click();
+  await expect(body(page)).toHaveText('start first');
 });
 
 test('text is saved, and the person warned, when the browser cannot keep a copy', async ({ page }) => {
