@@ -78,6 +78,16 @@ func newCatalogue(tools []toolSpec, routeScope func(pattern string) string) (*Ca
 	return c, nil
 }
 
+// ForParts is the catalogue of an installation where the experimental parts in on are on: without the
+// tools of the others, as if they did not exist.
+func (c *Catalogue) ForParts(on []string) *Catalogue {
+	there := *c
+	there.tools = slices.DeleteFunc(slices.Clone(c.tools), func(t builtTool) bool {
+		return t.spec.part != "" && !slices.Contains(on, t.spec.part)
+	})
+	return &there
+}
+
 // scopesOf are the scopes of the routes, each once, the granular ones in the catalogue's order
 // and after them the mark of a route every credential reaches.
 func scopesOf(routes []string, routeScope func(pattern string) string) ([]string, error) {

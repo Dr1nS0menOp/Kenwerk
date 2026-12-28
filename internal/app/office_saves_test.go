@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -201,49 +202,71 @@ func TestAFileInQuarantineReachesNoEngine(t *testing.T) {
 
 // slowBody gives its first half, says so when it is asked for more, and waits before it gives the rest.
 type slowBody struct {
-	halfway chan struct{}
-	rest    chan struct{}
-	step    int
+	halfway       chan struct{}
+	rest          chan struct{}
+	first, second string
+	stop          sync.Once
 }
 
-func newSlowBody() *slowBody {
-	return &slowBody{halfway: make(chan struct{}), rest: make(chan struct{})}
+func newSlowBody() *slowBody { return slowBodyOf("late ", "save") }
+
+func slowBodyOf(first, second string) *slowBody {
+	return &slowBody{halfway: make(chan struct{}), rest: make(chan struct{}), first: first, second: second}
 }
 
 func (b *slowBody) Read(p []byte) (int, error) {
-	b.step++
-	switch b.step {
-	case 1:
-		return copy(p, "late "), nil
-	case 2:
+	if b.first != "" {
+		n := copy(p, b.first)
+		b.first = b.first[n:]
+		return n, nil
+	}
+	b.stop.Do(func() {
 		close(b.halfway)
 		<-b.rest
-		return copy(p, "save"), nil
+	})
+	if b.second == "" {
+		return 0, io.EOF
 	}
-	return 0, io.EOF
+	n := copy(p, b.second)
+	b.second = b.second[n:]
+	return n, nil
 }
 
-// saveSlowly starts a save and returns when it was allowed and half its body was read. It goes to the
-// module and not over the network, where nothing tells how far the server is.
+// saveSlowly starts a save and returns when it was allowed and half its body was read.
 func (f openFile) saveSlowly(lock, stamp string) (body *slowBody, result <-chan error) {
+	f.w.t.Helper()
+	body = newSlowBody()
+	return body, f.startSave(body, officedocs.SaveRequest{Lock: lock, LoadedStamp: stamp})
+}
+
+// startSave sends a slow body as a save. It goes to the module and not over the network, where nothing
+// tells how far the server is.
+func (f openFile) startSave(body *slowBody, in officedocs.SaveRequest) <-chan error {
 	f.w.t.Helper()
 	call, err := f.w.app.Office().Authenticate(context.Background(), officedocs.IncomingCall{Token: f.token, File: f.name,
 		RequestURI: f.uri("/contents"), Header: f.signed("/contents")}, identity.RequestMeta{})
 	if err != nil {
 		f.w.t.Fatal(err)
 	}
-	body = newSlowBody()
+	in.Body = body
+	return f.w.untilHalfway(body, func() error {
+		_, err := f.w.app.Office().Save(context.Background(), call, in)
+		return err
+	})
+}
+
+// untilHalfway starts a write that reads body and returns when half of it was read. The channel gives
+// what the write ended with.
+func (e *env) untilHalfway(body *slowBody, write func() error) <-chan error {
+	e.t.Helper()
 	ended := make(chan error, 1)
-	go func() {
-		_, err := f.w.app.Office().Save(context.Background(), call, officedocs.SaveRequest{Body: body, Lock: lock, LoadedStamp: stamp})
-		ended <- err
-	}()
+	go func() { ended <- write() }()
 	select {
 	case <-body.halfway:
 	case err := <-ended:
-		f.w.t.Fatalf("the save ended before its body: %v", err)
+		e.t.Fatalf("the write ended before its body: %v", err)
 	}
-	return body, ended
+	return ended
 }
 
 // reasonOf is why a save was refused: the reason of a refusal, or which conflict it met.

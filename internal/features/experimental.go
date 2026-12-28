@@ -96,14 +96,20 @@ const ExperimentalKey = experimentalKey
 // PartOnIn reports whether part is on in raw, the stored value of ExperimentalKey; nothing stored
 // means every part is off.
 func PartOnIn(raw []byte, part string) (bool, error) {
+	on, err := PartsOnIn(raw)
+	return slices.Contains(on, part), err
+}
+
+// PartsOnIn lists the parts that are on in raw, the stored value of ExperimentalKey.
+func PartsOnIn(raw []byte) ([]string, error) {
 	if raw == nil {
-		return false, nil
+		return []string{}, nil
 	}
-	var stored Experimental
+	stored := Experimental{On: []string{}}
 	if err := json.Unmarshal(raw, &stored); err != nil {
-		return false, err
+		return nil, err
 	}
-	return slices.Contains(stored.On, part), nil
+	return stored.On, nil
 }
 
 // PartOff is the answer for a part that is off, for a module that read the switch itself.

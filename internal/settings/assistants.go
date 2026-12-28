@@ -3,6 +3,8 @@
 package settings
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
@@ -48,6 +50,23 @@ type Assistants struct {
 
 // DefaultAssistants is the switch of an instance where nobody set it.
 var DefaultAssistants = Assistants{Mode: AssistantsOn}
+
+// AssistantsKey is the key under which the switch is stored, for a reader that reads it together with
+// other values in one statement.
+const AssistantsKey = sectionKeyPrefix + SectionAssistants
+
+// AssistantsFrom gives the switch from raw, the stored value of AssistantsKey; nothing stored means
+// the default.
+func AssistantsFrom(raw []byte) (Assistants, error) {
+	a := DefaultAssistants
+	if raw == nil {
+		return a, nil
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return a, fmt.Errorf("settings: read %s: %v", SectionAssistants, err)
+	}
+	return a, nil
+}
 
 // AdministrationAllowed says whether assistants may ask for changes of Administration: only
 // while they are on, so a read-only or switched-off instance allows none.

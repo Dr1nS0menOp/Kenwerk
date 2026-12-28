@@ -8,11 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/kenwerk/kenwerk/internal/mcp"
 )
 
 // assistantAPI answers what kenwerk mcp asks: the credential, and one page.
@@ -55,6 +58,40 @@ func TestKenwerkMCPNeedsItsAddressAndToken(t *testing.T) {
 	in, out := io.NopCloser(strings.NewReader("")), nopWriter{io.Discard}
 	if code := cmdMCP(context.Background(), nil, func(string) string { return "" }, in, out, &errs); code != exitUsage {
 		t.Fatalf("%d %s", code, errs.String())
+	}
+}
+
+// credentialCaller is a server that only tells what the credential holds.
+type credentialCaller string
+
+func (c credentialCaller) Call(context.Context, mcp.Request) (mcp.Response, error) {
+	return mcp.Response{Status: http.StatusOK, ContentType: "application/json", Body: []byte(c)}, nil
+}
+
+func TestKenwerkMCPOffersTheToolsOfAPartOnlyWhileItIsOn(t *testing.T) {
+	for parts, offered := range map[string]bool{"": false, `,"parts":["whiteboards"]`: false, `,"parts":["office_documents"]`: true} {
+		srv, err := mcpServer(t.Context(), credentialCaller(`{"kind":"token","scopes":["content:read"],"assistant":true`+parts+`}`), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		toServer, toClient := sdk.NewInMemoryTransports()
+		if _, err := srv.Connect(t.Context(), toServer, nil); err != nil {
+			t.Fatal(err)
+		}
+		cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), toClient, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := cs.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := func(name string) bool {
+			return slices.ContainsFunc(list.Tools, func(tool *sdk.Tool) bool { return tool.Name == name })
+		}
+		if has("read_office_document") != offered || !has("get_page") {
+			t.Errorf("with %q the office tools are offered: %v, want %v", parts, has("read_office_document"), offered)
+		}
 	}
 }
 

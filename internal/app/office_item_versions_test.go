@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,6 +163,56 @@ func TestAVersionNamesEveryoneWhoWorkedOnIt(t *testing.T) {
 	}
 }
 
+// A token stays known for an hour after it ended, so someone who left can still be found there when a
+// later version is made (D50).
+func TestAVersionNamesNobodyWhoLeftBeforeItsWork(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// How many minutes ago the version before was stored, the editor opened the file, and the
+		// token of the owner ended.
+		versionBefore, editorOpened, ownerLeft int
+		namesOwner                             bool
+	}{
+		"who left before anyone came back":           {versionBefore: 180, editorOpened: 0, ownerLeft: 30},
+		"who left before the version before it":      {versionBefore: 5, editorOpened: 60, ownerLeft: 10},
+		"but who left after that and worked on this": {versionBefore: 20, editorOpened: 60, ownerLeft: 10, namesOwner: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOfficeItemWorld(t)
+			w.openItem(w.owner, map[string]any{}).info()
+			f := w.openItem(w.editor, map[string]any{})
+			w.sql("UPDATE attachment_versions SET created_at = now() - make_interval(mins => $1)", tc.versionBefore)
+			w.sql("UPDATE office_tokens SET created_at = now() - make_interval(mins => $1) WHERE user_id = $2", tc.editorOpened, w.editor.id)
+			w.sql(`UPDATE office_tokens SET created_at = now() - interval '4 hours', expires_at = now() - make_interval(mins => $1), closing = true
+				WHERE user_id = $2`, tc.ownerLeft, w.owner.id)
+			f.saveAs(automaticSave, "one")
+			f.saveAs(automaticSave, "two")
+			w.wantVersions("two automatic saves", 2, "two")
+			newest := w.viewer.ok("GET", w.item+"/versions", nil)["versions"].([]any)[0].(map[string]any)
+			var names []string
+			for _, p := range newest["contributors"].([]any) {
+				names = append(names, p.(map[string]any)["id"].(string))
+			}
+			if !slices.Contains(names, w.editor.id) || slices.Contains(names, w.owner.id) != tc.namesOwner {
+				t.Errorf("the version names %v; the editor is %s, the owner %s", names, w.editor.id, w.owner.id)
+			}
+		})
+	}
+}
+
+// The time of a version moves on with every save that replaces it, or the engine and the check before
+// a save would take two different files for one (D35).
+func TestASaveOfWhatASaveReplacedIsRefused(t *testing.T) {
+	w := newOfficeItemWorld(t)
+	f, g := w.openItem(w.editor, map[string]any{}), w.openItem(w.owner, map[string]any{})
+	f.saveAs(automaticSave, "one")
+	old := f.stamp()
+	g.saveAs(automaticSave, "two")
+	headers := append(saveHeaders("", old), automaticSave, "true")
+	got := w.send("POST", f.uri("/contents"), f.signed("/contents", headers...), strings.NewReader("three"))
+	wantStatus(t, "a save of what is no longer there", got, http.StatusConflict)
+	w.wantVersions("a save that was refused", 2, "two")
+}
+
 func TestAnUploadAndARestoreWaitForNobodyWhilePeopleEdit(t *testing.T) {
 	w := newOfficeItemWorld(t)
 	second := docxOf(t, "second")
@@ -191,21 +242,26 @@ func TestAnUploadAndARestoreWaitForNobodyWhilePeopleEdit(t *testing.T) {
 	w.wantVersions("restores that were refused", 3, docxOf(t, "zebrafish"))
 }
 
+// uploadSlowly starts an upload to the item of the world and returns when it was allowed and half of
+// content was read.
+func (w *officeItemWorld) uploadSlowly(u *user, content string) (body *slowBody, result <-chan error) {
+	w.t.Helper()
+	body = slowBodyOf(content[:len(content)/2], content[len(content)/2:])
+	caller := officeCaller(u)
+	return body, w.untilHalfway(body, func() error {
+		_, err := w.app.Office().Upload(context.Background(), caller, uuid.MustParse(w.page), "plan.docx", body)
+		return err
+	})
+}
+
 func TestAnUploadIsRefusedWhenSomeoneStartsToEditDuringIt(t *testing.T) {
 	w := newOfficeItemWorld(t)
 	f := w.openItem(w.editor, map[string]any{})
-	body := newSlowBody()
-	ended := make(chan error, 1)
-	caller := officeCaller(w.owner)
-	go func() {
-		_, err := w.app.Office().Upload(context.Background(), caller, uuid.MustParse(w.page), "plan.docx", body)
-		ended <- err
-	}()
-	<-body.halfway
+	body, ended := w.uploadSlowly(w.owner, docxOf(t, "late"))
 	wantStatus(t, "a lock", f.lockCall("LOCK", "a"), 200)
 	close(body.rest)
-	if err := <-ended; err == nil {
-		t.Fatal("the upload went through")
+	if err := <-ended; errorKindOf(err) != http.StatusConflict {
+		t.Fatalf("the upload ended with %v, want a conflict", err)
 	}
 	w.wantVersions("an upload that met an editor", 1, docxOf(t, "zebrafish"))
 }

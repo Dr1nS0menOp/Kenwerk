@@ -233,6 +233,14 @@ func OfficeFileChanged(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID
 	return err
 }
 
+// FilesLetOut has the words of office items read again when the virus scanner let their files out: the
+// reading that met the file in quarantine may have ended without them. It implements
+// attachments.ContentChanges.
+func (s *Service) FilesLetOut(ctx context.Context, tx pgx.Tx, attachmentIDs []uuid.UUID) error {
+	_, err := tx.Exec(ctx, "UPDATE office_items SET read_due_at = now() WHERE attachment_id = ANY($1)", attachmentIDs)
+	return err
+}
+
 // OfficeReading is an item whose file waits to be read for search.
 type OfficeReading struct {
 	PageID       uuid.UUID
@@ -269,9 +277,13 @@ func (s *Service) KeepOfficeWords(ctx context.Context, r OfficeReading) error {
 }
 
 // SetOfficeWords ends a reading with the words of the file, which search finds from now on. When the
-// file changed meanwhile it does nothing: the reading that is due then has the newer words.
+// file changed meanwhile it does nothing: the reading that is due then has the newer words. It holds
+// the page first, because a rename indexes the words as it finds them and would put the old ones back.
 func (s *Service) SetOfficeWords(ctx context.Context, r OfficeReading, words string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM pages WHERE id = $1 FOR NO KEY UPDATE", r.PageID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, "UPDATE office_items SET words = $3, read_due_at = NULL WHERE page_id = $1 AND read_due_at = $2",
 			r.PageID, r.dueAt, words)
 		if err != nil || tag.RowsAffected() == 0 {

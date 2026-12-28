@@ -29,6 +29,8 @@ type Credential struct {
 	Scopes    []string `json:"scopes"`
 	Spaces    []string `json:"spaces"`
 	Assistant bool     `json:"assistant"`
+	// Parts are the experimental parts that are on.
+	Parts []string `json:"parts"`
 }
 
 // ReadCredential asks the server what the credential of c holds.
