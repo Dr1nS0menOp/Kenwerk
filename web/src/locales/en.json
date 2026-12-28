@@ -2602,6 +2602,7 @@
     "purgeWarning": "Removing a space for good cannot be undone: its pages, files and history are gone.",
     "purgeAfter": "Removed for good",
     "trashEmpty": "No space is in the trash.",
+    "listCut": "The first {{shown}} of {{total}} are shown, in order of name.",
     "usersNoneFit": "No one fits these filters.",
     "auditNoneFit": "No event fits these filters.",
     "mailOffTitle": "No mail server"
