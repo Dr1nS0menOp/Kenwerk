@@ -238,12 +238,7 @@ func (s *Service) enforceReleased(ctx context.Context, m outbox.Message) error {
 // links and the look at every site come first, because they are short.
 func (s *Service) Enforce(ctx context.Context) error {
 	failed := []error{s.markFolders(ctx), s.enforceLinks(ctx), s.removeOrphanSites(ctx)}
-	// Also those without a live build: a first build may be on its way.
-	rows, err := s.pool.Query(ctx, `SELECT id FROM public_sites ORDER BY id`)
-	if err != nil {
-		return errors.Join(append(failed, err)...)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	list, err := s.sitesToCheck(ctx)
 	if err != nil {
 		return errors.Join(append(failed, err)...)
 	}
@@ -263,6 +258,21 @@ func (s *Service) Enforce(ctx context.Context) error {
 		failed = append(failed, s.closeUnfit(ctx, v.id, v.verdict, rebuildTime(ctx, len(unfit)-i)))
 	}
 	return errors.Join(failed...)
+}
+
+// sitesToCheck lists the sites that show something or may do so soon: one with a live build, one
+// that is being built, and one with files, which may not be what is on record.
+func (s *Service) sitesToCheck(ctx context.Context) ([]uuid.UUID, error) {
+	folders, err := foldersIn(s.options.PublishDir)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT v.id FROM public_sites v WHERE v.live_build > 0 OR v.target = ANY($1)
+		OR EXISTS (SELECT 1 FROM public_site_builds b WHERE b.site_id = v.id AND b.state = 'building') ORDER BY v.id`, folders)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
 func (s *Service) check(ctx context.Context, id uuid.UUID) (fitness, error) {
