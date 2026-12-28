@@ -215,6 +215,15 @@ func TestPlacesTakenSideBySideStayWithinTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	people := []identity.Caller{w.admin, w.ann, w.bob, w.person("c@example.com", identity.TypeMember), w.person("d@example.com", identity.TypeMember)}
+	// The test holds the connection until all five wait for it, so they do run side by side.
+	hold, err := w.pool.Pool.Begin(w.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hold.Rollback(w.ctx) })
+	if _, err := hold.Exec(w.ctx, "SELECT 1 FROM ai_connections WHERE id = $1 FOR UPDATE", conn.ID); err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	taken := 0
@@ -227,10 +236,27 @@ func TestPlacesTakenSideBySideStayWithinTheLimit(t *testing.T) {
 			}
 		})
 	}
+	w.waitForLockWaits(len(people))
+	if err := hold.Rollback(w.ctx); err != nil {
+		t.Fatal(err)
+	}
 	wg.Wait()
 	if taken != 2 {
 		t.Fatalf("%d places were taken, want 2", taken)
 	}
+}
+
+// waitForLockWaits waits until n statements of the database of this test wait for a lock.
+func (w *world) waitForLockWaits(n int) {
+	w.t.Helper()
+	waiting := 0
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		waiting = w.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+		if waiting == n {
+			return
+		}
+	}
+	w.t.Fatalf("%d statements wait for a lock, want %d", waiting, n)
 }
 
 func TestStopEndsTheCallAndMakesNoPage(t *testing.T) {
@@ -284,18 +310,19 @@ func TestAnOutcomeTheAuditLogMissesIsLoggedWithoutText(t *testing.T) {
 }
 
 func TestAnAnswerNestedPastTheLimitIsRefusedWithoutParsingIt(t *testing.T) {
+	const levels = 5000
 	for name, text := range map[string]string{
-		"lists":  "# T\n\n" + strings.Repeat("- ", 5000) + "a",
-		"quotes": "# T\n\n" + strings.Repeat(">", 5000) + " a",
+		"lists":  "# T\n\n" + strings.Repeat("- ", levels) + "a",
+		"quotes": "# T\n\n" + strings.Repeat(">", levels) + " a",
 	} {
-		start := time.Now()
-		_, _, err := pageOf(text, "request")
+		var err error
+		allocations := testing.AllocsPerRun(1, func() { _, _, err = pageOf(text, "request") })
 		if !isFailure(err, FailAnswer) {
 			t.Errorf("%s: got %v", name, err)
 		}
-		// Parsing took seconds; reading the lines takes well under a millisecond.
-		if took := time.Since(start); took > 500*time.Millisecond {
-			t.Errorf("%s: refused after %s", name, took)
+		// The parser would refuse it too, but only after it made something for every level.
+		if allocations >= levels {
+			t.Errorf("%s: %.0f allocations, so the text was parsed", name, allocations)
 		}
 	}
 }
