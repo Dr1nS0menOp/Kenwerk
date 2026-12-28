@@ -20,7 +20,7 @@ import (
 // safeFields keep their values in the audit row: addresses and names of systems. The secrets
 // are recorded only as changed (spec 101).
 var safeFields = settings.SafeFields{"issuer", "client_id", "display_name", "auto_create", "allow_unverified_email",
-	"groups_claim", "url", "converter"}
+	"groups_claim", "url", "converter", "engine", "placement", "public_url"}
 
 // row is the stored row, the secrets still sealed.
 type row struct {
@@ -34,6 +34,7 @@ type row struct {
 	drawing        Address
 	metrics        Metrics
 	metricsToken   []byte
+	officeEditor   OfficeEditor
 	updatedAt      time.Time
 }
 
@@ -43,16 +44,17 @@ type row struct {
 const (
 	selectRow = `SELECT oidc_issuer, oidc_client_id, oidc_client_secret_sealed, oidc_display_name, oidc_auto_create,
 		oidc_allow_unverified_email, oidc_groups_claim, pdf_url, pdf_password_sealed, office_converter, collabora_url,
-		office_password_sealed, drawing_url, metrics_token_sealed, updated_at FROM connections WHERE id`
+		office_password_sealed, drawing_url, metrics_token_sealed, office_editor_engine, office_editor_placement,
+		office_editor_url, office_editor_public_url, updated_at FROM connections WHERE id`
 	selectRowLocked = selectRow + ` FOR UPDATE`
 )
 
 func readRow(ctx context.Context, q db.Querier, query string) (row, error) {
 	var r row
-	p := &r.provider
+	p, e := &r.provider, &r.officeEditor
 	err := q.QueryRow(ctx, query).Scan(&p.Issuer, &p.ClientID, &r.clientSecret, &p.DisplayName, &p.AutoCreate,
 		&p.AllowUnverifiedEmail, &p.GroupsClaim, &r.pdf.URL, &r.pdfPassword, &r.office.Converter, &r.office.URL,
-		&r.officePassword, &r.drawing.URL, &r.metricsToken, &r.updatedAt)
+		&r.officePassword, &r.drawing.URL, &r.metricsToken, &e.Engine, &e.Placement, &e.URL, &e.PublicURL, &r.updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row{}, nil
 	}
@@ -67,13 +69,15 @@ func readRow(ctx context.Context, q db.Querier, query string) (row, error) {
 
 // writeRow stores the one row, which store made sure exists.
 func writeRow(ctx context.Context, tx pgx.Tx, r row) error {
-	p := r.provider
+	p, e := r.provider, r.officeEditor
 	_, err := tx.Exec(ctx, `UPDATE connections SET oidc_issuer = $1, oidc_client_id = $2, oidc_client_secret_sealed = $3,
 		oidc_display_name = $4, oidc_auto_create = $5, oidc_allow_unverified_email = $6, oidc_groups_claim = $7,
 		pdf_url = $8, pdf_password_sealed = $9, office_converter = $10, collabora_url = $11, office_password_sealed = $12,
-		drawing_url = $13, metrics_token_sealed = $14, updated_at = now() WHERE id`,
+		drawing_url = $13, metrics_token_sealed = $14, office_editor_engine = $15, office_editor_placement = $16,
+		office_editor_url = $17, office_editor_public_url = $18, updated_at = now() WHERE id`,
 		p.Issuer, p.ClientID, r.clientSecret, p.DisplayName, p.AutoCreate, p.AllowUnverifiedEmail, p.GroupsClaim,
-		r.pdf.URL, r.pdfPassword, r.office.Converter, r.office.URL, r.officePassword, r.drawing.URL, r.metricsToken)
+		r.pdf.URL, r.pdfPassword, r.office.Converter, r.office.URL, r.officePassword, r.drawing.URL, r.metricsToken,
+		e.Engine, e.Placement, e.URL, e.PublicURL)
 	return err
 }
 
@@ -92,6 +96,9 @@ func (r row) auditFields(part string) map[string]any {
 		return map[string]any{"converter": r.office.Converter, "url": r.office.URL, "password": r.officePassword}
 	case PartDrawing:
 		return map[string]any{"url": r.drawing.URL}
+	case PartOfficeEditor:
+		e := r.officeEditor
+		return map[string]any{"engine": e.Engine, "placement": e.Placement, "url": e.URL, "public_url": e.PublicURL}
 	}
 	return map[string]any{"token": r.metricsToken}
 }

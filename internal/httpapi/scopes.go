@@ -624,6 +624,7 @@ var routeScopes = map[string]string{ //nolint:gosec // G101: routes and the name
 	"PUT /api/v1/admin/connections/identity-provider":           "admin.settings:write",
 	"PUT /api/v1/admin/connections/metrics":                     "admin.settings:write",
 	"PUT /api/v1/admin/connections/office":                      "admin.settings:write",
+	"PUT /api/v1/admin/connections/office-editor":               "admin.settings:write",
 	"PUT /api/v1/admin/connections/pdf":                         "admin.settings:write",
 	"PUT /api/v1/admin/contact":                                 "admin.settings:write",
 	"PUT /api/v1/admin/example-space/settings":                  "admin.content:write",

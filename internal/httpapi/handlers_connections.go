@@ -27,6 +27,7 @@ func (s *Server) registerConnectionRoutes() {
 	r.HandleFunc("PUT /api/v1/admin/connections/identity-provider", system, s.handleIdentityProviderSet)
 	r.HandleFunc("PUT /api/v1/admin/connections/pdf", system, s.handlePDFHelperSet)
 	r.HandleFunc("PUT /api/v1/admin/connections/office", system, s.handleOfficeSet)
+	r.HandleFunc("PUT /api/v1/admin/connections/office-editor", system, s.handleOfficeEditorSet)
 	r.HandleFunc("PUT /api/v1/admin/connections/drawing", system, s.handleDrawingSet)
 	r.HandleFunc("PUT /api/v1/admin/connections/metrics", system, s.handleMetricsTokenSet)
 }
@@ -132,6 +133,12 @@ func (s *Server) handlePDFHelperSet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleOfficeSet(w http.ResponseWriter, r *http.Request) {
 	setConnection(s, w, r, connections.PartOffice, func(c identity.Caller, ch connections.OfficeChange) (connections.View, error) {
 		return s.deps.Connections.SetOffice(r.Context(), c, ch)
+	})
+}
+
+func (s *Server) handleOfficeEditorSet(w http.ResponseWriter, r *http.Request) {
+	setConnection(s, w, r, connections.PartOfficeEditor, func(c identity.Caller, ch connections.OfficeEditorChange) (connections.View, error) {
+		return s.deps.Connections.SetOfficeEditor(r.Context(), c, ch)
 	})
 }
 
