@@ -63,11 +63,15 @@ func readPageResource(ctx context.Context, s *session, uri string) (*sdk.ReadRes
 	if err != nil {
 		return nil, notFoundOr(uri, err)
 	}
-	text, err := page.markdown()
+	text, leftOut, err := page.markdown()
 	if err != nil {
 		return nil, err
 	}
-	return resource(uri, "text/markdown", "# "+page.Title+"\n\n"+text), nil
+	text = "# " + page.Title + "\n\n" + text
+	if len(leftOut) > 0 {
+		text = "Not in this Markdown: " + strings.Join(leftOut, "; ") + ".\n\n" + text
+	}
+	return resource(uri, "text/markdown", text), nil
 }
 
 func readTreeResource(ctx context.Context, s *session, uri string) (*sdk.ReadResourceResult, error) {

@@ -14,13 +14,18 @@ func markdownArg(about string) arg {
 	return arg{name: "markdown", kind: argText, place: inTool, required: true, about: about}
 }
 
+const (
+	aboutMerged  = "In a table, {merged left} and {merged up} stand in the places a merged cell covers: its value is in the first cell without such a mark to the left or above. "
+	aboutLeftOut = "When not_in_markdown is there, it counts what the page holds and the Markdown does not; writing the text back would remove that."
+)
+
 // pageTools read and write pages and comments as Markdown, which is more than one request or
 // turns a document into Markdown and back. It is data.
 var pageTools = []toolSpec{
-	{name: "get_page", description: "Read a page as Markdown, with its title, space, version and who changed it last. A long page comes in parts of 200 kB; ask for the next part with part.",
+	{name: "get_page", description: "Read a page as Markdown, with its title, space, version and who changed it last. A long page comes in parts of 200 kB; ask for the next part with part. " + aboutMerged + aboutLeftOut,
 		routes: []string{"GET /api/v1/pages/{id}"}, run: runGetPage, args: []arg{pageID(),
 			{name: "part", kind: argNumber, place: inTool, about: "Which part of a long page, from 1."}}},
-	{name: "get_page_version", description: "Read one published version of a page as Markdown.",
+	{name: "get_page_version", description: "Read one published version of a page as Markdown. " + aboutMerged + aboutLeftOut,
 		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
 	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a live document (published by itself while people write in it; markdown is optional), a folder, a link entry (with the address it opens), a smart link (a card of an address), a database or a whiteboard instead; a database needs the experimental part Databases to be on, a whiteboard the part Whiteboards, and a live document needs editing together to be installed.",
@@ -41,7 +46,7 @@ var pageTools = []toolSpec{
 		routes: []string{"POST /api/v1/whiteboards/{id}/elements"},
 		args: []arg{{name: "page_id", kind: argID, place: inPath, field: "id", required: true, about: aboutPage},
 			{name: "elements", kind: argObjects, place: inBody, required: true, about: "Each has kind (note, text, shape, container or connector) and may have text, colour (yellow, green, blue, pink, orange, purple or white), x, y, width and height; a shape may have shape (rectangle, ellipse or diamond). A connector has from and to: the ids of two shapes that are on the board, as an earlier call gave them."}}},
-	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again.",
+	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again. Keep the marks of merged table cells as you read them. The answer lists as warnings what could not be kept and what the page lost.",
 		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"},
 		run:    runUpdatePage, args: []arg{pageID(),
 			{name: "base_version", kind: argNumber, place: inTool, required: true, about: "The version you read with get_page."},
@@ -72,12 +77,13 @@ type pageFacts struct {
 	Document       json.RawMessage `json:"document,omitempty"`
 }
 
-// markdown is the text of a page. A whiteboard has none: its answer names the tool that reads it.
-func (p pageFacts) markdown() (string, error) {
+// markdown is the text of a page, with a list of what the page holds and that text does not. A
+// whiteboard has none: its answer names the tool that reads it.
+func (p pageFacts) markdown() (text string, leftOut []string, err error) {
 	if p.Kind == kindWhiteboard {
-		return "This is a whiteboard. The tool read_whiteboard gives its words.", nil
+		return "This is a whiteboard. The tool read_whiteboard gives its words.", nil, nil
 	}
-	return markdownOf(p.Document)
+	return markdownAndRest(p.Document)
 }
 
 func pagePath(a args) (string, error) {
@@ -99,7 +105,7 @@ func runGetPage(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := page.markdown()
+	text, leftOut, err := page.markdown()
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +114,18 @@ func runGetPage(ctx context.Context, s *session, a args) (any, error) {
 	if part > len(all) {
 		return nil, fmt.Errorf("the page has %d parts", len(all))
 	}
-	return map[string]any{"page": page, "part": part, "parts": len(all), "markdown": all[part-1]}, nil
+	return withList(map[string]any{"page": page, "part": part, "parts": len(all), "markdown": all[part-1]}, notInMarkdown, leftOut), nil
+}
+
+// notInMarkdown is the field that lists what the Markdown of a page leaves out.
+const notInMarkdown = "not_in_markdown"
+
+// withList adds a list to an answer when it holds anything.
+func withList(answer map[string]any, name string, list []string) map[string]any {
+	if len(list) > 0 {
+		answer[name] = list
+	}
+	return answer
 }
 
 func runGetVersion(ctx context.Context, s *session, a args) (any, error) {
@@ -121,13 +138,13 @@ func runGetVersion(ctx context.Context, s *session, a args) (any, error) {
 		return nil, err
 	}
 	raw, _ := json.Marshal(v["document"]) // it came from JSON, so it goes back to JSON
-	text, err := markdownOf(raw)
+	text, leftOut, err := markdownAndRest(raw)
 	if err != nil {
 		return nil, err
 	}
 	delete(v, "document")
 	v["markdown"] = text
-	return v, nil
+	return withList(v, notInMarkdown, leftOut), nil
 }
 
 // runReadWhiteboard reads the words of a board, and its drawing file when asked.
@@ -155,13 +172,19 @@ func runReadWhiteboard(ctx context.Context, s *session, a args) (any, error) {
 	return map[string]any{"text": words, "diagram": string(file.Body)}, nil
 }
 
-// publish stores Markdown as the next version of a page.
-func publish(ctx context.Context, s *session, id string, body map[string]any, markdown string) (any, error) {
+// publish stores Markdown as the next version of a page, and answers what the page lost by it.
+func publish(ctx context.Context, s *session, before pageFacts, body map[string]any, markdown string) (any, error) {
 	doc, warnings, err := documentOf(markdown)
 	if err != nil {
 		return nil, err
 	}
+	lost, err := lostBy(before, doc)
+	if err != nil {
+		return nil, err
+	}
+	warnings = append(warnings, lost...)
 	body["document"] = doc
+	id := url.PathEscape(before.ID)
 	page, err := s.send(ctx, "POST", "/api/v1/pages/"+id+"/publish", body)
 	if err != nil {
 		return nil, err
@@ -261,7 +284,7 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	if kind == kindLive {
 		base = 1
 	}
-	return publish(ctx, s, id, map[string]any{"title": a.text("title"), "base_version": base}, a.text("markdown"))
+	return publish(ctx, s, pageFacts{ID: id}, map[string]any{"title": a.text("title"), "base_version": base}, a.text("markdown"))
 }
 
 func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
@@ -271,7 +294,7 @@ func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
 	}
 	title := cmpOr(a.text("title"), page.Title)
 	body := map[string]any{"title": title, "base_version": a.number("base_version"), "summary": a.text("summary")}
-	return publish(ctx, s, url.PathEscape(page.ID), body, a.text("markdown"))
+	return publish(ctx, s, page, body, a.text("markdown"))
 }
 
 func runListComments(ctx context.Context, s *session, a args) (any, error) {
@@ -319,7 +342,7 @@ func runAddComment(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, _, err := documentOf(a.text("markdown"))
+	doc, warnings, err := documentOf(a.text("markdown"))
 	if err != nil {
 		return nil, err
 	}
@@ -327,5 +350,9 @@ func runAddComment(ctx context.Context, s *session, a args) (any, error) {
 	if reply, ok := a["reply_to"]; ok {
 		body["parent_id"] = reply
 	}
-	return s.send(ctx, "POST", path+"/comments", body)
+	sent, err := s.send(ctx, "POST", path+"/comments", body)
+	if comment, ok := sent.(map[string]any); ok && err == nil {
+		return withList(comment, "warnings", warnings), nil
+	}
+	return sent, err
 }
