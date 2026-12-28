@@ -18,6 +18,8 @@ export interface SharedProposals {
   document: Json | null;
   /** Whether people also left proposals in the text they typed together, which this text lacks. */
   also_typed_together: boolean;
+  /** Whether it holds accepted words that no version has. */
+  unpublished_words: boolean;
 }
 
 /** What this person's text knows of the shared proposals: where it started, and what they decided. */
@@ -150,6 +152,8 @@ export interface TurnConflict {
   versionChanged: boolean;
   /** Whether the shared text also holds words typed together that were never published. */
   typedTogether: boolean;
+  /** Whether the shared text holds accepted words that were never published. */
+  unpublished: boolean;
   /** How many proposals in this text others decided since. */
   settled: number;
   /** Whose proposals would be left out, and how many. */
@@ -165,6 +169,7 @@ export function conflictOf(e: ApiError): TurnConflict | null {
     since: shared.since !== 'false',
     versionChanged: shared.version_changed === 'true',
     typedTogether: shared.typed_together === 'true',
+    unpublished: shared.unpublished === 'true',
     settled: Number(shared.settled ?? 0),
     leftOut: e.fields
       .filter((f) => f.field === 'author')
@@ -176,6 +181,19 @@ export function conflictOf(e: ApiError): TurnConflict | null {
 export function lacksShared(text: Json, shared: Json): boolean {
   const written = JSON.stringify(text);
   return idsIn(shared).some((id) => !written.includes(id));
+}
+
+/** Whether a shared text holds proposals, and not only words that were accepted. */
+export const holdsProposals = (shared: Json) => idsIn(shared).length > 0;
+
+/**
+ * Whether a shared draft is still to take in the shared text: it lacks a proposal, or accepted words that
+ * no version has. Words carry no id, so for those it goes by the generation the draft noted when it
+ * took the text in (D121).
+ */
+export function isStillToTake(text: Json, shared: SharedProposals, taken: unknown): boolean {
+  if (!shared.document) return false;
+  return lacksShared(text, shared.document) || (shared.unpublished_words && taken !== shared.generation);
 }
 
 interface AnyNode {
