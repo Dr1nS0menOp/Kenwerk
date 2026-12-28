@@ -40,7 +40,7 @@ func TestAWholeAnswerIsReadPieceByPiece(t *testing.T) {
 	}
 }
 
-func TestTheCallHoldsThePromptAndOffersNoTools(t *testing.T) {
+func TestTheCallGoesToThePathOfTheProtocolWithTheKey(t *testing.T) {
 	f := newFake(t)
 	key := randomKey()
 	if _, _, err := ask(context.Background(), f, key); err != nil {
@@ -50,6 +50,14 @@ func TestTheCallHoldsThePromptAndOffersNoTools(t *testing.T) {
 	if c.path != "POST /v1/chat/completions" || c.authorization != "Bearer "+key || c.userAgent != "Kenwerk" {
 		t.Errorf("the call was %q with user agent %q", c.path, c.userAgent)
 	}
+}
+
+func TestTheCallHoldsThePromptAndOffersNoTools(t *testing.T) {
+	f := newFake(t)
+	if _, _, err := ask(context.Background(), f, ""); err != nil {
+		t.Fatal(err)
+	}
+	c := f.got()[0]
 	if c.body.Model != "local/model" || !c.body.Stream || len(c.body.Messages) != 2 ||
 		c.body.Messages[0]["role"] != "system" || c.body.Messages[1]["content"] != "A plan" {
 		t.Errorf("the body was %s", c.raw)
