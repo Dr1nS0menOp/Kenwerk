@@ -9479,6 +9479,10 @@ mutate "a new master key leaves the key of the AI sealed with the old one" inter
   's.replace("WHERE id::text = $1 AND key_sealed = $3`}", "WHERE id::text = $1 AND key_sealed = $3 AND false`}")' ./internal/app/ -run '^TestANewMasterKeySealsTheKeyOfTheAIAgain$'
 mutate "anonymising keeps the use of the AI" internal/identity/lifecycle.go \
   's.replace(",\n\t\"ai_acceptances\", \"ai_requests\"}", "}")' ./internal/app/ -run '^TestAnonymisingAPersonForgetsTheirUseOfTheAI$'
+mutate_web "a screen with changes stays open after its session ended" src/router.tsx \
+  's.replace("  guards.length = 0;\n", "")' src/router.test.ts
+mutate_web "letting a screen go takes the guard of a dialog along" src/router.tsx \
+  's.replace("if (at !== -1) guards.splice(at, 1);", "guards.pop();")' src/router.test.ts
 mutate_web "a stream of the AI that broke off counts as done" src/ai-stream.ts \
   's.replace("  }\n  throw broken;\n}", "  }\n  return { page_id: \x27\x27, space_id: \x27\x27, title: \x27\x27 };\n}")' src/ai-stream.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
