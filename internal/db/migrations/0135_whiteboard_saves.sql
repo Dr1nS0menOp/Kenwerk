@@ -20,6 +20,9 @@ ALTER TABLE whiteboard_working ADD COLUMN IF NOT EXISTS latest_waits_for jsonb N
 -- Counts the saves, so a change that was worked out beforehand knows whether the board is still
 -- the one it read (D89).
 ALTER TABLE whiteboard_working ADD COLUMN IF NOT EXISTS save_number bigint NOT NULL DEFAULT 0;
+-- Whether the latest save is one of a series of writes through the API, which the next write of the
+-- same person joins. What a session left is not, and gets its version first (D89).
+ALTER TABLE whiteboard_working ADD COLUMN IF NOT EXISTS in_series boolean NOT NULL DEFAULT false;
 -- When the sweep tries again after a failure (D86).
 ALTER TABLE whiteboard_working ADD COLUMN IF NOT EXISTS retry_at timestamptz;
 
