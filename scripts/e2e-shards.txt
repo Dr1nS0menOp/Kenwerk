@@ -62,6 +62,7 @@ b 48 links-tables.spec.ts
 b 8 nextcloud.spec.ts
 b 48 organising.spec.ts
 b 3 pulse.spec.ts
+b - rule-button.spec.ts
 b 42 rule-chain.spec.ts
 b 5 smart-link.spec.ts
 b 24 space-home.spec.ts
