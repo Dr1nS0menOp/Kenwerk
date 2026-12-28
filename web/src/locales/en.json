@@ -4590,6 +4590,7 @@
     "outcome_skipped": "“{{name}}” did nothing this time.",
     "outcome_failed": "“{{name}}” failed. Whoever manages the rule can see why.",
     "outcome_running": "“{{name}}” is still running.",
+    "outcome_hidden": "“{{name}}” ran, and you can no longer see this page or its result.",
     "couldNotStart": "This rule cannot be started now.",
     "runOne": "Run {{name}}",
     "none": "A rule does something by itself when something happens, such as asking for a review when a page is published.",
