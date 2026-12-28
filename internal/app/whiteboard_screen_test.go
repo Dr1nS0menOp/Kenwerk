@@ -70,6 +70,21 @@ func TestWhoTakesTheLockAgainLearnsWhetherTheBoardChanged(t *testing.T) {
 	}
 }
 
+// The last save can wait for the scanner while readers still see the one before it. Who takes the lock
+// again goes on from the last save, so its time is the one to compare.
+func TestWhoTakesTheLockAgainHearsOfASaveThatWaitsForThePictureInIt(t *testing.T) {
+	b := newScannedBoard(t)
+	token := b.take(b.editor)
+	b.save(b.editor, token, "clean")
+	waiting := savedAtOf(t, b.editor.want(http.StatusOK, "PUT", b.path+"/working", saveOf(token, pictureBoard("pictured", "a"))))
+	if _, again := b.lapseAndTakeAgain(b.editor); again != waiting {
+		t.Fatalf("the lock says %s of the save that was answered with %s", again, waiting)
+	}
+	if shown := savedAtOf(t, b.viewer.want(http.StatusOK, "GET", b.path, nil)); shown == waiting {
+		t.Fatal("readers are told of a save they do not see")
+	}
+}
+
 func TestASpaceSaysWhetherItTakesWhiteboards(t *testing.T) {
 	offered := func(u *user, space string) any {
 		u.e.t.Helper()
@@ -140,6 +155,17 @@ func TestAReadingScreenOfAWhiteboardStaysWithinItsQueryBudget(t *testing.T) {
 	budget := queryBudgets["a whiteboard someone reads"]
 	if got := queriesOf(t, b.env, b.viewer, b.path); got != budget {
 		t.Fatalf("it costs %d queries, its budget is %d", got, budget)
+	}
+}
+
+func TestAWhiteboardOpensWhenOnlyRenamesOfItAreLeftInHistory(t *testing.T) {
+	b := newBoardSetup(t)
+	b.owner.ok("PATCH", "/api/v1/pages/"+b.id, map[string]any{"title": "Better ideas"})
+	admin(b.env).want(http.StatusNoContent, "DELETE", "/api/v1/admin/pages/"+b.id+"/versions/1", map[string]any{"reason": "a secret"})
+	b.wantShown("first")
+	board := b.viewer.ok("GET", b.path, nil)
+	if board["title"] != "Better ideas" || board["saved_at"] == nil {
+		t.Fatalf("the board is %v", board)
 	}
 }
 
