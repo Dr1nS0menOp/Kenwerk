@@ -5872,6 +5872,10 @@ mutate "a slow site uses the time of the others" internal/sites/rule.go \
   's.replace("context.WithTimeout(ctx, limit)", "context.WithTimeout(ctx, limit*100)")' $app -run '^TestARebuildThatRunsOutOfTimeTakesTheSiteDownAndKeepsNobodyWaiting$'
 mutate "a site is taken down because the process stops" internal/sites/rule.go \
   's.replace("if errors.Is(ctx.Err(), context.Canceled) {", "if false {")' $app -run '^TestASiteIsNotTakenDownBecauseTheProcessStops$'
+mutate "a page that is taken off stays public" internal/sites/rule.go \
+  's.replace("\"page.taken_off\", ", "")' $app -run '^TestATwinThatIsTakenOffLeavesTheSiteAndItsLink$'
+mutate "a page released below a restriction stays public" internal/sites/rule.go \
+  's.replace("if m.Type == \"page.released\" {", "if m.Type == \"page.released_\" {")' $app -run '^TestATwinReleasedBelowARestrictionLeavesTheSiteAndItsLink$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \

@@ -25,7 +25,7 @@ var publicKinds = []string{pages.KindPage, pages.KindPost}
 
 // eventsThatCanHide are all that can take a page's right to be public away (GAP-015).
 var eventsThatCanHide = []string{"restriction.added", "permission.restriction.added", "page.moved", "page.archived", "page.trashed",
-	"page.purged", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.controlled",
+	"page.purged", "page.taken_off", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.controlled",
 	"space.paired", "page.kind_changed"}
 
 const (
@@ -107,6 +107,9 @@ func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 	if slices.Contains(eventsThatCanHide, m.Type) {
 		return s.Enforce(ctx)
 	}
+	if m.Type == "page.released" {
+		return s.enforceReleased(ctx, m)
+	}
 	// A new approval of a controlled page goes out like a publish; the first one of a page that was
 	// never approved is not a publish at all (spec 064, DOC-540).
 	if m.Type != "page.published" && m.Type != "page.version_approved" {
@@ -127,6 +130,23 @@ func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 // system is who acts when the rule itself takes something down.
 func system() identity.Caller {
 	return identity.Caller{Meta: identity.RequestMeta{RequestID: "task-public-rule"}}
+}
+
+// enforceReleased holds what is public to the rule after a release that put a page below a
+// restriction. A release can close a page in no other way, and one release holds many pages.
+func (s *Service) enforceReleased(ctx context.Context, m outbox.Message) error {
+	var p struct {
+		PageID uuid.UUID `json:"page_id"`
+	}
+	if err := json.Unmarshal(m.Payload, &p); err != nil {
+		return fmt.Errorf("sites: read %s: %w", m.Type, err)
+	}
+	var restricted bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_tree t JOIN page_restrictions r ON r.page_id = t.ancestor_id AND r.kind = 'view'
+		WHERE t.descendant_id = $1)`, p.PageID).Scan(&restricted); err != nil || !restricted {
+		return err
+	}
+	return s.Enforce(ctx)
 }
 
 // Enforce holds every site and link to the rule. A page that may not be public must never wait
