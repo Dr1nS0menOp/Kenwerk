@@ -33,6 +33,7 @@ test('the plus of the Content heading offers the entries in groups, and nothing 
   await page.goto(`/spaces/${space.key}`);
   const menu = await openContentMenu(page);
   expect(await entriesOf(menu)).toEqual([
+    'Connect an AI',
     'Start from template',
     LINE,
     'Page',
@@ -55,6 +56,7 @@ test('the arrow of the top bar offers the same entries, then Blog post and New s
   await page.getByRole('button', { name: 'More to create' }).click();
   const menu = page.getByRole('menu', { name: 'More to create' });
   expect(await entriesOf(menu)).toEqual([
+    'Connect an AI',
     'Start from template',
     LINE,
     'Page',

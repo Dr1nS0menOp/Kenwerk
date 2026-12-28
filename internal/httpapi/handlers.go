@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
@@ -200,14 +203,10 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	mine, err := s.deps.Spaces.PersonalOf(r.Context(), p.User.ID)
+	personal, err := s.personalSpaceKey(r.Context(), p.User.ID)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
-	}
-	var personal string
-	if mine != nil {
-		personal = mine.Key
 	}
 	signIn, err := s.deps.Identity.SignInStatus(r.Context(), p.User.ID)
 	if err != nil {
@@ -227,6 +226,15 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": toUserJSON(p.User), "global_permissions": perms, "preferences": preferences, "ai": menu,
 		"personal_space": personal, "needs_second_factor": p.NeedsSecondFactor, "sign_in": signIn, "idle_minutes": access.IdleMinutes, "drawing_origin": s.drawingOrigin(),
 		"office_preview": s.deps.Exchange.OfficeAvailable()})
+}
+
+// personalSpaceKey is the key of someone's own space, or empty when they have none.
+func (s *Server) personalSpaceKey(ctx context.Context, userID uuid.UUID) (string, error) {
+	mine, err := s.deps.Spaces.PersonalOf(ctx, userID)
+	if err != nil || mine == nil {
+		return "", err
+	}
+	return mine.Key, nil
 }
 
 // handleCapabilities says in one answer which optional parts are on (ARC-071), so a screen
