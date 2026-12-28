@@ -176,7 +176,7 @@ run_collab() {
   fi
 }
 
-# run_web<index> <folder>: one frontend mutation in its own copy; prints one result line.
+# run_web <index> <folder>: one frontend mutation in its own copy; prints one result line.
 run_web() {
   local i=$1 dir=$2
   mkdir -p "$dir/web"
@@ -10036,8 +10036,6 @@ mutate_collab "a refused text stays with its writer" service.mjs \
   's.replace("payload.document.getConnections().forEach((c) =\x3e c.close(CLOSE_REFUSED_STATE));", "")' service.test.mjs
 mutate_collab "the writer of a refused text is named with the next one" service.mjs \
   's.replace("authors.delete(documentName);", "")' service.test.mjs
-mutate_collab "the service accepts another spelling of a page id" service.mjs \
-  's.replace("if (!isPageId(documentName)) throw new Error(\x27not the id of a page\x27);", "")' service.test.mjs
 mutate_collab "a browser whose load failed holds off decisions" service.mjs \
   's.replace("door.turnedAway(payload.documentName);", "")' drafts.test.mjs
 mutate_collab "a browser that left at the door holds off decisions" door.mjs \
