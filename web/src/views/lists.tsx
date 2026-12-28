@@ -59,7 +59,9 @@ function RecentList({ tab, filter }: { tab: Tab; filter: string }) {
     <>
       {q.isPending && <Loading />}
       <ErrorNote error={q.error} />
-      {q.data && pages.length === 0 && <p className="muted">{t(`recent.empty_${tab}`)}</p>}
+      {q.data && pages.length === 0 && (
+        <p className="muted">{t(q.data.pages.length > 0 ? 'recent.noneFit' : `recent.empty_${tab}`)}</p>
+      )}
       <ul className="page-list">
         {pages.map((p) => (
           <li key={p.id}>
@@ -180,7 +182,9 @@ function FavouritePages({ filter }: { filter: string }) {
       <h2>{t('favourites.pages')}</h2>
       {q.isPending && <Loading />}
       <ErrorNote error={q.error ?? order.error ?? remove.error} />
-      {q.data && pages.length === 0 && <p className="muted">{t('favourites.noPages')}</p>}
+      {q.data && pages.length === 0 && (
+        <p className="muted">{t(all.length > 0 ? 'recent.noneFit' : 'favourites.noPages')}</p>
+      )}
       <ul className="page-list">
         {pages.map((p) => {
           const at = all.indexOf(p);
@@ -260,7 +264,9 @@ function FavouriteSpaces({ filter }: { filter: string }) {
     <section>
       <h2>{t('favourites.spaces')}</h2>
       <ErrorNote error={q.error ?? remove.error} />
-      {q.data && spaces.length === 0 && <p className="muted">{t('favourites.noSpaces')}</p>}
+      {q.data && spaces.length === 0 && (
+        <p className="muted">{t(q.data.favourites.length > 0 ? 'directory.none' : 'favourites.noSpaces')}</p>
+      )}
       <ul className="page-list">
         {spaces.map((s) => (
           <li key={s.id}>

@@ -453,6 +453,30 @@ test('favourites can be ordered without dragging, and removed together', async (
   await expect(rows).toHaveCount(before - 2);
 });
 
+test('a filter that nothing fits says so, and not that the list is empty', async ({ page }) => {
+  const space = await newSpace(page, 'Filter space');
+  const kept = await publishedPage(page, space.id, unique('Kept'), 'x');
+  const put = await page.request.put(`/api/v1/pages/${kept}/favourite`, { data: {} });
+  expect(put.status()).toBe(204);
+  expect((await page.request.put(`/api/v1/spaces/${space.id}/favourite`, { data: {} })).ok()).toBeTruthy();
+  const old = await publishedPage(page, space.id, unique('Old'), 'x');
+  expect((await page.request.post(`/api/v1/pages/${old}/archive`, { data: {} })).ok()).toBeTruthy();
+  await page.goto(`/pages/${kept}`);
+  await expect(page.locator('main')).toContainText('Kept');
+
+  await page.goto('/favourites');
+  await page.getByRole('searchbox', { name: 'Filter by title' }).fill('zzz');
+  await expect(page.getByText('No page fits this filter.')).toBeVisible();
+  await expect(page.getByText('No space fits this filter.')).toBeVisible();
+  await expect(page.getByText(/Press the star/)).toHaveCount(0);
+  await page.goto('/recent');
+  await page.getByRole('searchbox', { name: 'Filter by title' }).fill('zzz');
+  await expect(page.getByText('No page fits this filter.')).toBeVisible();
+  await page.goto(`/spaces/${space.key}/archive`);
+  await page.getByRole('searchbox', { name: 'Filter by title' }).fill('zzz');
+  await expect(page.getByText('No page fits this filter.')).toBeVisible();
+});
+
 test('a page without a title is listed as Untitled among the favourites', async ({ page }) => {
   // A guided template may leave a title empty (spec 074); a link still needs a name.
   const space = await newSpace(page, 'Untitled space');
