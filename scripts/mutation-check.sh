@@ -5289,7 +5289,7 @@ mutate "an office save takes its page after what it writes" internal/attachments
 mutate "a file that moves takes its turn at a full space after the pages" internal/attachments/locks.go \
   's.replace("if id == to \x26\x26 from != to {", "if false {")' $app -run '^TestAFileMoveToASpaceWithALimitAndAnUploadThereBothEnd$'
 mutate "a file that moves takes the later space first" internal/attachments/locks.go \
-  's.replace("return bytes.Compare(a[:], b[:]) })", "return -bytes.Compare(a[:], b[:]) })")' $app -run '^TestALinkOfTwoSpacesAndAFileMoveBetweenThemBothEnd$'
+  's.replace("slices.SortFunc(list, byID)", "slices.SortFunc(list, func(a, b uuid.UUID) int { return byID(b, a) })")' $app -run '^TestALinkOfTwoSpacesAndAFileMoveBetweenThemBothEnd$'
 mutate "a start holds the pages before their space" internal/pages/start_copy.go \
   's.replace("\tif err := lockTree(ctx, tx, spaceID); err != nil {\n\t\treturn err\n\t}\n", "")' $app -run '^TestAStartAndAWriteInItsSpaceBothEnd$'
 mutate "a start locks its space again after the pages" internal/publishing/start.go \
@@ -5297,7 +5297,11 @@ mutate "a start locks its space again after the pages" internal/publishing/start
 mutate "a file moves to a page that it does not hold" internal/attachments/locks.go \
   's.replace("return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID}, pageIn{target, spaceID})", "return a, spaceID, s.holdPagesIn(ctx, tx, pageIn{a.PageID, seen.SpaceID})")' $app -run '^TestAFileMoveAndThePurgeOfItsNewPageBothEnd$'
 mutate "a file that moves takes its own page first" internal/attachments/locks.go \
-  's.replace("return bytes.Compare(a.page[:], b.page[:]) })", "return 0 * bytes.Compare(a.page[:], b.page[:]) })")' $app -run '^TestTwoFileMovesThatCrossBothEnd$'
+  's.replace("return byID(a.page, b.page) })", "return 0 * byID(a.page, b.page) })")' $app -run '^TestTwoFileMovesThatCrossBothEnd$'
+mutate "a delete of many files writes the search rows one by one between the files" internal/attachments/details.go \
+  's.replace("changed = append(changed, a.PageID)", "if err := s.reindexNames(ctx, tx, a.PageID); err != nil {\n\t\t\t\treturn err\n\t\t\t}")' $app -run '^TestTwoWritersOfTheSearchRowsOfTwoPagesBothEnd$'
+mutate "the search rows of two pages are written in no fixed order" internal/attachments/attachments.go \
+  's.replace("\tslices.SortFunc(pageIDs, byID)\n", "")' $app -run '^TestTwoWritersOfTheSearchRowsOfTwoPagesBothEnd$'
 mutate "a file moves without being held" internal/attachments/locks.go \
   's.replace("\ta, err := getHeld(ctx, tx, id)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err", "\ta, err := get(ctx, tx, id)\n\tif err != nil {\n\t\treturn Attachment{}, uuid.Nil, err")' $app -run '^TestAMoveOfAFileThatWentMeanwhileFindsNothing$'
 mutate "a change that waited for a move is refused at once" internal/attachments/locks.go \

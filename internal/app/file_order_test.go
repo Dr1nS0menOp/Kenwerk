@@ -458,6 +458,44 @@ func TestADeleteOfManyFilesAndANewVersionOfOneBothEnd(t *testing.T) {
 	c.e.wantRows(2, "SELECT count(*) FROM trash_items")
 }
 
+// filesOnTwoPages puts two files on the page of the team and two on another page, whose id is the higher one.
+func (c collabTeam) filesOnTwoPages() (other string, here, there [2]string) {
+	c.e.t.Helper()
+	other = c.editor.page(c.space, nil, "Other", "x")
+	for i, name := range []string{"1.txt", "2.txt"} {
+		here[i] = c.uploaded(name, "words")
+		status, body := c.editor.upload(other, "other "+name, "words")
+		there[i] = fileID(c.e.t, status, body)
+	}
+	return other, here, there
+}
+
+// Whoever writes the search rows of two pages takes them by id, whatever the order of what is asked.
+func TestTwoWritersOfTheSearchRowsOfTwoPagesBothEnd(t *testing.T) {
+	seconds := map[string]func(c collabTeam, here, there string) <-chan int{
+		"two deletes":         func(c collabTeam, here, there string) <-chan int { return c.deletesFiles(there, here) },
+		"a delete and a move": func(c collabTeam, _, there string) <-chan int { return c.movesFile(there, c.page) },
+	}
+	for name, second := range seconds {
+		t.Run(name, func(t *testing.T) {
+			c := newCollabTeam(t)
+			other, here, there := c.filesOnTwoPages()
+			hold := "SELECT 1 FROM search_documents WHERE page_id = $1 FOR UPDATE"
+			atPage, _ := c.e.holding(hold, c.page)
+			atOther, _ := c.e.holding(hold, other)
+			deleted := c.deletesFiles(here[0], there[0])
+			c.e.awaitWaiting(1)
+			done := second(c, here[1], there[1])
+			c.e.awaitWaiting(2)
+			c.e.letGo(atPage)
+			c.e.letGo(atOther)
+			awaitStatus(t, deleted, "the first delete", http.StatusOK)
+			awaitStatus(t, done, "the second request", http.StatusOK)
+			c.e.wantRows(0, "SELECT count(*) FROM search_documents WHERE page_id = $1 AND attachment_names LIKE '%other 1%'", other)
+		})
+	}
+}
+
 func TestADeleteOfManyFilesAndThePurgeOfTheirSpaceBothEnd(t *testing.T) {
 	c := newCollabTeam(t)
 	root := c.e.user("root@example.com", identity.AllGlobalPermissions...)
