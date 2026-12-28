@@ -4,6 +4,7 @@ import { forgetCopy } from './kept-copy';
 
 describe('the copy the browser keeps of a text', () => {
   const stored = new Map<string, string>();
+  const copy = (title: string, at = 'now') => JSON.stringify({ title, document: { type: 'doc' }, at });
   beforeEach(() => {
     stored.clear();
     vi.stubGlobal('localStorage', {
@@ -14,13 +15,18 @@ describe('the copy the browser keeps of a text', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('stays when a newer text took its place before the answer came', () => {
-    stored.set('page', 'newer');
-    forgetCopy('page', 'older');
-    expect(stored.get('page')).toBe('newer');
+    stored.set('page', copy('newer'));
+    forgetCopy('page', copy('older'));
+    expect(stored.get('page')).toBe(copy('newer'));
   });
   it('goes once the server has that very text', () => {
-    stored.set('page', 'this');
-    forgetCopy('page', 'this');
+    stored.set('page', copy('this'));
+    forgetCopy('page', copy('this'));
+    expect(stored.has('page')).toBe(false);
+  });
+  it('goes also when the same text was kept again later', () => {
+    stored.set('page', copy('this', 'later'));
+    forgetCopy('page', copy('this'));
     expect(stored.has('page')).toBe(false);
   });
 });

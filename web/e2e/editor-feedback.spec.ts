@@ -650,14 +650,70 @@ test('nothing is offered back when a slow save fails and the later one, after le
   await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
 });
 
+/** What the browser keeps of a page that was not saved. */
+const keptText = (page: Page, id: string) =>
+  page.evaluate(
+    (name) =>
+      Object.entries(localStorage)
+        .filter(([key]) => key.endsWith(name))
+        .map(([, value]) => String(value))
+        .join(),
+    `.unsaved.${id}`,
+  );
+
+test('words typed before a publish that waits behind a failed save are offered back', async ({ page }) => {
+  const { id, arrive } = await withSlowFirstDraft(page, { first: 'refused' });
+  const publish = await holdFailingPublish(page, id);
+  await page.keyboard.type(' second');
+  await page.keyboard.press('Control+Enter');
+  await arrive();
+  await publish.asked;
+  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
+  await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
+  await page.goto(`/pages/${id}/edit`);
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('Close asks when the words typed after it could not be saved', async ({ page }) => {
+  const { id, arrive } = await withSlowFirstDraft(page, { first: 'refused', later: 'refused' });
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
+  await body(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' second');
+  await expect.poll(() => keptText(page, id), WAITS_FOR_AUTOSAVE).toContain('first second');
+  await arrive();
+  await expect(page.getByRole('dialog', { name: 'Your text is not saved' })).toBeVisible();
+  await expect(body(page)).toHaveText('start first second');
+});
+
+test('a draft that could not be discarded is saved again', async ({ page }) => {
+  const { id, arrive } = await withSlowFirstDraft(page, { first: 'refused' });
+  await page.route(`**/api/v1/pages/${id}/draft`, (route) =>
+    route.request().method() === 'DELETE' ? route.abort() : route.fallback(),
+  );
+  await page.locator('.edit-bar').getByRole('button', { name: 'Publish' }).click();
+  await page.getByRole('button', { name: 'Revert to published' }).click();
+  const ask = page.getByRole('dialog', { name: 'Revert to published' });
+  await ask.getByRole('button', { name: 'Revert to published' }).click();
+  await arrive();
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved');
+  await expect(body(page)).toHaveText('start first');
+  expect(await hasDraft(page, id)).toBe(true);
+});
+
 test('Draft saved is said only of the newest text', async ({ page }) => {
   const { arrive } = await withSlowFirstDraft(page);
   const said = page.locator('.edit-status');
   await expect(said).toHaveText('Saving…');
-  // The keys go on until after the answer, so that no save of the newer text has begun.
-  const typing = page.keyboard.type(' and on and on and on', { delay: 200 });
+  // The keys go on until the answer shows, so that no save of the newer text has begun.
+  let isShown = false;
+  const typing = (async () => {
+    while (!isShown) await page.keyboard.type('.', { delay: 100 });
+  })();
   await arrive();
   await expect(said).toHaveText('');
+  isShown = true;
   await typing;
   await expect(said).toHaveText('Draft saved', WAITS_FOR_AUTOSAVE);
   await page.keyboard.type('.');
