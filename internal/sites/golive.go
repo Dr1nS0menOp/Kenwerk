@@ -69,7 +69,7 @@ func lockSite(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Site, error) {
 }
 
 // judge holds what a build shows to the rule for what the world may see.
-func (s *Service) judge(ctx context.Context, q db.Querier, v Site, versions map[uuid.UUID]int) (fitness, error) {
+func (s *Service) judge(ctx context.Context, q db.Querier, v Site, report Report) (fitness, error) {
 	// A draft space never has a site: linking it to a published space takes its site down
 	// (spec 073, PUB-610).
 	space, err := spaces.LoadIn(ctx, q, v.SpaceID)
@@ -79,22 +79,14 @@ func (s *Service) judge(ctx context.Context, q db.Querier, v Site, versions map[
 	if space.PairRole == permissions.PairDraft {
 		return noSite, nil
 	}
-	shown := make([]uuid.UUID, 0, len(versions))
-	for page := range versions {
-		shown = append(shown, page)
-	}
-	allowed, err := s.mayBePublic(ctx, q, v.SpaceID, shown)
+	open, err := s.mayStayPublic(ctx, q, v.SpaceID, report.contents())
 	if err != nil {
 		return "", err
 	}
-	gone, err := versionsGone(ctx, q, versions)
-	if err != nil {
-		return "", err
+	if !open {
+		return pagesClosed, nil
 	}
-	if len(allowed) == len(shown) && !gone {
-		return fits, nil
-	}
-	return pagesClosed, nil
+	return fits, nil
 }
 
 // judgeLive holds the live build of a site to the rule. A site without one fits.
@@ -110,7 +102,7 @@ func (s *Service) judgeLive(ctx context.Context, q db.Querier, v Site) (fitness,
 	if !onRecord {
 		return pagesClosed, nil
 	}
-	return s.judge(ctx, q, v, report.Versions)
+	return s.judge(ctx, q, v, report)
 }
 
 // withSite does change with the lock on a site, after the files and the record agree. When that
@@ -156,7 +148,7 @@ func (s *Service) goLive(ctx context.Context, c identity.Caller, id uuid.UUID, n
 			verdict = overtaken
 			return nil
 		}
-		if verdict, err = s.judge(ctx, tx, v, report.Versions); err != nil || verdict != fits {
+		if verdict, err = s.judge(ctx, tx, v, *report); err != nil || verdict != fits {
 			return err
 		}
 		if err := switchLive(s.folder(v), number); err != nil {

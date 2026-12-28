@@ -277,3 +277,90 @@ func TestALiveBuildThatIsNotOnRecordDoesNotStay(t *testing.T) {
 		t.Fatal("a build without a record counts as fit")
 	}
 }
+
+// shownFile puts a page with a file on the site and under a public link, and gives both ids.
+func (s *siteEnv) shownFile() (page, file string) {
+	s.t.Helper()
+	page = s.owner.ok("POST", "/api/v1/pages", map[string]any{"space_id": s.space, "title": "Papers"})["id"].(string)
+	file = s.owner.file(page, "plan.txt", "file words")
+	s.owner.publish(page, "Papers", 0, map[string]any{"type": "doc", "content": []any{
+		map[string]any{"type": "image", "attrs": map[string]any{"attachment_id": file, "alt": "The plan"}}}})
+	s.choose(page)
+	s.publish()
+	s.owner.ok("PUT", "/api/v1/pages/"+page+"/public-link", map[string]any{})
+	if s.live("files/1.txt") != "file words" {
+		s.t.Fatal("the file is not on the site")
+	}
+	return page, file
+}
+
+// waysAFileGoes are all after which a file that is shown may not be public any more.
+func waysAFileGoes() map[string]func(s *siteEnv, file string) {
+	return map[string]func(s *siteEnv, file string){
+		"deleted": func(s *siteEnv, file string) { s.owner.want(204, "DELETE", "/api/v1/attachments/"+file, nil) },
+		"moved to another page": func(s *siteEnv, file string) {
+			s.owner.ok("POST", "/api/v1/attachments/"+file+"/move", map[string]any{"page_id": s.home})
+		},
+		"its version removed": func(s *siteEnv, file string) {
+			if status, body := s.owner.uploadVersion(file, "plan.txt", "newer words"); status >= 300 {
+				s.t.Fatalf("a new version: %d %s", status, body)
+			}
+			s.owner.want(204, "DELETE", "/api/v1/attachments/"+file+"/versions/1", nil)
+		},
+		"rejected by the scanner": func(s *siteEnv, file string) {
+			s.sql(`INSERT INTO file_quarantine (id, object_key, attachment_id, state, scanned_at)
+				SELECT gen_random_uuid(), object_key, attachment_id, 'rejected', now() FROM attachment_versions WHERE attachment_id = $1`, file)
+			s.sql(`INSERT INTO outbox_events (id, type, payload) SELECT gen_random_uuid(), 'attachment.scan_rejected',
+				jsonb_build_object('attachment_id', id, 'page_id', page_id, 'space_id', space_id) FROM attachments WHERE id = $1`, file)
+		},
+	}
+}
+
+func TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink(t *testing.T) {
+	for name, take := range waysAFileGoes() {
+		for _, kept := range []bool{true, false} {
+			title := name
+			if !kept {
+				title += ", of a build without a list of its files"
+			}
+			t.Run(title, func(t *testing.T) {
+				s := siteSetup(t)
+				_, file := s.shownFile()
+				if !kept {
+					s.sql(`UPDATE public_site_builds SET report = report - 'files' WHERE site_id = $1`, s.site)
+				}
+				// The file was there before the link, and both longer ago than a clock can be off.
+				s.sql(`UPDATE attachment_versions SET created_at = created_at - interval '2 minutes'`)
+				s.sql(`UPDATE public_links SET created_at = created_at - interval '1 minute'`)
+				take(s, file)
+				s.deliver()
+				if s.live("files/1.txt") == "file words" {
+					t.Error("the file is still on the site")
+				}
+				if s.live("papers.html") == "" {
+					t.Error("the page itself left the site")
+				}
+				if live, folders := s.openLinks(); live != 0 || folders != 0 {
+					t.Errorf("the public link that holds it is open: %d on record, %d folders", live, folders)
+				}
+			})
+		}
+	}
+}
+
+func TestAChangeOfAFileThatIsNotShownLeavesSiteAndLinkAlone(t *testing.T) {
+	s := siteSetup(t)
+	page, file := s.shownFile()
+	notShown := s.owner.file(page, "private.txt", "not shown")
+	if status, body := s.owner.uploadVersion(file, "plan.txt", "newer words"); status >= 300 {
+		t.Fatalf("a new version: %d %s", status, body)
+	}
+	s.owner.want(204, "DELETE", "/api/v1/attachments/"+notShown, nil)
+	s.deliver()
+	if n := s.auditActions("site.published"); n != 1 || s.live("files/1.txt") != "file words" {
+		t.Errorf("%d builds went live, want the first one alone", n)
+	}
+	if live, folders := s.openLinks(); live != 1 || folders != 1 {
+		t.Errorf("the link is not open: %d on record, %d folders", live, folders)
+	}
+}

@@ -152,18 +152,19 @@ func (s *Service) MakeLink(ctx context.Context, c identity.Caller, pageID uuid.U
 	if err != nil {
 		return Link{}, err
 	}
-	version, err := s.buildLink(ctx, pageID, token)
+	shown, err := s.buildLink(ctx, pageID, token)
 	if err != nil {
 		_ = os.RemoveAll(s.linkFolder(token))
 		return Link{}, err
 	}
-	if err := s.storeLink(ctx, c, liveLinkRow{page: pageID, version: version, space: spaceID}, token); err != nil {
+	stored := liveLinkRow{page: pageID, version: shown.versions[pageID], space: spaceID, files: shown.files}
+	if err := s.storeLink(ctx, c, stored, token); err != nil {
 		_ = os.RemoveAll(s.linkFolder(token))
 		return Link{}, err
 	}
 	// The page may have closed while the link was built, and the event of that found no link yet.
 	// Now that the link is stored, either this sees it, or the event of a later change does.
-	withdrawn, err := s.recheckLink(ctx, liveLinkRow{page: pageID, version: version, space: spaceID})
+	withdrawn, err := s.recheckLink(ctx, stored)
 	if err != nil {
 		return Link{}, err
 	}
@@ -280,6 +281,8 @@ type liveLinkRow struct {
 	page    uuid.UUID
 	version int
 	space   uuid.UUID
+	made    time.Time
+	files   map[uuid.UUID]int // known only while the link is being made
 }
 
 // recheckLink holds a link that was just stored to the rule. It goes on when the person who
@@ -293,16 +296,9 @@ func (s *Service) recheckLink(ctx context.Context, l liveLinkRow) (withdrawn boo
 // enforceLink withdraws a link whose page or version may no longer be public. When that
 // fails the link stays on record, so the next Enforce finds it.
 func (s *Service) enforceLink(ctx context.Context, l liveLinkRow) (withdrawn bool, err error) {
-	allowed, err := s.mayBePublic(ctx, s.pool, l.space, []uuid.UUID{l.page})
-	if err != nil {
+	open, err := s.mayStayPublic(ctx, s.pool, l.space, contents{versions: map[uuid.UUID]int{l.page: l.version}, files: l.files, began: l.made})
+	if err != nil || open {
 		return false, err
-	}
-	gone, err := versionsGone(ctx, s.pool, map[uuid.UUID]int{l.page: l.version})
-	if err != nil {
-		return false, err
-	}
-	if allowed[l.page] && !gone {
-		return false, nil
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := s.closeLinks(ctx, tx, l.page); err != nil {
@@ -315,13 +311,13 @@ func (s *Service) enforceLink(ctx context.Context, l liveLinkRow) (withdrawn boo
 
 // enforceLinks withdraws every link whose page or version may no longer be public.
 func (s *Service) enforceLinks(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL`)
+	rows, err := s.pool.Query(ctx, `SELECT l.page_id, l.version, p.space_id, l.created_at FROM public_links l JOIN pages p ON p.id = l.page_id WHERE l.withdrawn_at IS NULL`)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (liveLinkRow, error) {
 		var l liveLinkRow
-		err := r.Scan(&l.page, &l.version, &l.space)
+		err := r.Scan(&l.page, &l.version, &l.space, &l.made)
 		return l, err
 	})
 	if err != nil {
@@ -357,34 +353,34 @@ func (s *Service) removeOrphanLinks(ctx context.Context) error {
 }
 
 // buildLink writes the page into its folder, by the rules of a site that shows no names.
-func (s *Service) buildLink(ctx context.Context, pageID uuid.UUID, token string) (int, error) {
+func (s *Service) buildLink(ctx context.Context, pageID uuid.UUID, token string) (contents, error) {
 	list, err := s.pages.ForPublic(ctx, []uuid.UUID{pageID}, false)
 	if err != nil {
-		return 0, err
+		return contents{}, err
 	}
 	report := newReport()
 	prepared, err := s.prepare(ctx, list, report)
 	if err != nil {
-		return 0, err
+		return contents{}, err
 	}
 	if len(prepared) != 1 {
-		return 0, apperr.Invalid("This page cannot be read.")
+		return contents{}, apperr.Invalid("This page cannot be read.")
 	}
 	dir := s.linkFolder(token)
 	if err := os.MkdirAll(dir, folderMode); err != nil {
-		return 0, err
+		return contents{}, err
 	}
 	p := prepared[0]
 	p.file = "index.html"
 	v := Site{Name: p.page.Title, Language: "en", Accent: "blue"}
 	b := &builder{s: s, v: v, dir: dir, list: []sitePage{p}, report: report, links: map[uuid.UUID]string{}, single: true}
 	if err := b.linkFiles(ctx, p); err != nil {
-		return 0, err
+		return contents{}, err
 	}
 	if err := s.scrub(ctx, dir); err != nil {
-		return 0, err
+		return contents{}, err
 	}
-	return p.page.Version, nil
+	return report.contents(), nil
 }
 
 func (b *builder) linkFiles(ctx context.Context, p sitePage) error {

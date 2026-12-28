@@ -1481,8 +1481,8 @@ mutate "a restricted page can be public" internal/sites/rule.go \
   's.replace("AND NOT EXISTS (SELECT 1 FROM page_tree t JOIN page_restrictions r ON r.page_id = t.ancestor_id AND r.kind = '"'"'view'"'"'\n\t\t\tWHERE t.descendant_id = p.id)", "")' $app -run TestARestrictedPageCannotBeChosen
 mutate "an event does not reach the public rule" internal/sites/rule.go \
   's.replace("if slices.Contains(eventsThatCanHide, m.Type) {", "if slices.Contains(eventsThatCanHide, m.Type+\"x\") {")' $app -run TestEveryEventThatCanHideAPageTakesItOffTheSite
-mutate "a removed version stays public" internal/sites/golive.go \
-  's.replace("if len(allowed) == len(shown) && !gone {", "if len(allowed) == len(shown) && (!gone || true) {")' $app -run TestRemovingTheShownVersionTakesItOffTheSite
+mutate "a removed version stays public" internal/sites/rule.go \
+  's.replace("gone, err := versionsGone(ctx, q, shown.versions)\n\tif err != nil || gone {", "gone, err := versionsGone(ctx, q, shown.versions)\n\tif err != nil {")' $app -run TestRemovingTheShownVersionTakesItOffTheSite
 mutate "a photo keeps its metadata" internal/sites/build.go \
   's.replace("cleaned, ok := withoutMetadata(data, ext)", "cleaned, ok := data, true")' $app -run TestOnlyShownFilesGoAlongAndPhotosLoseTheirMetadata
 mutate "the scrub is off" internal/sites/build.go \
@@ -1490,7 +1490,7 @@ mutate "the scrub is off" internal/sites/build.go \
 mutate "a mention prints a name on a site" internal/sites/build.go \
   's.replace("if !b.v.ShowNames {\n\t\toptions.Mention", "if false {\n\t\toptions.Mention")' $app -run TestAMentionIsNeutralUnlessTheSiteShowsNames
 mutate "a public link survives a restriction" internal/sites/links.go \
-  's.replace("if allowed[l.page] && !gone {", "if true || (allowed[l.page] && !gone) {")' $app -run TestARestrictionWithdrawsAPublicLinkAtOnce
+  's.replace("if err != nil || open {\n\t\treturn false, err", "if open = true; open {\n\t\treturn false, err")' $app -run TestARestrictionWithdrawsAPublicLinkAtOnce
 mutate "a block shows a hidden page" internal/blocks/lists.go \
   's.replace("JOIN perm_visible_pages($1, $21) v ON v.page_id = p.id\n\tJOIN spaces s ON s.id = p.space_id\n\tLEFT JOIN users u ON u.id = p.updated_by\n\tLEFT JOIN page_tree t", "JOIN (SELECT $1::uuid AS u, $21::uuid[] AS c) v ON true\n\tJOIN spaces s ON s.id = p.space_id\n\tLEFT JOIN users u ON u.id = p.updated_by\n\tLEFT JOIN page_tree t")' $app -run TestNoBlockShowsAHiddenPage
 mutate "an include skips the check at a level" internal/blocks/reuse.go \
@@ -5843,7 +5843,7 @@ mutate "a read of the audit of a space leaves no event" internal/pages/lists.go 
 mutate "public links made at the same moment fail" internal/sites/links.go \
   's.replace("SELECT pg_advisory_xact_lock(hashtextextended(\x27public_link:\x27 || $1::text, 0))", "SELECT $1::text")' $app -run '^TestPublicLinksMadeAtTheSameMomentLeaveOne$'
 mutate "a finished build goes live without a look at its pages" internal/sites/golive.go \
-  's.replace("if verdict, err = s.judge(ctx, tx, v, report.Versions); err != nil || verdict != fits {", "if verdict = fits; false {")' $app -run '^TestAPageThatClosesDuringTheFirstBuildIsNotOnTheSite$'
+  's.replace("if verdict, err = s.judge(ctx, tx, v, *report); err != nil || verdict != fits {", "if verdict = fits; false {")' $app -run '^TestAPageThatClosesDuringTheFirstBuildIsNotOnTheSite$'
 mutate "a build brings a withdrawn site back" internal/sites/golive.go \
   's.replace("if !current {", "if !current \x26\x26 false {")' $app -run '^TestAWithdrawnSiteStaysWithdrawnWhenABuildEndsLater$'
 mutate "a rollback decides without the lock of the site" internal/sites/golive.go \
@@ -5880,6 +5880,10 @@ mutate "another build is judged than the one that is shown" internal/sites/goliv
   's.replace("if v.LiveBuild != noBuild {\n\t\treturn v.LiveBuild, nil\n\t}\n\tvar withdrawn", "var withdrawn").replace(" AND report ->> \x27withdrawn\x27 = \x27true\x27", "")' $app -run '^TestTheBuildOnRecordIsTheOneThatIsShownAndJudged$'
 mutate "a live build without a record counts as fit" internal/sites/golive.go \
   's.replace("if !onRecord {", "if false {")' $app -run '^TestALiveBuildThatIsNotOnRecordDoesNotStay$'
+mutate "a file that went stays on a site" internal/sites/rule.go \
+  's.replace("gone, err = filesGone(ctx, q, shown.files, list)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
+mutate "a file that went stays under a link" internal/sites/rule.go \
+  's.replace("gone, err = filesTaken(ctx, q, shown)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
