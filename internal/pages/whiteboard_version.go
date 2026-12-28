@@ -301,13 +301,16 @@ func (s *Service) restoreBoardIn(ctx context.Context, tx pgx.Tx, c identity.Call
 	if p, err = s.endBoardSession(ctx, tx, c, p); err != nil {
 		return p, err
 	}
+	if err := refuseWaitingSave(ctx, tx, p.ID); err != nil {
+		return p, err
+	}
 	p, err = s.appendVersion(ctx, tx, c, p, newVersion{Title: in.title, Doc: document.StoredBoard(in.board.Drawing), Author: c.UserID, RestoredFrom: &in.number})
 	if err != nil {
 		return p, err
 	}
-	// What was saved after the version is in the version before this one, or waited for a picture.
-	if _, err := tx.Exec(ctx, `UPDATE whiteboard_working SET latest_waits_for = '[]', clean_saved_by = NULL, clean_saved_at = NULL,
-		latest_saved_by = $2, latest_saved_at = clock_timestamp(), save_number = save_number + 1 WHERE page_id = $1`, p.ID, c.UserID); err != nil {
+	// What was saved after the version is in the version before this one.
+	if _, err := tx.Exec(ctx, `UPDATE whiteboard_working SET latest_saved_by = $2, latest_saved_at = clock_timestamp(),
+		save_number = save_number + 1 WHERE page_id = $1`, p.ID, c.UserID); err != nil {
 		return p, err
 	}
 	if err := settleSaves(ctx, tx, p); err != nil {
@@ -342,7 +345,7 @@ func refuseHeldPictures(ctx context.Context, tx pgx.Tx, in boardRestore) error {
 	}
 	for _, state := range states {
 		if state != "" {
-			return apperr.Conflict("pictures_held", "A picture of this version is being checked for viruses, or was rejected.")
+			return errPicturesHeld("A picture of this version is being checked for viruses, or was rejected.")
 		}
 	}
 	return nil

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,8 +52,11 @@ func (b *boardSetup) take(u *user) string {
 	return u.ok("POST", b.path+"/lock", map[string]any{})["token"].(string)
 }
 
+// lastSave numbers the saves of these tests: over all sessions, so it rises within each.
+var lastSave atomic.Int64
+
 func saveOf(token, drawing string) map[string]any {
-	return map[string]any{"token": token, "diagram": drawing}
+	return map[string]any{"token": token, "number": lastSave.Add(1), "diagram": drawing}
 }
 
 func (b *boardSetup) save(u *user, token, word string) map[string]any {
@@ -299,6 +303,19 @@ func TestWhoLostTheRightToEditMayStillRelease(t *testing.T) {
 	token := b.take(b.editor)
 	b.save(b.editor, token, "second")
 	b.owner.restrict(b.id, "edit", b.owner.id)
+	b.release(b.editor, token)
+	b.wantLocks(0)
+	b.wantInVersion(2, "second")
+}
+
+// The token is enough also when the board itself is out of sight; without it nothing is told.
+func TestWhoLostSightOfABoardMayStillRelease(t *testing.T) {
+	b := newBoardSetup(t)
+	token := b.take(b.editor)
+	b.save(b.editor, token, "second")
+	b.owner.restrict(b.id, "view", b.owner.id)
+	b.editor.want(http.StatusNotFound, "DELETE", b.path+"/lock", map[string]any{"token": token + "x"})
+	b.wantLocks(1)
 	b.release(b.editor, token)
 	b.wantLocks(0)
 	b.wantInVersion(2, "second")
