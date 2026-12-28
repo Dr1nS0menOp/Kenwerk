@@ -793,15 +793,12 @@ func (l *loader) backupAge(key string) time.Duration {
 // would reach our session, so the service must live on another one (SEC-521). The
 // administration checks an address with it too (spec 101).
 func ParseDrawingURL(address string, public *url.URL) (*url.URL, error) {
-	u, err := url.Parse(address)
+	u, err := parsePlainOrigin(address)
 	if err != nil {
-		return nil, err
-	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
 		return nil, errors.New("must look like https://draw.example.com (no path, query or credentials)")
 	}
-	if public != nil && strings.EqualFold(u.Scheme, public.Scheme) && strings.EqualFold(u.Host, public.Host) {
+	if public != nil && strings.EqualFold(u.Scheme, public.Scheme) && u.Host == withoutUsualPort(u.Scheme, public.Host) {
 		return nil, errors.New("must be another origin than PUBLIC_URL")
 	}
-	return &url.URL{Scheme: u.Scheme, Host: strings.ToLower(u.Host)}, nil
+	return u, nil
 }

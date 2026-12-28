@@ -4,6 +4,7 @@ package config
 
 import (
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -361,6 +362,49 @@ func TestTheDrawingServiceIsOptionalAndNeverOurOwnOrigin(t *testing.T) {
 		"https://draw.example.com/path", "https://user@draw.example.com", "https://draw.example.com?a=1", "draw.example.com"} {
 		if _, err := load(bad); err == nil || !strings.Contains(err.Error(), "DRAWING_URL") {
 			t.Errorf("%s: want a DRAWING_URL error, got %v", bad, err)
+		}
+	}
+}
+
+func TestAPlainOriginIsWrittenAsABrowserDoes(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://Draw.Example.com/":       "https://draw.example.com",
+		"https://draw.example.com:443":    "https://draw.example.com",
+		"http://draw.example.com:80":      "http://draw.example.com",
+		"http://draw.example.com:443":     "http://draw.example.com:443",
+		"http://draw_io:8080":             "http://draw_io:8080",
+		"http://192.0.2.7:8080":           "http://192.0.2.7:8080",
+		"https://xn--mnchen-3ya.example/": "https://xn--mnchen-3ya.example",
+	} {
+		if got, err := parsePlainOrigin(address); err != nil || got.String() != want {
+			t.Errorf("%s: want %s, got %v %v", address, want, got, err)
+		}
+	}
+}
+
+func TestAnAddressThatIsNoPlainOriginIsRefused(t *testing.T) {
+	for _, address := range []string{"", "draw.example.com", "//draw.example.com", "ftp://draw.example.com", "https://", "https://:443",
+		"https://draw.example.com/path", "https://draw.example.com?", "https://draw.example.com?a=1", "https://draw.example.com#a",
+		"https://user:pw@draw.example.com", "https://draw!.example.com", "https://draw.example.com.", "https://-draw.example.com",
+		"https://draw.example.com:", "https://draw.example.com:123456", "https://[2001:db8::7]", "https://münchen.example"} {
+		if got, err := parsePlainOrigin(address); err == nil {
+			t.Errorf("%q was read as %s", address, got)
+		}
+	}
+}
+
+func TestTheUsualPortMakesNoOtherOrigin(t *testing.T) {
+	for public, address := range map[string]string{
+		"https://wiki.example.com":     "https://wiki.example.com:443",
+		"https://wiki.example.com:443": "https://wiki.example.com",
+		"http://wiki.example.com:80":   "http://wiki.example.com",
+	} {
+		own, err := url.Parse(public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ParseDrawingURL(address, own); err == nil {
+			t.Errorf("%s beside %s was accepted as %s", address, public, got)
 		}
 	}
 }
