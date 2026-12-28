@@ -79,20 +79,19 @@ func newReport() *Report {
 		Dead: []string{}, NoAlt: []string{}, Metadata: []string{}, Secrets: []string{}}
 }
 
-func liveReport(ctx context.Context, q db.Querier, v Site) (Report, error) {
-	out := *newReport()
-	if v.LiveBuild == 0 {
-		return out, nil
-	}
+// liveReport reads the report of the live build. A site without one, or whose build is not on
+// record, gives an empty report.
+func liveReport(ctx context.Context, q db.Querier, v Site) (report Report, onRecord bool, err error) {
+	report = *newReport()
 	var raw []byte
-	err := q.QueryRow(ctx, `SELECT report FROM public_site_builds WHERE site_id = $1 AND number = $2`, v.ID, v.LiveBuild).Scan(&raw)
+	err = q.QueryRow(ctx, `SELECT report FROM public_site_builds WHERE site_id = $1 AND number = $2`, v.ID, v.LiveBuild).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
+		return report, false, nil
 	}
 	if err != nil {
-		return out, err
+		return report, false, err
 	}
-	return out, json.Unmarshal(raw, &out)
+	return report, true, json.Unmarshal(raw, &report)
 }
 
 // sitePage is a page on its way to a site.
@@ -671,7 +670,7 @@ func (s *Service) Preview(ctx context.Context, c identity.Caller, id uuid.UUID) 
 	if err != nil {
 		return *report, err
 	}
-	live, err := liveReport(ctx, s.pool, v)
+	live, _, err := liveReport(ctx, s.pool, v)
 	if err != nil {
 		return *report, err
 	}

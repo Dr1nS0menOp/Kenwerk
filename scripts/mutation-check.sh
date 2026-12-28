@@ -5876,6 +5876,10 @@ mutate "a page that is taken off stays public" internal/sites/rule.go \
   's.replace("\"page.taken_off\", ", "")' $app -run '^TestATwinThatIsTakenOffLeavesTheSiteAndItsLink$'
 mutate "a page released below a restriction stays public" internal/sites/rule.go \
   's.replace("if m.Type == \"page.released\" {", "if m.Type == \"page.released_\" {")' $app -run '^TestATwinReleasedBelowARestrictionLeavesTheSiteAndItsLink$'
+mutate "another build is judged than the one that is shown" internal/sites/golive.go \
+  's.replace("if v.LiveBuild != noBuild {\n\t\treturn v.LiveBuild, nil\n\t}\n\tvar withdrawn", "var withdrawn").replace(" AND report ->> \x27withdrawn\x27 = \x27true\x27", "")' $app -run '^TestTheBuildOnRecordIsTheOneThatIsShownAndJudged$'
+mutate "a live build without a record counts as fit" internal/sites/golive.go \
+  's.replace("if !onRecord {", "if false {")' $app -run '^TestALiveBuildThatIsNotOnRecordDoesNotStay$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
