@@ -166,8 +166,21 @@ function openBrowser(port, name, id) {
   return browser;
 }
 
-/** The service on a free port, with the API it asks. Both end with the test. */
-export async function startService(t, options = {}) {
+/** Runs every planned store while the API still answers: later it would be tried again for ever. */
+async function runPlannedStores({ documents, debouncer }) {
+  for (let round = 0; round < 200; round++) {
+    const stores = [...documents.keys()].map((name) => `onStoreDocument-${name}`);
+    stores.filter((store) => debouncer.isDebounced(store)).forEach((store) => void debouncer.executeNow(store));
+    if (!stores.some((store) => debouncer.isDebounced(store) || debouncer.isCurrentlyExecuting(store))) return;
+    await wait(10);
+  }
+}
+
+/**
+ * The service on a free port, with the API it asks. Both end with the test. A read or replace without
+ * an answer within `patience` fails the test: one that is cut off by its own limit counts as cancelled.
+ */
+export async function startService(t, { patience = 20_000, ...options } = {}) {
   const api = await startAPI();
   const service = createService({
     apiURL: api.url,
@@ -185,6 +198,7 @@ export async function startService(t, options = {}) {
     Object.assign(api.answerTo, { store: async () => 204, load: async () => undefined });
     api.server.closeAllConnections();
     browsers.forEach((browser) => browser.leave());
+    await runPlannedStores(service.server.hocuspocus);
     await Promise.race([service.close(), wait(2_000)]);
     // Typing the API did not take keeps its document in memory, whose timer keeps the process alive.
     service.server.hocuspocus.documents.forEach((document) => document.destroy());
@@ -193,7 +207,12 @@ export async function startService(t, options = {}) {
   });
 
   const post = (path, body, headers = { Authorization: `Bearer ${TOKEN}` }) =>
-    fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(patience),
+    });
   async function ask(action, name, body) {
     const res = await post(`/documents/${name}/${action}`, body);
     return res.status === 200 ? res.json() : { status: res.status };

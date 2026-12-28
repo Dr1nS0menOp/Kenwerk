@@ -21,10 +21,13 @@ const LETTERS_PER_STEP = 100;
 /**
  * What one replace may ask of the service, which does nothing else meanwhile. `parts` is how many
  * blocks and pieces of text the old and the new page may have together. `work` counts the letters of
- * both, the letters compared, and for every change the new parts and all that the document keeps: one
- * change makes Yjs move the parts that lie after it, also those of a text that is long gone.
+ * both at every level of blocks they lie in, every piece looked at with the letters compared, and for
+ * every change the new parts and all that the document keeps: one change makes Yjs move the parts that
+ * lie after it, also those of a text that is long gone. What is left goes once over the page.
  */
 export const LIMITS = { parts: 50_000, work: 100_000_000 };
+
+const UNLIMITED = { parts: Infinity, work: Infinity };
 
 /** A replace that would keep the service from everybody else for too long. */
 export class TooMuchError extends Error {
@@ -43,9 +46,8 @@ export function replaceText(document, json, limits = LIMITS) {
   const budget = { steps: MAX_STEPS, parts: limits.parts, work: limits.work, perChange };
   spendParts(budget, comes);
   const body = document.getXmlFragment('default');
-  const had = describeChildren(body, (parts) => spendParts(budget, parts));
-  const wanted = describeContent(json.content);
-  spendWork(budget, lettersOf(had) + lettersOf(wanted));
+  const had = describeChildren(body, budget);
+  const wanted = describeContent(json.content, budget);
   writeChildren(body, had, wanted, rulesWith(budget), budget);
 }
 
@@ -57,7 +59,6 @@ function partsKept(document) {
 }
 
 const nodesIn = (node) => (node.content ?? []).reduce((sum, child) => sum + nodesIn(child), 1);
-const lettersOf = (children) => children.reduce((sum, child) => sum + child.words.length, 0);
 
 function spendParts(budget, parts) {
   budget.parts -= parts;
@@ -74,8 +75,9 @@ const spendChange = (budget) => spendWork(budget, budget.perChange);
 
 /** Whether the document holds the page `json`, whatever the order of fields and the cuts in a text. */
 export function holdsText(document, json) {
-  const shared = describe('doc', {}, describeChildren(document.getXmlFragment('default')));
-  return shared.full === describe('doc', {}, describeContent(json.content)).full;
+  const budget = { ...UNLIMITED };
+  const shared = describe('doc', {}, describeChildren(document.getXmlFragment('default'), budget), budget);
+  return shared.full === describe('doc', {}, describeContent(json.content, budget), budget).full;
 }
 
 /**
@@ -88,18 +90,16 @@ function rulesWith(budget) {
     byKey((child) => child.full),
     byKey((child) => child.inner),
     byKey((child) => `${child.name} ${child.words}`),
-    byMatch(
-      (old, next) =>
-        old.name === next.name &&
-        next.words !== '' &&
-        canStay(piecesOf(old), next.words, budget) &&
-        piecesThatStay(piecesOf(old), next.words, budget) !== null,
-    ),
+    byMatch((old, next) => old.name === next.name && next.words !== '' && isMadeOf(old.pieces, next.words, budget)),
     byMatch((old, next) => old.name === next.name),
   ];
 }
 
-const piecesOf = (child) => child.runs.map((run) => run.text);
+/** Whether the words are the pieces with some of them left out. Never, once the steps are spent. */
+function isMadeOf(pieces, words, budget) {
+  if (budget.steps <= 0) return false;
+  return canStay(pieces, words, budget) && piecesThatStay(pieces, words, budget) !== null;
+}
 
 /** A value as text, the same for the same value whatever the order of its fields. */
 function canonical(value) {
@@ -119,7 +119,8 @@ function filled(attributes) {
 }
 
 /** Child nodes in the form both sides are compared in. An empty text counts as none. */
-function describe(name, attributes, children, own = {}) {
+function describe(name, attributes, children, budget, own = {}) {
+  spendWork(budget, children.reduce((sum, child) => sum + child.words.length, 0));
   const inner = `${name}(${children.map((child) => child.full).join('')})`;
   return {
     ...own,
@@ -128,11 +129,14 @@ function describe(name, attributes, children, own = {}) {
     inner,
     full: `${inner}${canonical(attributes)}`,
     words: children.map((child) => child.words).join(''),
-    runs: children.flatMap((child) => child.runs),
+    pieces: children.flatMap((child) => child.pieces),
   };
 }
 
-function describeRuns(runs, own) {
+function describeRuns(runs, budget, own) {
+  const pieces = runs.map((run) => run.text);
+  const words = pieces.join('');
+  spendWork(budget, words.length);
   const joined = [];
   for (const { text, marks } of runs) {
     const key = canonical(marks);
@@ -140,7 +144,7 @@ function describeRuns(runs, own) {
     else if (text !== '') joined.push({ text, key });
   }
   const full = joined.map(({ text, key }) => JSON.stringify(text) + key).join('');
-  return { ...own, name: TEXT, inner: full, full, words: runs.map((run) => run.text).join(''), runs };
+  return { ...own, name: TEXT, inner: full, full, words, pieces, runs };
 }
 
 /** The runs of a shared text. `keys` are the names its marks have in the shared document. */
@@ -157,36 +161,36 @@ function sharedRuns(text) {
   });
 }
 
-/** The children of a shared element. `count` hears of the parts found, before they are described. */
-function describeChildren(parent, count = () => {}) {
+/** The children of a shared element. */
+function describeChildren(parent, budget) {
   const items = parent.toArray();
-  count(items.length);
+  spendParts(budget, items.length);
   return items.map((item) => {
     if (!(item instanceof Y.XmlText)) {
-      return describe(item.nodeName, filled(item.getAttributes()), describeChildren(item, count), { item });
+      return describe(item.nodeName, filled(item.getAttributes()), describeChildren(item, budget), budget, { item });
     }
     const runs = sharedRuns(item);
-    count(runs.length);
-    return describeRuns(runs, { item });
+    spendParts(budget, runs.length);
+    return describeRuns(runs, budget, { item });
   });
 }
 
 /** The children of a node of the page. Neighbouring texts are one text in the shared document. */
-function describeContent(content = []) {
+function describeContent(content = [], budget) {
   const children = [];
   let runs = null;
   for (const node of content) {
     if (node.type !== TEXT) {
       runs = null;
       const attributes = filled(node.attrs);
-      children.push(describe(node.type, attributes, describeContent(node.content), { attributes }));
+      children.push(describe(node.type, attributes, describeContent(node.content, budget), budget, { attributes }));
       continue;
     }
     if (!runs) children.push((runs = []));
     const marks = Object.fromEntries((node.marks ?? []).map((mark) => [mark.type, mark.attrs ?? {}]));
     runs.push({ text: node.text, marks });
   }
-  return children.map((child) => (Array.isArray(child) ? describeRuns(child) : child));
+  return children.map((child) => (Array.isArray(child) ? describeRuns(child, budget) : child));
 }
 
 /** Which old child is which new one. Most blocks hold one text before and after, which needs no search. */
@@ -260,9 +264,8 @@ function create(child) {
 }
 
 function writeText(old, wanted, budget) {
-  const had = piecesOf(old);
-  const stay = piecesThatStay(had, wanted.words, budget);
-  if (stay) deletePieces(old.item, had, stay, budget);
+  const stay = piecesThatStay(old.pieces, wanted.words, budget);
+  if (stay) deletePieces(old.item, old.pieces, stay, budget);
   else replaceMiddle(old.item, old.words, wanted.words, budget);
   writeMarks(old.item, wanted.runs, budget);
 }
@@ -275,8 +278,9 @@ function canStay(pieces, words, budget) {
   );
 }
 
-/** Whether the words hold the piece at that place. Never, once the steps are spent. */
+/** Whether the words hold the piece at that place. Never, once the steps are spent; looking still counts. */
 function isPieceAt(piece, words, at, budget) {
+  spendWork(budget, 1);
   if (budget.steps <= 0) return false;
   budget.steps--;
   if (at < 0 || at + piece.length > words.length || piece[0] !== words[at]) return false;
