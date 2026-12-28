@@ -569,7 +569,7 @@ Taken on the product owner's behalf on 2026-12-20 and open to being overruled, e
 
 ### Measured against the code in wave WB2
 
-The plan of the wave, checked against the code of 2026-12-27. Files: `internal/pages/whiteboard_lock.go` (the lock), `whiteboard_save.go` (saves), `whiteboard_version.go` (versions and the sweep), `internal/attachments/board_pictures.go` (hidden files), `internal/document/board_pictures.go` and `board_elements.go`, `internal/httpapi/handlers_whiteboards.go`, and migrations 0135 to 0138 (0136 and 0137 are indexes, built without blocking writes; 0138 alone touches `page_versions`, so no migration holds that table together with `attachments`, which a publish locks after it).
+The plan of the wave, checked against the code of 2026-12-27. Files: `internal/pages/whiteboard_lock.go` (the lock), `whiteboard_save.go` (saves), `whiteboard_version.go` (versions and the sweep), `internal/attachments/board_pictures.go` (hidden files), `internal/document/board_pictures.go` and `board_elements.go`, `internal/httpapi/handlers_whiteboards.go`, and migrations 0138 to 0141 (0139 and 0140 are indexes, built without blocking writes; 0141 alone touches `page_versions`, so no migration holds that table together with `attachments`, which a publish locks after it).
 
 **The lock and its order**
 
