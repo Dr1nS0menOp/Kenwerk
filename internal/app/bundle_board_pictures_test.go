@@ -136,7 +136,7 @@ func TestAPictureInTheHistoryOfAWhiteboardKeepsItsBundleOut(t *testing.T) {
 func TestABundleWithAWhiteboardWithoutPicturesComesInWhileFilesAreScanned(t *testing.T) {
 	s := newScannerSetup(t, withDrawingService)
 	s.addBoard(drawingOf("zebrafish"))
-	if run := s.importCopy(s.bundleWithPicturesIn());run["state"] != "done" {
+	if run := s.importCopy(s.bundleWithPicturesIn()); run["state"] != "done" {
 		t.Fatalf("%+v", run)
 	}
 }
@@ -145,7 +145,7 @@ func TestABundleWithPicturesOnAWhiteboardComesInWithoutAScanner(t *testing.T) {
 	s := newScannerSetup(t, withDrawingService)
 	setScanning(s.admin, false)
 	s.addBoard(boardWithPicture())
-	if run := s.importCopy(s.bundleWithPicturesIn(1));run["state"] != "done" {
+	if run := s.importCopy(s.bundleWithPicturesIn(1)); run["state"] != "done" {
 		t.Fatalf("%+v", run)
 	}
 }
