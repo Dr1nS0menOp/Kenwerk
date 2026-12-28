@@ -10200,6 +10200,8 @@ mutate "an approval ends when other words of the page change" internal/proposals
   's.replace("h := sha256.New()\n", "h := sha256.New()\n\th.Write(raw)\n")' $app -run '^TestOtherWordsOfThePageMayChangeWhileARequestWaits$'
 mutate "an approval holds for the same words in another sentence" internal/proposals/server.go \
   's.replace("h.Write([]byte(surroundings[id]))", "_ = surroundings")' $app -run '^TestAProposalThatMovedToAnotherSentenceIsNotDecided$'
+mutate "accepted words are forgotten once the service is gone" internal/collab/collab.go \
+  's.replace("if err != nil || len(accepted) == 0 {\n\t\t\treturn t, false, err", "if true {\n\t\t\t_ = accepted\n\t\t\treturn t, false, err")' $app -run '^TestAcceptedWordsOfTheSharedDraftAreOfferedOnceTheServiceIsGone$'
 mutate "an approved run is not held to what was seen" internal/httpapi/handlers_proposals.go \
   's.replace("if p.Approved != nil {\n\t\treq.Seen", "if false {\n\t\treq.Seen")' $app -run '^TestWordsThatChangedSinceTheRequestAreNotDecided$'
 mutate "an approval without words holds for any" internal/httpapi/handlers_proposals.go \
