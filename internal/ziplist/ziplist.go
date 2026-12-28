@@ -3,7 +3,8 @@
 // Package ziplist opens a zip that nobody has checked yet. A zip carries a list of its entries, and
 // archive/zip reads that whole list into memory before anyone can count it, at several times its size
 // in the file. This package stops while the list is being read, so a file cannot make the server hold
-// more entries than its caller takes.
+// more entries than its caller takes. What stays is the slice of pointers that archive/zip reserves from
+// the number a file claims, before it reads the list: at most 8 bytes for every 30 bytes of the file.
 package ziplist
 
 import (
