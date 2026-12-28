@@ -50,8 +50,9 @@ type Caller interface {
 // silently: half a list read as a whole one misleads.
 const maxAnswerBytes = 16 << 20
 
-// callTimeout bounds one request, so a stuck server does not hold an assistant forever.
-const callTimeout = 2 * time.Minute
+// CallTimeout bounds one request, so a stuck server does not hold an assistant forever. It is longer
+// than the longest request, one that has the AI write (spec 127, D98), so no answer is cut off.
+const CallTimeout = 3 * time.Minute
 
 var errAnswerTooLarge = errors.New("the answer of the server is larger than 16 MB")
 
@@ -67,7 +68,7 @@ type HTTPCaller struct {
 // follows no redirect, so the token never travels to another address.
 func NewHTTPCaller(base, token, userAgent string) *HTTPCaller {
 	return &HTTPCaller{base: strings.TrimRight(base, "/"), token: token, userAgent: userAgent, client: &http.Client{
-		Timeout:       callTimeout,
+		Timeout:       CallTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }

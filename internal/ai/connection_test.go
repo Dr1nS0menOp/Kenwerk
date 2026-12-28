@@ -119,12 +119,27 @@ func TestAKeyOfTheOperatorIsLockedAndNeverMoves(t *testing.T) {
 	_, err := w.svc.Save(w.ctx, w.admin, moved)
 	w.refused("a move while the operator holds the key", err, "ai_key_other_server")
 	w.showsNowhere("the operator's key", operator)
-	// Removing the connection first is no way round it.
+}
+
+func TestRemovingTheConnectionIsNoWayToSendTheKeyOfTheOperatorElsewhere(t *testing.T) {
+	w := newWorld(t)
+	operator := w.operatorKey(w.fake.srv.URL)
+	w.save(kept(w.change()))
 	if err := w.svc.Remove(w.ctx, w.admin); err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.svc.Save(w.ctx, w.admin, kept(moved))
-	w.refused("a new connection to another server", err, "ai_key_other_server")
+	other := newFake(t)
+	moved := kept(w.change())
+	moved.Address = other.srv.URL + "/v1"
+	_, saved := w.svc.Save(w.ctx, w.admin, moved)
+	// Also when the form let it pass, what counts is what the other server hears.
+	_, _ = w.svc.Check(w.ctx, w.admin)
+	for _, call := range other.got() {
+		if strings.Contains(call.authorization, operator) {
+			t.Fatal("the other server got the operator's key")
+		}
+	}
+	w.refused("a new connection to another server", saved, "ai_key_other_server")
 }
 
 func TestAConnectionToAnotherServerNeverGetsTheKeyOfTheOperator(t *testing.T) {
