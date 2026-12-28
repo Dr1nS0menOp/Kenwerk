@@ -2273,9 +2273,9 @@ mutate_web "a save of a board is sent again under its old number" src/components
 mutate_web "an outdated save counts as stored" src/components/whiteboard/session.ts \
   's.replace("|| 0);\n      return \x27again\x27;", "|| 0);\n      this.stored = revision;\n      return \x27settled\x27;")' src/components/whiteboard/session.test.ts
 mutate_web "a lock that ran out writes over what was saved meanwhile" src/components/whiteboard/session.ts \
-  's.replace("const isUnchanged = this.isAsWeLeftIt(taken);", "const isUnchanged = true;")' src/components/whiteboard/session.test.ts
+  's.replace("const isUnchanged = isSameSave(this.base, { savedAt: taken.saved_at, version: taken.version });", "const isUnchanged = true;")' src/components/whiteboard/session.test.ts
 mutate_web "a restore of a board never saved goes unseen" src/components/whiteboard/session.ts \
-  's.replace(" && (taken.saved_at !== null || taken.version === this.version)", "")' src/components/whiteboard/session.test.ts
+  's.replace(" && (one.savedAt !== null || one.version === other.version)", "")' src/components/whiteboard/session.test.ts
 mutate_web "someone else who signed in saves the board" src/components/whiteboard/session.ts \
   's.replace("if (error.code === \x27person_changed\x27) return { kind: \x27other_person\x27 };", "")' src/components/whiteboard/session.test.ts
 mutate_web "Done lets go of a board that is not stored" src/components/whiteboard/session.ts \
@@ -2284,6 +2284,24 @@ mutate_web "a refused drawing is sent again by itself" src/components/whiteboard
   's.replace("|| isWorthRetrying(error)", "|| error.code !== \x27save_outdated\x27")' src/components/whiteboard/session.test.ts
 mutate_web "a tab that closes lets go of unsaved work" src/components/whiteboard/session.ts \
   's.replace("if (!this.hasUnsaved) {\n      this.server.releaseAsLastWords", "if (this.hasUnsaved) {\n      this.server.releaseAsLastWords")' src/components/whiteboard/session.test.ts
+mutate_web "an earlier save goes over theirs while the person chooses" src/components/whiteboard/session.ts \
+  's.replace("this.isOver() || this.phaseKind() === \x27choosing\x27 || !this.hasUnsaved", "this.isOver() || !this.hasUnsaved")' src/components/whiteboard/session.test.ts
+mutate_web "what is drawn during a retry of a save waits for the next change" src/components/whiteboard/session.ts \
+  's.replace("if (wasFailing && this.unsentSince !== null) this.saveWhenQuiet(this.unsentSince);", "")' src/components/whiteboard/session.test.ts
+mutate_web "the answer to an old lock hides what was saved since" src/components/whiteboard/session.ts \
+  's.replace("if (token === this.token) this.savedAt", "this.savedAt")' src/components/whiteboard/session.test.ts
+mutate_web "a restored board that reads as at the start is not shown" src/components/whiteboard/use-board-session.ts \
+  's.replace("loads: shown.loads + 1", "loads: shown.loads + (shown.drawing === drawing ? 0 : 1)")' src/components/whiteboard/use-board-session.test.ts
+mutate_web "a kept drawing goes over one that was not answered" src/components/whiteboard/board-copy.ts \
+  's.replace("boardPrefix(person, board) + id;", "boardPrefix(person, board);")' src/components/whiteboard/board-copy.test.ts
+mutate_web "a drawing that arrived is offered as not saved" src/components/whiteboard/board-copy.ts \
+  's.replace(".filter((copy) => copy.drawing === stored)", ".filter(() => false)")' src/components/whiteboard/board-copy.test.ts
+mutate_web "a frame that was sent nothing says that it shows a drawing" src/components/whiteboard/messages.ts \
+  's.replace("state.isLoadAsked ? { kind: \x27loaded\x27 } : null", "{ kind: \x27loaded\x27 }")' src/components/whiteboard/messages.test.ts
+mutate_web "a picture of any size is taken from the drawing frame" src/components/whiteboard/messages.ts \
+  's.replace(" || data.length > MAX_SVG_CHARACTERS", "")' src/components/whiteboard/messages.test.ts
+mutate_web "a frame that went to another site is still heard" src/components/frame-messages.ts \
+  's.replace(" && event.origin === origin", "")' src/components/frame-messages.test.ts
 mutate_web "a new drawing starts as a file the editor refuses" src/components/editor/drawing.tsx \
   's.replace("const EMPTY_DRAWING = \x27\x27;", "const EMPTY_DRAWING = \x27<mxfile/>\x27;")' src/components/editor/drawing.test.ts
 mutate "the PDF helper fetches addresses it is given" deploy/pdf/start.sh \

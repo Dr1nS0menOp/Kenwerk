@@ -198,6 +198,33 @@ export function CopyNotice({
   );
 }
 
+/** Asks before a copy goes over a board that changed since the copy was made. */
+export function RestoreCopyDialog({
+  copy,
+  onRestore,
+  onClose,
+}: {
+  copy: BoardCopy;
+  onRestore: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const dates = useDates();
+  return (
+    <Dialog title={t('whiteboard.copyOverTitle')} onClose={onClose}>
+      <p>{t('whiteboard.copyOverText', { when: dates.moment(new Date(copy.saved).toISOString()) })}</p>
+      <div className="dialog-actions">
+        <button type="button" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+        <button type="button" className="primary" onClick={onRestore}>
+          {t('whiteboard.copyRestore')}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 export function TakeOverDialog({
   held,
   person,

@@ -100,6 +100,14 @@ func TestASpaceSaysWhetherItTakesWhiteboards(t *testing.T) {
 	}
 }
 
+func TestASpaceThatCanTakeWhiteboardsStaysWithinItsQueryBudget(t *testing.T) {
+	b := newBoardSetup(t)
+	budget := queryBudgets["the space with a drawing service"]
+	if got := queriesOf(t, b.env, b.editor, "/api/v1/spaces/"+b.space); got != budget {
+		t.Fatalf("it costs %d queries, its budget is %d", got, budget)
+	}
+}
+
 func TestTheCapabilitiesSayWhetherWhiteboardsAreOn(t *testing.T) {
 	// Without a drawing service, whose own capability says so.
 	e := newEnv(t)
