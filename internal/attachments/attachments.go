@@ -308,6 +308,18 @@ func (s *Service) reindexNames(ctx context.Context, tx pgx.Tx, pageID uuid.UUID)
 	return search.RefreshNames(ctx, tx, pageID)
 }
 
+// reindexPages is reindexNames for several pages, by id: two requests that write the search rows of the same
+// pages then take turns at the first.
+func (s *Service) reindexPages(ctx context.Context, tx pgx.Tx, pageIDs ...uuid.UUID) error {
+	slices.SortFunc(pageIDs, byID)
+	for _, id := range slices.Compact(pageIDs) {
+		if err := s.reindexNames(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // incoming is a file in storage that no page holds yet.
 type incoming struct {
 	key         string
@@ -641,6 +653,14 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 
 // trashOne does the work of a delete. The caller has checked the rights.
 func (s *Service) trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, retention time.Duration) error {
+	if err := s.trashUnindexed(ctx, tx, c, a, retention); err != nil {
+		return err
+	}
+	return s.reindexNames(ctx, tx, a.PageID)
+}
+
+// trashUnindexed is trashOne for a caller that takes the name out of the search itself.
+func (s *Service) trashUnindexed(ctx context.Context, tx pgx.Tx, c identity.Caller, a Attachment, retention time.Duration) error {
 	item, err := trash.Add(ctx, tx, trash.Item{SpaceID: a.SpaceID, ObjectType: trash.TypeAttachment, ObjectID: a.ID,
 		Title: a.Filename, DeletedBy: c.UserID}, retention)
 	if err != nil {
@@ -657,9 +677,6 @@ func (s *Service) trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, a 
 		return err
 	}
 	if err := trash.PutInSpace(ctx, tx, item, a.SpaceID); err != nil {
-		return err
-	}
-	if err := s.reindexNames(ctx, tx, a.PageID); err != nil {
 		return err
 	}
 	if _, err := audit.Record(ctx, tx, c.Event("attachment.trashed", "attachment", a.ID.String(), a.SpaceID.String(),
