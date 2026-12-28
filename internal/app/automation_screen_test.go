@@ -466,6 +466,37 @@ func TestTheAdministrationListNamesWhereEachRuleActs(t *testing.T) {
 	}
 }
 
+// The number stands beside the limit that pauses a rule, and a press never pauses one (spec 121, D209).
+func TestTheBusiestHourOfARuleLeavesOutThePresses(t *testing.T) {
+	e := newEnv(t)
+	w := newAutomationWorld(t, e)
+	rule := w.manager.rule(w.space, "Both ways", onComment(map[string]any{"type": "add_label", "label": "x"}))
+	pressed := w.manager.rule(w.space, "By hand", addsLabel())
+	e.logRun(runRow{rule: rule, state: "done"})
+	for range 3 {
+		e.logRun(runRow{rule: rule, state: "done", trigger: "manual"})
+	}
+	e.logRun(runRow{rule: pressed, state: "done", trigger: "manual"})
+
+	out := get(w.manager, "/api/v1/spaces/"+w.space+"/automation/usage", url.Values{
+		"from": {e.scalar("SELECT (now() - interval '7 days')::date::text")}, "to": {e.scalar("SELECT now()::date::text")}})
+	if out["runs"].(float64) != 5 {
+		t.Fatalf("the presses are missing from the total: %v", out)
+	}
+	want := map[string][2]float64{rule: {4, 1}, pressed: {1, 0}}
+	for _, r := range out["rules"].([]any) {
+		used := r.(map[string]any)
+		id := used["id"].(string)
+		if got := [2]float64{used["runs"].(float64), used["peak_hour"].(float64)}; got != want[id] {
+			t.Errorf("%s: runs and busiest hour %v, want %v", used["name"], got, want[id])
+		}
+		delete(want, id)
+	}
+	if len(want) != 0 {
+		t.Errorf("rules missing from the ranking: %v", want)
+	}
+}
+
 func TestTheUsageCountsTheStepsThatRanOfTheRulesTheViewerManages(t *testing.T) {
 	e := newEnv(t)
 	w := newAutomationWorld(t, e)

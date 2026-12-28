@@ -9232,6 +9232,8 @@ mutate "a press is judged by the limit of the events" internal/automation/by_han
   's.replace("\tif err := refusePressOverLimit(ctx, tx, r.ID, by); err != nil {\n\t\treturn StartedRun{}, err\n\t}\n\tif err := s.queueRun(", "\tif err := s.startIn(")' $app -run '^TestAPressOverTheLimitIsRefusedAndDoesNotPauseTheRule$'
 mutate "presses count in the hour of the events" internal/automation/match.go \
   's.replace("context->>\x27trigger\x27 IS DISTINCT FROM $2", "$2::text IS NOT NULL")' $app -run '^TestPressesUpToTheirLimitDoNotStopARuleForEvents$'
+mutate "presses count in the busiest hour of a rule" internal/automation/usage.go \
+  's.replace("x.context->>\x27trigger\x27 IS DISTINCT FROM $`+strconv.Itoa(scope.next())+`", "$$`+strconv.Itoa(scope.next())+`::text IS NOT NULL")' $app -run '^TestTheBusiestHourOfARuleLeavesOutThePresses$'
 mutate "events count in the hour of the presses" internal/automation/by_hand.go \
   's.replace("AND context->>\x27trigger\x27 = $2 AND created_at", "AND $2::text IS NOT NULL AND created_at")' $app -run '^TestEventsUpToTheirLimitLeaveThePressesAndThenPauseTheRule$'
 mutate "one person uses up the hour of a rule" internal/automation/by_hand.go \
