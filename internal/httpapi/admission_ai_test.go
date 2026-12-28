@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/ai"
+	"github.com/kenwerk/kenwerk/internal/mcp"
 )
 
 // A request that has the AI write stays open for as long as the AI writes. It has places of its own,
@@ -36,6 +39,14 @@ func saysAIBusy(t *testing.T, handler http.Handler, path string) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("a request past the places of the AI got in")
+	}
+}
+
+func TestNoLimitAroundARequestToTheAICutsItOff(t *testing.T) {
+	for name, limit := range map[string]time.Duration{"the stream": aiStreamTime, "the call of an assistant": mcp.CallTimeout} {
+		if limit <= ai.MaxDuration {
+			t.Errorf("%s ends after %s, and the AI may take %s", name, limit, ai.MaxDuration)
+		}
 	}
 }
 
