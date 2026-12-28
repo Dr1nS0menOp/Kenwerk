@@ -22,6 +22,7 @@ export type ShortcutAction =
   | 'comment'
   | 'nextComment'
   | 'previousComment'
+  | 'boardText'
   | 'notifications';
 
 type ShortcutGroup = 'global' | 'page' | 'editor' | 'typing';
@@ -51,6 +52,7 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: ['m'], label: 'comment', group: 'page' },
   { keys: ['n'], label: 'nextComment', group: 'page' },
   { keys: ['p'], label: 'previousComment', group: 'page' },
+  { keys: ['t'], label: 'boardText', group: 'page' },
 ];
 
 const SINGLE_KEYS: Record<string, ShortcutAction> = {
@@ -65,6 +67,7 @@ const SINGLE_KEYS: Record<string, ShortcutAction> = {
   m: 'comment',
   n: 'nextComment',
   p: 'previousComment',
+  t: 'boardText',
 };
 
 const AFTER_G: Record<string, string> = { h: '/', s: '/spaces', r: '/recent', f: '/favourites' };
