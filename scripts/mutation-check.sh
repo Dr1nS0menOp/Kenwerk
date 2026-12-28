@@ -8983,13 +8983,13 @@ mutate "a rule that starts another way by now is started" internal/automation/by
 mutate "a rule that is off or paused is started by a press" internal/automation/by_hand.go \
   's.replace("if !allowed || !r.Enabled || r.PausedAt != nil {", "if !allowed {")' $app -run '^TestARuleChangedWhileAPressWaitsIsNotStarted$'
 mutate "a rule runs by hand while automation is off for the space" internal/automation/by_hand.go \
-  's.replace("if !allowed || !r.Enabled", "if !r.Enabled")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
+  's.replace("if !allowed || !r.Enabled", "if (!allowed \x26\x26 false) || !r.Enabled")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
 mutate "a reader is told that a rule is off" internal/automation/by_hand.go \
   's.replace("if manages \x26\x26 errors.Is(", "if errors.Is(")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
 mutate "a reader is told that a rule starts another way" internal/automation/by_hand.go \
   's.replace("\t\tif !manages {\n\t\t\treturn StartedRun{}, apperr.NotFound()\n\t\t}\n", "")' $app -run '^TestAReaderIsNotToldWhyARuleDoesNotStart$'
 mutate "the page lists rules while automation is off for the space" internal/automation/by_hand.go \
-  's.replace("\tif err != nil || !allowed {\n\t\treturn []Rule{}, err", "\tif err != nil {\n\t\treturn []Rule{}, err")' $app -run '^TestThePageListsNoRuleWhileAutomationIsOffForItsSpace$'
+  's.replace("\tif err != nil || !allowed {\n\t\treturn []Rule{}, err", "\tif err != nil || (!allowed \x26\x26 false) {\n\t\treturn []Rule{}, err")' $app -run '^TestThePageListsNoRuleWhileAutomationIsOffForItsSpace$'
 mutate "anyone reads the outcome of a run" internal/automation/by_hand.go \
   's.replace("context->>\x27actor_id\x27 = $4", "$4::text IS NOT NULL")' $app -run '^TestTheOutcomeOfARunIsForThePersonWhoStartedIt$'
 mutate "the actor of an event reads the outcome of its run" internal/automation/by_hand.go \
