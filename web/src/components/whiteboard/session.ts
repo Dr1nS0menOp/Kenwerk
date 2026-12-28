@@ -521,8 +521,7 @@ export class BoardSession {
         saving: { kind: 'unsaved' },
         pictures: taken.pictures,
       });
-    }
-    else this.replaceWith(taken);
+    } else this.replaceWith(taken);
     return isUnchanged;
   }
 
