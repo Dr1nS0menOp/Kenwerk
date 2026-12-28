@@ -75,6 +75,7 @@ type Site struct {
 type Options struct {
 	PublishDir string // empty = no sites on this instance
 	Origin     string // the instance's own address, which no site may hold
+	InstanceID uuid.UUID
 	Log        *slog.Logger
 }
 
@@ -131,7 +132,7 @@ func (s *Service) requireEnabled(ctx context.Context) error {
 	if !limits.PublicSites || s.options.PublishDir == "" {
 		return apperr.Conflict("sites_off", "Public sites are off on this instance. An administrator can turn them on.")
 	}
-	return nil
+	return s.requireOwnFolder()
 }
 
 // Input is what a person sets on a site.

@@ -8,6 +8,10 @@ Kenwerk writes public sites as plain files. It never serves them: a web server o
 2. Turn on public sites and public links under Administration, Security, Export and publishing.
 3. Point a web server at `<folder>/<site>/live` for a site, and at `<folder>/links` for public links.
 
+Give the folder to one installation alone. Kenwerk removes a site or a link from it that is not on its own record. The file `.kenwerk-installation` at the root of the folder names the installation that owns it; the first one that starts writes it. Another installation builds nothing in that folder and cleans nothing up there. It says so in its log and to whoever publishes, and still takes down what it made there itself. To hand the folder to another installation, remove that file while neither runs.
+
+A copy that was restored from a backup has the same id as the original, so the file does not tell them apart. Give a restored copy a folder of its own before you start it.
+
 `live` is a link to the current build, changed in one atomic step. The folder name of a site is on its page in Space settings.
 
 ## Headers

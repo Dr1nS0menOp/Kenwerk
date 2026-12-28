@@ -5851,7 +5851,19 @@ mutate "a rollback decides without the lock of the site" internal/sites/golive.g
 mutate "files that do not match the record stay" internal/sites/golive.go \
   's.replace("if shown == recorded || shown == noBuild {", "if shown == recorded || shown != recorded {")' $app -run '^TestTheNextCheckPutsFilesRightThatWereSwitchedButNotStored$'
 mutate "a build whose site is gone leaves its files" internal/sites/build.go \
-  's.replace("return *report, siteGone, s.removeFolder(v)", "return *report, siteGone, nil")' $app -run '^TestADeletedSiteStaysGoneWhenABuildEndsLater$'
+  's.replace("return report, errors.Join(errNotLive(siteGone), s.removeOrphanSites(ctx))", "return report, errNotLive(siteGone)")' $app -run '^TestADeletedSiteStaysGoneWhenABuildEndsLater$'
+mutate "the clean-up of sites takes a folder that is no site" internal/sites/tidy.go \
+  's.replace("return false, nil\n\t}\n\treturn err == nil, err", "return true, nil\n\t}\n\treturn err == nil, err")' $app -run '^TestTheFolderOfASiteThatIsMadeOrBuiltStays$'
+mutate "the clean-up of builds takes one that is being written" internal/sites/tidy.go \
+  's.replace("OR state = \x27building\x27 AND number > $2 AND", "OR state = \x27building\x27 AND number > $2 AND false AND")' $app -run '^TestTheFolderOfASiteThatIsMadeOrBuiltStays$'
+mutate "an earlier build keeps a purged page" internal/sites/tidy.go \
+  's.replace("OR EXISTS (SELECT 1 FROM jsonb_each_text", "OR false AND EXISTS (SELECT 1 FROM jsonb_each_text")' $app -run '^TestAnEarlierBuildOfAPurgedPageIsNotKept$'
+mutate "the clean-up of sites reaches the folder of another installation" internal/sites/tidy.go \
+  's.replace("if own, err := s.ownsFolder(); err != nil || !own {", "if _, err := s.ownsFolder(); err != nil {")' $app -run '^TestTheFolderOfAnotherInstallationIsLeftAlone$'
+mutate "the clean-up of links reaches the folder of another installation" internal/sites/links.go \
+  's.replace("if own, err := s.ownsFolder(); err != nil || !own {", "if _, err := s.ownsFolder(); err != nil {")' $app -run '^TestTheFolderOfAnotherInstallationIsLeftAlone$'
+mutate "a site is built in the folder of another installation" internal/sites/owner.go \
+  's.replace("if err != nil || own {", "if err != nil || own || !own {")' $app -run '^TestTheFolderOfAnotherInstallationIsLeftAlone$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \

@@ -136,7 +136,7 @@ func (s *Service) Enforce(ctx context.Context) error {
 	for _, id := range list {
 		failed = append(failed, s.enforceSite(ctx, id))
 	}
-	return errors.Join(append(failed, s.enforceLinks(ctx))...)
+	return errors.Join(append(failed, s.enforceLinks(ctx), s.removeOrphanSites(ctx))...)
 }
 
 func (s *Service) enforceSite(ctx context.Context, id uuid.UUID) error {
