@@ -30,6 +30,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/plaintext"
 	"github.com/kenwerk/kenwerk/internal/signature"
 	"github.com/kenwerk/kenwerk/internal/storage"
+	"github.com/kenwerk/kenwerk/internal/ziplist"
 )
 
 // The background jobs of an import: reading a file for the report, and carrying it out.
@@ -361,11 +362,28 @@ func cleanEntryName(name string) (string, bool) {
 	return clean, true
 }
 
+// What a person is told about an upload that is no zip, or that lists more files than an import of its
+// kind takes.
+const (
+	notAZip                  = "The file is not a valid zip archive."
+	tooManyFiles             = "The archive has more than 10,000 files."
+	tooManyFilesInBundle     = "This bundle has too many files."
+	tooManyFilesInConfluence = "This export has more files than an import takes."
+)
+
+// zipRefusal says why the zip of an import did not open.
+func zipRefusal(err error, tooMany, noZip string) error {
+	if errors.Is(err, ziplist.ErrTooMany) {
+		return apperr.TooLarge(tooMany)
+	}
+	return apperr.Invalid(noZip)
+}
+
 // zipEntries checks the limits a zip claims. The real size is enforced again
 // while reading, because headers can lie.
 func zipEntries(zr *zip.Reader, result *ImportResult, maxUnpacked int64) ([]entry, error) {
 	if len(zr.File) > MaxFiles {
-		return nil, apperr.TooLarge("The archive has more than 10,000 files.")
+		return nil, apperr.TooLarge(tooManyFiles)
 	}
 	var total uint64
 	var out []entry
@@ -424,10 +442,10 @@ func (s *Service) openEntries(ctx context.Context, run ImportRun, result *Import
 		done()
 		return nil, func() {}, err
 	}
-	zr, err := zip.NewReader(tmp, size)
+	zr, err := ziplist.NewReader(tmp, size, MaxFiles)
 	if err != nil {
 		done()
-		return nil, func() {}, apperr.Invalid("The file is not a valid zip archive.")
+		return nil, func() {}, zipRefusal(err, tooManyFiles, notAZip)
 	}
 	entries, err := zipEntries(zr, result, maxUnpacked)
 	if err != nil {

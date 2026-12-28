@@ -179,6 +179,24 @@ func TestAnArchiveOfTooManyMembersIsTooLargeToScan(t *testing.T) {
 	}
 }
 
+// Folders are no members, but the list of a zip names them too, and it is bounded before it is read.
+func TestAnArchiveThatListsTooManyFoldersIsTooLargeToScan(t *testing.T) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for i := range 45000 {
+		if _, err := z.Create(fmt.Sprintf("%d/", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	roomy := virusscan.Limits{MaxFile: 32 << 20, MaxScan: 64 << 20}
+	if _, err := inspect(t, roomy, buf.Bytes()); !errors.Is(err, virusscan.ErrTooLarge) {
+		t.Fatalf("45,000 folders: %v", err)
+	}
+}
+
 // emptyMembers is a zip of count empty files.
 func emptyMembers(t *testing.T, count int) []byte {
 	t.Helper()

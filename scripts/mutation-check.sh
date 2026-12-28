@@ -5445,6 +5445,22 @@ mutate "the keys of failed logins are kept in the clear" internal/identity/login
   's.replace("sum, err := s.keyring.Fingerprint(loginLimitPurpose, []byte(key))", "sum, err := []byte(key), error(nil)")' ./internal/identity/ -run '^TestLoginFailuresKeepNoAddressAndEndWithTheirWindow$'
 mutate "the clean-up keeps the counts of failed logins" internal/identity/factors.go \
   's.replace("DELETE FROM login_failures WHERE window_ends_at < now()", "DELETE FROM login_failures WHERE false")' ./internal/identity/ -run '^TestAnEndedWindowOfLoginFailuresStartsAgainAndIsCleanedUp$'
+# The list of a zip is counted while it is read (wave FX43).
+ziplist=./internal/ziplist/
+mutate "a zip of any length is listed" internal/ziplist/ziplist.go \
+  's.replace("l.isOver = l.entriesLeft < 0 || l.bytesLeft < 0", "l.isOver = l.bytesLeft < 0")' $ziplist
+mutate "a zip lists names of any length" internal/ziplist/ziplist.go \
+  's.replace("l.isOver = l.entriesLeft < 0 || l.bytesLeft < 0", "l.isOver = l.entriesLeft < 0")' $ziplist
+mutate "a zip lists somewhat more than it may" internal/ziplist/ziplist.go \
+  's.replace("len(archive.File) > most {", "false {")' $ziplist
+mutate "what an entry of a zip holds is counted as its list" internal/ziplist/ziplist.go \
+  's.replace("\tlist.isListed = true\n", "")' $ziplist
+mutate "an entry that begins across two reads is not counted" internal/ziplist/ziplist.go \
+  's.replace("seen := slices.Concat(l.tail, read)", "seen := read")' $ziplist
+mutate "a Word file lists any number of parts" internal/office/read.go \
+  's.replace("int64(len(data)), maxWordEntries)", "int64(len(data)), 1000*maxWordEntries)")' ./internal/office/ -run '^TestReadDOCXRefusesTooManyPartsAndSaysSo$'
+mutate "the scanner lists any number of folders" internal/virusscan/limits.go \
+  's.replace("maxListed = 4 * maxMembers", "maxListed = 400 * maxMembers")' ./internal/virusscan/ -run '^TestAnArchiveThatListsTooManyFoldersIsTooLargeToScan$'
 # The virus scanner (spec 111).
 vscan=./internal/virusscan/
 scanner_tests='^(TestAScannerThatIsDownKeepsTheFileInQuarantineAndTriesAgain|TestAScannerThatIsDownIsNamedAndAFileThatWaitsLongNeedsAttention|TestARejectedFileStaysRejectedWhenScannedAgainOrTurnedOff|TestANewVersionWaitsWhileTheOneBeforeStillOpens|TestAScannerThatGivesNoVerdictKeepsTheFileUntilOneDoes|TestWithoutAScannerConfiguredFilesWait|TestEICARIsRejectedAndNeverServed|TestACleanFileIsReleasedAfterItsScan|TestAFileInQuarantineIsLeftOutOfExportsCopiesAndPublicLinks|TestAFileInQuarantineStaysOutOfZipsAndBundlesAndAReleaseCarriesItsState|TestWithTheScannerOffEveryFileOpensAtOnce|TestOnlyAnAdministratorSeesTheQuarantine|TestTheScannerStaysOffWhileAnOlderReleaseRuns|TestAFileFromABundleWaitsForTheScanner|TestAFilePastTheScannerLimitsWaitsUntilSomeoneActs|TestClamdAtItsLimitsIsTooLargeToScanAndNoFinding)$'
