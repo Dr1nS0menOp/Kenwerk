@@ -137,7 +137,7 @@ const userOrder = ` ORDER BY
 	lower(u.display_name), u.id`
 
 // userWhere is the filter of ListUsers; an empty parameter does not filter.
-const userWhere = ` WHERE ($1 = '' OR position(lower($1) IN lower(u.email)) > 0 OR position(lower($1) IN lower(u.display_name)) > 0)
+const userWhere = ` WHERE ($1 = '' OR position(lower($1) IN lower(u.email)) > 0 OR position(search_fold($1) IN search_fold(u.display_name)) > 0)
 	AND ($2 = '' OR lower(u.email) = lower($2))
 	AND ($3 = '' OR lower(u.username) = lower($3))
 	AND ($4 = '' OR u.external_id = $4)
@@ -663,7 +663,7 @@ type DirectoryEntry struct {
 const directorySize = 20
 
 // The lists of a field for people. Typed text finds a person when each typed word is the start
-// of a word of the name (NAV-121), through users_name_words_idx, and a group by the words of
+// of a word of the name (NAV-121), through users_name_other_words_idx, and a group by the words of
 // its name; groups are few, so their names are read whole. Text with an @ is the start of an
 // address, read from every person, which is paid only by whoever types one. On 20,000 people
 // the old read of every name and address took 38 ms a search; names now take a few (spec 086).
@@ -674,12 +674,12 @@ const (
 		UNION ALL
 		(SELECT 'group', id, name, '' FROM groups ORDER BY lower(name) LIMIT $1)`
 	directoryNames = `(SELECT 'user', u.id, u.display_name, u.email FROM users u
-			WHERE to_tsvector('simple', u.display_name) @@ to_tsquery('simple', $1)
+			WHERE search_vector(u.display_name) @@ to_tsquery('simple', $1)
 			  AND u.status = 'active' AND u.type NOT IN ('service', 'example') AND u.anonymised_at IS NULL
 			ORDER BY lower(u.display_name) LIMIT $2)
 		UNION ALL
 		(SELECT 'group', g.id, g.name, '' FROM groups g
-			WHERE to_tsvector('simple', g.name) @@ to_tsquery('simple', $1)
+			WHERE search_vector(g.name) @@ to_tsquery('simple', $1)
 			ORDER BY lower(g.name) LIMIT $2)`
 	directoryAddress = `SELECT 'user', id, display_name, email FROM users
 		WHERE lower(email) LIKE $1 AND status = 'active' AND type NOT IN ('service', 'example') AND anonymised_at IS NULL
@@ -727,7 +727,7 @@ func (s *Service) PeopleByNameFor(ctx context.Context, q db.Querier, viewer uuid
 	}
 	return collectEntries(q.Query(ctx, `SELECT 'user', id, display_name, email FROM users
 		WHERE perm_has_global($3, $4)
-		  AND to_tsvector('simple', display_name) @@ to_tsquery('simple', $1)
+		  AND search_vector(display_name) @@ to_tsquery('simple', $1)
 		  AND status = 'active' AND type NOT IN ('service', 'example') AND anonymised_at IS NULL
 		ORDER BY lower(display_name) LIMIT $2`, words, limit, viewer, PermViewProfiles))
 }

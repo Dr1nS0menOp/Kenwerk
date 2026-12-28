@@ -1065,7 +1065,7 @@ mutate "a silent update reaches watchers" internal/notify/fanout.go \
 mutate "a stored mention keeps the name" internal/document/attrs.go \
   's.replace("out[\"kind\"] = MentionUser\n\t}\n\treturn nil", "out[\"kind\"] = MentionUser\n\t}\n\tout[\"label\"] = in[\"label\"]\n\treturn nil")' $app -run TestAMentionStoresTheIdAndNeverTheName
 mutate "search does not find a mentioned person" internal/search/words.go \
-  's.replace("WHERE (x.tsv || n.tsv) @@ to_tsquery", "WHERE x.tsv @@ to_tsquery")' $app -run TestAMentionStoresTheIdAndNeverTheName
+  's.replace("WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@", "WHERE COALESCE(x.other_words, x.tsv) @@")' $app -run TestAMentionStoresTheIdAndNeverTheName
 mutate "an unpublished sentence reaches readers" internal/comments/comments.go \
   's.replace("if reachedReaders(t.anchor, doc) {", "if t.id != uuid.Nil || reachedReaders(t.anchor, doc) {")' $app -run TestInlineThreadsResolveAndStayWithEditorsUntilPublishing
 mutate "a reaction changes an archived space" internal/permissions/evaluate.go \
@@ -2467,9 +2467,9 @@ mutate "the reach of a person counts pages of others" internal/identity/lifecycl
 mutate "a good login ends the count of its whole address" internal/httpapi/login_limits.go \
   's.replace("\tif failures[keys.accountAtAddress] == 0 {\n\t\treturn nil\n\t}\n\treturn s.deps.Identity.ForgetLoginFailures(ctx, keys.accountAtAddress)", "\treturn s.deps.Identity.ForgetLoginFailures(ctx, keys.address)")' $app -run '^TestOwnGoodLoginsDoNotBuyGuessesOnAnyNode$'
 mutate "a word asks for no other forms" internal/search/forms.go \
-  's.replace("\tall := forms(strings.ToLower(word))", "\tall := []string{strings.ToLower(word)}")' $app -run TestSearchFindsWordFormsAndKeepsTheExactTitleFirst
+  's.replace("\tbase := stem(word)\n", "\tif word != \"\" {\n\t\treturn []string{word}\n\t}\n\tbase := stem(word)\n")' $app -run TestSearchFindsWordFormsAndKeepsTheExactTitleFirst
 mutate "quotes ask for other forms too" internal/search/language.go \
-  's.replace("parts = append(parts, p.exactTerm(word))", "parts = append(parts, p.term(word))")' $app -run TestSearchFindsWordFormsAndKeepsTheExactTitleFirst
+  's.replace("parts = append(parts, p.exactTerm(word))", "parts = append(parts, p.term(word))").replace("return spelling.Phrase(taken, p.weight)", "return strings.Join(plainTerms(taken, p.weight), \" & \")")' $app -run TestSearchFindsWordFormsAndKeepsTheExactTitleFirst
 mutate "the Files screen ignores the name" internal/attachments/versions.go \
   's.replace("`+fileNameWords+`", "true")' $app -run TestTheFilesScreenFiltersAndOffersOnlyWhatMayBeSeen
 
@@ -3027,7 +3027,7 @@ mutate "a branch moves into a full space" internal/attachments/attachments.go \
 mutate "saving as a template makes the template before the refusal" internal/templates/templates.go \
   's.replace("s.pages.RequireRoomForFiles(ctx, pageID, detail.SpaceID)", "error(nil)")' $app -run TestEveryWayThatCopiesFilesIntoAFullSpaceIsRefusedWhole
 mutate "the Files screen ignores a name long enough for near matches" internal/attachments/versions.go \
-  's.replace("` AND (` + fileNameWords + ` OR ` + pastWords(f.Name, \"$9\", \"$10\") + `)` + filters", "filters")' $app -run TestTheFilesScreenFiltersAndOffersOnlyWhatMayBeSeen
+  's.replace("` AND (` + fileNameWords + ` OR ` + pastWords(f.Name, \"$10\", \"$11\") + `)` + filters", "filters")' $app -run TestTheFilesScreenFiltersAndOffersOnlyWhatMayBeSeen
 mutate "a dialog is told the files fit when they do not" internal/attachments/limits.go \
   's.replace("return !limited || size <= left, nil", "return !limited || size <= left || true, nil")' $app -run 'TestTheCopyDialogIsWarnedWhenTheFilesDoNotFit|TestABranchMovesIntoAFullSpaceOnlyWithRoomForItsFiles'
 mutate "an upgrade starts without pg_trgm" internal/app/upgrade.go \
@@ -3039,7 +3039,7 @@ mutate "two letters look for near titles" internal/search/words.go \
 mutate "four letters look for typos" internal/search/words.go \
   's.replace("minTypoRunes = 5", "minTypoRunes = 3")' $app -run TestTheNearestTitleComesFirstAndShortTypingFindsNoNearMatch
 mutate "near titles are sorted by date alone" internal/search/words.go \
-  's.replace("ORDER BY word_similarity(lower(@text), lower(w.title)) DESC, w.updated_at DESC", "ORDER BY w.updated_at DESC")' $app -run TestTheNearestTitleComesFirstAndShortTypingFindsNoNearMatch
+  's.replace("ORDER BY word_similarity(@folded, search_fold(w.title)) DESC, w.updated_at DESC", "ORDER BY w.updated_at DESC")' $app -run TestTheNearestTitleComesFirstAndShortTypingFindsNoNearMatch
 mutate "a title that holds the typed text is not found" internal/search/words.go \
   's.replace("if err := p.addAll(ctx, p.sql.titles, containsTier); err != nil {", "if err := error(nil); err != nil {")' $app -run TestTitlesThatHoldTheTypedTextOrANearWordComeAfterTheWords
 mutate "a typo in a title stands before a word in the text" internal/search/words.go \
@@ -3050,7 +3050,7 @@ mutate "the typo threshold lets other words through" internal/search/words.go \
 mutate "the index of words is asked again for every page" internal/search/words.go \
   's.replace("WITH h AS MATERIALIZED (", "WITH h AS NOT MATERIALIZED (")' ./internal/search/ -run '^TestTheIndexOfWordsIsAskedOnceWhateverTheStatistics$'
 mutate "the Files screen orders names by date alone" internal/attachments/versions.go \
-  's.replace("ORDER BY ` + fileNameWords + ` DESC, ` + nearNameOrder", "ORDER BY a.updated_at DESC, ` + nearNameOrder")' $app -run TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen
+  's.replace("ORDER BY ` + fileNameWords + ` DESC, ` + asTypedFirst", "ORDER BY a.updated_at DESC, ` + asTypedFirst")' $app -run TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen
 mutate "the box finds no near file names" internal/attachments/attachments.go \
   's.replace("len(found) >= limit || !search.NearLength(text)", "len(found) >= 0")' $app -run TestAFileNameIsFoundTheSameWayInTheBoxAndOnTheFilesScreen
 mutate_web "a floating bar shows in a code block" src/components/editor/floating-bars.tsx \
@@ -5108,7 +5108,7 @@ mutate "the People tab lists people out of reach" internal/people/people.go \
 mutate "a field finds a part inside an address" internal/identity/names.go \
   's.replace("return escaped + \"%\"", "return \"%\" + escaped + \"%\"")' $app -run '^TestPeopleFieldsFindTheStartOfAnyWordOfAName$'
 mutate "a field finds only whole words" internal/identity/names.go \
-  's.replace("terms[i] = \"\x27\" + w + \"\x27:*\"", "terms[i] = \"\x27\" + w + \"\x27\"")' ./internal/identity/ -run '^TestNameWordsAreStartsOfWords$'
+  's.replace("spelling.Ask{Prefix: true}", "spelling.Ask{}")' ./internal/identity/ -run '^TestNameWordsAreStartsOfWords$'
 mutate_web "the Tasks tab asks for the filters of pages" src/views/search.tsx \
   's.replace("for (const key of [\x27q\x27, \x27space_id\x27, \x27archived\x27]) {", "for (const key of [...address.keys()]) {")' src/views/search.test.ts
 # Spec 087, wave SR3: search reads the words a reader sees, and the pass that brings old entries
@@ -10666,6 +10666,39 @@ mutate "a text put over the shared one does not name whose accepted words it hol
   's.replace("slices.Concat(h.Decisions.Accept, slices.Collect(maps.Keys(h.mine)))", "h.Decisions.Accept")' $app -run '^TestATextPutOverAcceptedWordsNamesOnlyWhoseWordsItHolds$'
 mutate "a later version names people whose accepted words are gone" internal/pages/share_proposals.go \
   's.replace("return collab.NameAuthors(ctx, tx, h.pageID, version, people)", "return collab.NameAuthors(ctx, tx, h.pageID, version, people[1:])")' $app -run '^TestAcceptedWordsThatAreGoneAreNamedOnNoLaterVersion$'
+# Wave FX55: words with and without accents, and words inside text without spaces.
+mutate "a word is asked for with its accents only" internal/spelling/fold.go \
+  's.replace("return lettersFor.Replace(norm.NFC.String(bare))", "return norm.NFC.String(bare)")' ./internal/spelling/ -run '^TestAWordWithoutItsAccents$'
+mutate "the made spelling of a word is not asked for" internal/spelling/term.go \
+  's.replace("all = append(all, otherMark+form)", "_ = form")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
+mutate "a word in quotes finds another spelling" internal/spelling/term.go \
+  's.replace("if ask.AsTyped {\n\t\treturn quoted", "if ask.AsTyped \x26\x26 word == \"\" {\n\t\treturn quoted")' $app -run '^TestQuotesAndTheSyntaxKeepTheirMeaningWithAccents$'
+mutate "a run of signs is taken for one word" internal/spelling/term.go \
+  's.replace("if r.unspaced {", "if r.text == \"\" {")' $app -run '^TestAWordInsideASentenceWithoutSpacesIsFound$'
+mutate "a run before another word in quotes may go on" internal/spelling/term.go \
+  's.replace(", more: i \x3c len(words)-1}", "}")' ./internal/spelling/ -run '^TestAPhraseAsksForItsWordsNextToEachOther$'
+mutate "a long run asks for a pair for every sign" internal/spelling/term.go \
+  's.replace("if len(signs) \x3e maxPairs {", "if len(signs) \x3c 0 {")' ./internal/spelling/ -run '^TestALongRunOfSignsAsksForABoundedNumberOfPairs$'
+mutate "a word in quotes is marked in another spelling" internal/spelling/mark.go \
+  's.replace("if !s.Ask.AsTyped {", "if true {")' ./internal/spelling/ -run '^TestMarksStandAroundTheWordAsItIsWritten$'
+mutate "a word with other accents stands before the word as typed" internal/search/words.go \
+  's.replace("if err := p.addAll(ctx, p.sql.titles, title); err != nil {\n\t\treturn err\n\t}\n\tif err := p.addAll(ctx, p.sql.titles, otherTitle)", "if err := p.addAll(ctx, p.sql.titles, otherTitle); err != nil {\n\t\treturn err\n\t}\n\tif err := p.addAll(ctx, p.sql.titles, title)")' $app -run '^TestAWordAsTypedStandsBeforeTheSameWordWithOtherAccents$'
+mutate "NOT leaves out the word as typed only" internal/search/words.go \
+  's.replace("if t.asTyped \x26\x26 s.negated {", "if false {")' $app -run '^TestQuotesAndTheSyntaxKeepTheirMeaningWithAccents$'
+mutate "a title in another spelling skips the rule on the row" internal/search/words.go \
+  's.replace("JOIN (SELECT v.page_id FROM perm_visible_pages(@user, @credential) v WHERE v.page_id = ANY(@ids)) v ON v.page_id = o.id", "").replace("where := t.match + notHidden", "where := t.match")' $app -run '^TestAPageHiddenFromAReaderIsNotFoundByAnotherSpelling$'
+mutate "a page that has no other spellings yet is not found" internal/search/words.go \
+  's.replace("` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`", "` OR (` + others + ` IS NOT NULL AND ` + words + ` @@ ` + matchesWide + `))`")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
+mutate "the pass leaves the other spellings of a text out" internal/pages/search_text.go \
+  's.replace("search.RefreshSpellings(ctx, tx, ids)", "error(nil)")' $app -run '^TestThePassGivesOlderEntriesTheirOtherSpellings$'
+mutate "the database keeps the letters that stand for two" internal/db/migrations/0146_search_spellings.sql \
+  's.replace("\x27ß\x27, \x27ss\x27", "\x27ß\x27, \x27ß\x27")' ./internal/spelling/ -run '^TestTheDatabaseFoldsAsWeDo$'
+mutate "the database splits no Korean" internal/db/migrations/0146_search_spellings.sql \
+  's.replaceAll("\\uac00-\\ud7a3", "")' ./internal/spelling/ -run '^TestTheDatabaseSplitsAsWeDo$'
+mutate "a page with too many words cannot be saved" internal/db/migrations/0146_search_spellings.sql \
+  's.replace("EXCEPTION WHEN program_limit_exceeded THEN\n    RETURN NULL;\n", "")' ./internal/spelling/ -run '^TestAPageWithTooManyWordsKeepsItsWordsAsWritten$'
+mutate "an excerpt shows the start of the text instead of the word" internal/db/migrations/0146_search_spellings.sql \
+  's.replace("ELSE regexp_instr(t, finder, 1, 1, 0, \x27i\x27) END", "ELSE 0 END")' ./internal/spelling/ -run '^TestAnExcerptShowsThePartWithAnotherSpelling$'
 # Wave FX57: what an action came through, and answers that say what is wrong.
 mutate "the log of a space tells the name of another person's token" internal/identity/via_names.go \
   's.replace("via != nil \x26\x26 via.Kind != audit.ViaGrant \x26\x26", "false \x26\x26")' $app -run '^TestTheLogOfASpaceKeepsTheNameOfAnotherPersonsToken$'

@@ -144,7 +144,7 @@ func (s *Service) ListSpace(ctx context.Context, c identity.Caller, spaceID uuid
 		LEFT JOIN comments m ON t.object_type = 'comment' AND m.id = t.object_id
 		LEFT JOIN perm_hidden_pages($4) h ON h.page_id = COALESCE(a.page_id, m.page_id, t.object_id)
 		WHERE t.space_id = $1 AND t.object_type <> 'space'
-		  AND ($2 = '' OR (h.page_id IS NULL AND position(lower($2) IN lower(t.title)) > 0))
+		  AND ($2 = '' OR (h.page_id IS NULL AND position(search_fold($2) IN search_fold(t.title)) > 0))
 		ORDER BY CASE WHEN $3 = 'title' THEN lower(CASE WHEN h.page_id IS NULL THEN t.title ELSE '' END) END,
 			t.deleted_at DESC LIMIT 500`, spaceID, text, sort, c.UserID)
 	if err != nil {

@@ -36,8 +36,7 @@ const singlePage = `SELECT EXISTS (SELECT 1 FROM (SELECT $2::text) AS q(query)
 	JOIN search_documents d ON d.page_id = $18
 	JOIN pages p ON p.id = d.page_id AND p.status = 'published'
 	JOIN (SELECT v.page_id FROM perm_visible_pages($1, $17) v WHERE v.page_id = $18) v ON v.page_id = p.id
-	JOIN spaces s ON s.id = p.space_id` + searchConditions + `
-	  AND ($2 = '' OR d.tsv @@ to_tsquery('simple', $2)))`
+	JOIN spaces s ON s.id = p.space_id` + searchConditions + holdsWords + `)`
 
 // Matches says whether the page is among the results of the query for this person, who sees only
 // what the permission rule lets them see: the answer for a page they may not see is no. It uses a
