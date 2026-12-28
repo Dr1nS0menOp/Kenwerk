@@ -117,7 +117,7 @@ func Fingerprint(text document.Node, ids []uuid.UUID) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	surroundings, err := document.Surroundings(checked)
+	surroundings, err := document.Surroundings(checked, ids)
 	if err != nil {
 		return nil, err
 	}

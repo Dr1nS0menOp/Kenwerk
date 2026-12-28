@@ -236,3 +236,15 @@ func TestADecisionEndsWithTheConnectionThatAskedForIt(t *testing.T) {
 	}
 	i.wantState(proposalID(2), "open")
 }
+
+// A person whose twenty requests all wait is refused before the text of the page is read, which can be long.
+func TestTheLimitOfWaitingRequestsComesBeforeTheTextOfThePage(t *testing.T) {
+	p := sharedTwo(t)
+	assistant, _ := p.asksToAccept(p.e)
+	for range 19 {
+		p.e.ask(assistant, "POST", decisionsPath(p.page), `{"accept":["`+proposalID(1)+`"]}`)
+	}
+	p.e.sql(`UPDATE page_proposal_texts SET document = '"no text"' WHERE page_id = $1`, p.page) // reading it fails
+	status, out := p.e.bearer("POST", decisionsPath(p.page), assistant, `{"accept":["`+proposalID(1)+`"]}`)
+	wantRefusal(t, status, out, http.StatusTooManyRequests, "too_many_pending_actions")
+}
