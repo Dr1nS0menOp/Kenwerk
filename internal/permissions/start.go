@@ -27,35 +27,63 @@ func WriterPermissions() []string {
 	return out
 }
 
-// CopyWriterGrants gives a new draft space the grants of a space whose subjects hold one of the
-// writer permissions, each subject with exactly the permissions it holds there, inside tx and
-// with no check: the caller has checked the rights to start the draft space (PUB-1302). It
-// returns how many subjects it gave grants.
-func CopyWriterGrants(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) (int, error) {
-	rows, err := tx.Query(ctx, "SELECT subject_type, subject_id, permission FROM space_grants WHERE space_id = $1", from)
+// holdRights keeps who holds which role in a space, and what those roles hold, as they are until tx ends. It
+// waits for a change of them that is under way, so what tx reads next is what that change left. The rows come
+// in the order in which they lie in the table, as a statement that takes all the roles of one subject finds
+// them.
+func holdRights(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM role_assignments a JOIN roles r ON r.id = a.role_id
+		WHERE a.space_id = $1 ORDER BY a.ctid FOR SHARE`, spaceID)
+	return err
+}
+
+// heldRoles are the roles of one subject in a space and the permissions they add up to.
+type heldRoles struct {
+	roles []uuid.UUID
+	perms []string
+}
+
+func rolesIn(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) (map[Subject]heldRoles, error) {
+	rows, err := tx.Query(ctx, `SELECT a.subject_type, a.subject_id, a.role_id, r.permissions
+		FROM role_assignments a JOIN roles r ON r.id = a.role_id WHERE a.space_id = $1`, spaceID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	grants, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Grant, error) {
-		var g Grant
-		err := r.Scan(&g.Subject.Type, &g.Subject.ID, &g.Permission)
-		return g, err
+	out := map[Subject]heldRoles{}
+	var sub Subject
+	var role uuid.UUID
+	var perms []string
+	_, err = pgx.ForEachRow(rows, []any{&sub.Type, &sub.ID, &role, &perms}, func() error {
+		h := out[sub]
+		out[sub] = heldRoles{roles: append(h.roles, role), perms: append(h.perms, perms...)}
+		return nil
 	})
-	if err != nil {
+	return out, err
+}
+
+// CopyWriterGrants gives a new draft space the grants of a space whose subjects hold one of the
+// writer permissions, each subject with exactly the roles it holds there, inside tx and
+// with no check: the caller has checked the rights to start the draft space (PUB-1302). It
+// returns how many subjects it gave grants. A change of rights that is under way comes first, so someone who
+// stops being a writer meanwhile gets nothing in the draft space.
+//
+// It makes no role. That takes a lock which someone who changes rights in this space can hold while waiting
+// for the rows held here, and which would keep every other new role waiting until a long start ends.
+func CopyWriterGrants(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) (int, error) {
+	if err := holdRights(ctx, tx, from); err != nil {
 		return 0, err
 	}
-	held := map[Subject][]string{}
-	for _, g := range grants {
-		held[g.Subject] = append(held[g.Subject], g.Permission)
+	held, err := rolesIn(ctx, tx, from)
+	if err != nil {
+		return 0, err
 	}
 	writing := WriterPermissions()
 	copied := 0
-	for sub, perms := range held {
-		if !slices.ContainsFunc(perms, func(p string) bool { return slices.Contains(writing, p) }) {
+	for sub, h := range held {
+		if !slices.ContainsFunc(h.perms, func(p string) bool { return slices.Contains(writing, p) }) {
 			continue
 		}
-		slices.Sort(perms)
-		if _, err := tx.Exec(ctx, "SELECT rbac_set_exact($1, $2, $3, $4::text[])", to, sub.Type, sub.ID, perms); err != nil {
+		if err := replaceAssignments(ctx, tx, &to, sub, h.roles); err != nil {
 			return copied, err
 		}
 		copied++
