@@ -7,9 +7,10 @@ describe('the kind of a page in a list (NAV-156)', () => {
     expect(pageKindOf({ kind: 'page', home: true })).toBe('home');
   });
   it('shows the kinds it knows', () => {
-    expect(['post', 'database', 'folder', 'link'].map((kind) => pageKindOf({ kind }))).toEqual([
+    expect(['post', 'database', 'whiteboard', 'folder', 'link'].map((kind) => pageKindOf({ kind }))).toEqual([
       'post',
       'database',
+      'whiteboard',
       'folder',
       'link',
     ]);
