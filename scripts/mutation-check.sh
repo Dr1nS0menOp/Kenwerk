@@ -5892,6 +5892,10 @@ mutate "a site comes back after a person withdrew it" internal/sites/build.go \
   's.replace("withdrawn_at = now(), build_requested = NULL", "withdrawn_at = now()")' $app -run '^TestASiteThatAPersonWithdrewIsNotBuiltAgain$'
 mutate "a page that a review withdraws by time stays public" internal/sites/rule.go \
   's.replace("\"page.review_ended\", ", "")' $app -run '^TestAPageThatAReviewWithdrawsByTimeLeavesTheSiteAndItsLink$'
+mutate "a file deleted for good stays under a link of the previous release" internal/sites/rule.go \
+  's.replace("AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named", "AND false AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
+mutate "a public link keeps no list of its files" internal/sites/links.go \
+  's.replace("hashOfToken(token), c.UserID, l.files)", "hashOfToken(token), c.UserID, map[uuid.UUID]int{})")' $app -run '^TestTheNextCheckFindsAFileThatWasDeletedForGood$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
@@ -5901,7 +5905,7 @@ mutate "the clean-up of public links takes the live ones" internal/sites/links.g
 mutate "a link of the previous release is known by its hash alone" internal/sites/links.go \
   's.replace("COALESCE(token_hash, sha256(convert_to(token, \x27UTF8\x27)))", "token_hash")' $app -run '^TestALinkOfThePreviousReleaseKeepsWorking$'
 mutate "a public link is kept under another hash than its address" internal/sites/links.go \
-  's.replace("hashOfToken(token), c.UserID)", "hashOfToken(\"\"), c.UserID)")' $app -run '^TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash$'
+  's.replace("hashOfToken(token), c.UserID, l.files)", "hashOfToken(\"\"), c.UserID, l.files)")' $app -run '^TestThePublicAddressOfALinkIsShownOnceAndKeptAsAHash$'
 # Spec 110, wave RL1: limits on requests, and failed logins counted for every node.
 mutate "a session has no limit" internal/httpapi/person_limits.go \
   's.replace("case !s.personLimits.sessions.allow(p.User.ID.String()):", "case false:")' $httpapi -run '^TestEverySessionOfAPersonCountsTowardsOneLimit$'
