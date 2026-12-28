@@ -108,7 +108,11 @@ const trashAndBack = "the trash and back"
 
 // trashedAndBack moves the page to the trash and restores it.
 func (i installation) trashedAndBack() (int, string) {
-	if status, out := i.owner.do("DELETE", "/api/v1/pages/"+i.page, nil); status >= http.StatusBadRequest {
+	status, out := i.owner.do("DELETE", "/api/v1/pages/"+i.page, nil)
+	for tries := 0; strings.Contains(out, `"code":"page_moved"`) && tries < 20; tries++ {
+		status, out = i.owner.do("DELETE", "/api/v1/pages/"+i.page, nil) // a move beside it asks to try again
+	}
+	if status >= http.StatusBadRequest {
 		return status, out
 	}
 	var item string
