@@ -3,7 +3,9 @@
 package proposals
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"slices"
 
 	"github.com/google/uuid"
@@ -37,6 +39,10 @@ type Request struct {
 	All List
 	// AuthorID narrows All to the proposals of one person; uuid.Nil takes everyone's.
 	AuthorID uuid.UUID
+	// Seen is the Fingerprint of the proposals as the person who approved the request could see them. It
+	// is nil for a request that nobody approves, which decides about the words of now. A request
+	// that was approved and kept none has an empty one, which fits no text (D122).
+	Seen []byte
 }
 
 // Check refuses a request that names nothing, or has lists no request may have.
@@ -95,9 +101,55 @@ func (d Decisions) Resolve(text document.Node) document.Node {
 	return document.Decide(text, func(id string) document.Outcome { return outcomes[id] })
 }
 
-// In gives what a request decides in a text that holds the given proposals: ids in place of "all", and
-// a refusal when one it names cannot be decided there. It is empty when "all" names nothing.
-func (r Request) In(ctx context.Context, q db.Querier, pageID, caller uuid.UUID, held []document.Proposal) (Decisions, error) {
+// Fingerprint says in which words a text holds the named proposals. It is the same for the same words,
+// whatever else of the text changed, and tells nothing of them. The working gate writes a text one way
+// first: the editing service keeps it as the browsers wrote it.
+func Fingerprint(text document.Node, ids []uuid.UUID) ([]byte, error) {
+	raw, err := document.Marshal(text)
+	if err != nil {
+		return nil, err
+	}
+	checked, err := document.NormalizeWorking(raw)
+	if err != nil {
+		return nil, err
+	}
+	wordings, err := document.Wordings(checked)
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	for _, id := range ids {
+		h.Write(id[:])
+		h.Write([]byte(wordings[id])) // nothing for a proposal the text does not hold
+		h.Write([]byte{0})
+	}
+	return h.Sum(nil), nil
+}
+
+// ChangedSinceAsked answers an approved request about proposals whose words changed since it was asked.
+func ChangedSinceAsked() error {
+	return apperr.Conflict("proposals_changed", "The words of a proposal changed since this was asked, so nothing changed. Read the proposals again, then ask again.")
+}
+
+// requireSeen refuses a request that a person approved for other words than the text holds now.
+func (r Request) requireSeen(text document.Node, d Decisions) error {
+	if r.Seen == nil {
+		return nil
+	}
+	now, err := Fingerprint(text, d.IDs())
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, r.Seen) {
+		return ChangedSinceAsked()
+	}
+	return nil
+}
+
+// In gives what a request decides in a text: ids in place of "all", and a refusal when one it names
+// cannot be decided there, or has other words than were approved. It is empty when "all" names nothing.
+func (r Request) In(ctx context.Context, q db.Querier, pageID, caller uuid.UUID, text document.Node) (Decisions, error) {
+	held := document.Proposals(text)
 	standings, err := Standings(ctx, q, pageID, slices.Concat(r.IDs(), IDsOf(held)))
 	if err != nil {
 		return Decisions{}, err
@@ -106,7 +158,10 @@ func (r Request) In(ctx context.Context, q db.Querier, pageID, caller uuid.UUID,
 	if err != nil {
 		return Decisions{}, err
 	}
-	return d, checkHeld(d, caller, held, standings)
+	if err := checkHeld(d, caller, held, standings); err != nil {
+		return Decisions{}, err
+	}
+	return d, r.requireSeen(text, d)
 }
 
 // named gives the decisions of a request with "all" as ids: what the text holds and the index says is

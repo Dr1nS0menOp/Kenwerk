@@ -67,6 +67,7 @@ func (s *Server) principalOfRun(ctx context.Context, approver *identity.Principa
 func (s *Server) runInner(outer *http.Request, principal *identity.Principal, a pending.Action, confirmed bool) (int, string, []byte, bool) {
 	ctx := context.WithValue(outer.Context(), ctxPrincipal, principal)
 	ctx = permissions.WithCredentialSpaces(ctx, principal.User.ID, a.Spaces)
+	ctx = context.WithValue(ctx, ctxWordsSeen, a.Words)
 	if confirmed {
 		ctx = withSecondFactorConfirmed(ctx)
 	}

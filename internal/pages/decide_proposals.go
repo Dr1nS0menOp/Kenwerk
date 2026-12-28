@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/proposals"
@@ -68,7 +67,7 @@ func (s *Service) decideShared(ctx context.Context, tx pgx.Tx, c identity.Caller
 	if err != nil {
 		return nil, err
 	}
-	if h.Decisions, err = r.In(ctx, tx, id, c.UserID, document.Proposals(text)); err != nil || h.Decisions.Empty() {
+	if h.Decisions, err = r.In(ctx, tx, id, c.UserID, text); err != nil || h.Decisions.Empty() {
 		return h, err
 	}
 	if h.working, err = h.Decisions.Apply(text); err != nil {
