@@ -507,13 +507,13 @@ There is no warning when a person opens an item: the product owner chose the war
 | Opening an item (making a token) | Reading | 31 | 3 (token, session of the file, audit) |
 | `CheckFileInfo` | Reading | 13 | 1 at the first call of a token (who took part) |
 | `GetFile` | Places of its own (D43) | 11, plus the file from storage | 0 |
-| `PutFile` | Places of its own (D43) | 78: every check runs before the body and again in the transaction, and the version goes through the same save as an upload | those of an upload, plus the row of the version, the date of the item and 1 audit event |
+| `PutFile` | Places of its own (D43) | 78: every check runs before the body and again in the transaction, and the version goes through the same save as an upload. 73 when it replaces the version before (D50), with the virus scanner on or off | those of an upload, plus the row of the version, the date of the item and 1 audit event |
 | Lock calls | Saving | 21 | 1 |
 | A refused call | Reading | at most those of `CheckFileInfo` | 1 audit event, at most 10 a minute per node for each person and 10 for all callers without a token, plus one that counts the rest (D38) |
 | Worker: engine check | Background | 1 | 1 (`helper_health`) |
 | Worker: text for search | Background | 2 | 1 |
 
-The numbers for the engine's calls were measured in OF2, transaction statements included, and `TestTheCallsOfTheEngineKeepToTheirNumberOfQueries` holds them. They do not grow with the people in a session. At the home-mode ceiling (20 people in 10 documents), with an autosave every few minutes per document (OF0: one about 28 seconds after typing stops, and by default at most one in 300 seconds), that is a few queries per second: a rounding error beside the measured capacity, and inside the 4x room. OF7 proves it with a load test and adds the routes to `internal/app/query_budget_test.go`.
+The numbers for the engine's calls were measured in OF2, transaction statements included, and `TestTheCallsOfTheEngineKeepToTheirNumberOfQueries` and `TestASaveThatReplacesAVersionKeepsToItsNumberOfQueries` hold them. They do not grow with the people in a session. At the home-mode ceiling (20 people in 10 documents), with an autosave every few minutes per document (OF0: one about 28 seconds after typing stops, and by default at most one in 300 seconds), that is a few queries per second: a rounding error beside the measured capacity, and inside the 4x room. OF7 proves it with a load test and adds the routes to `internal/app/query_budget_test.go`.
 
 **The host** is the real cost (7.1). The engine's limits are a hard cap, so Kenwerk keeps its own share whatever the engine does.
 
