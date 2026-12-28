@@ -105,9 +105,11 @@ test.describe('the tabs of a rule', () => {
     await expect(table.getByRole('columnheader', { name: 'Rule' })).toHaveCount(0);
     await checkAccessibility(page);
 
+    // The newest run may still be under way, and then it has no steps to show yet.
     await table
-      .getByRole('button', { name: /Show the steps of run/ })
+      .getByRole('row', { name: /Done/ })
       .first()
+      .getByRole('button', { name: /Show the steps of run/ })
       .click();
     const steps = page.getByRole('table', { name: /Steps of run/ });
     await expect(steps).toBeVisible();
