@@ -226,6 +226,9 @@ func TestAcceptedWordsOfTheSharedDraftAreOfferedOnceTheServiceIsGone(t *testing.
 	if !strings.Contains(text, "word01") || !strings.Contains(text, "word02") {
 		t.Fatalf("the next person does not get the accepted words: %s", text)
 	}
+	if got := anna.ok("GET", sharedPath(i.page), nil); got["unpublished_words"] != true {
+		t.Fatalf("the text the service left has unpublished words: %v", got)
+	}
 	refused := i.refused(owner, sharing(1, 0, para("Mine.")), "proposals_conflict")
 	if got := refused.param("proposals", "unpublished"); got != "true" {
 		t.Fatalf("unpublished: %s", got)

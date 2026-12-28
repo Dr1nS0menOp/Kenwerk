@@ -682,7 +682,8 @@ type SharedProposals struct {
 	// AlsoTyped says that people also left proposals in the text they typed together, which this text
 	// does not hold. They come after these are decided.
 	AlsoTyped bool `json:"also_typed_together"`
-	// UnpublishedWords says that the text holds accepted words which no version has (D121).
+	// UnpublishedWords says that the text holds accepted words which no version has (D121), or, for a
+	// text the editing service left, any words that no version has.
 	UnpublishedWords bool `json:"unpublished_words"`
 }
 
@@ -708,7 +709,11 @@ func (s *Service) SharedProposals(ctx context.Context, c identity.Caller, id uui
 	if out.Document == nil {
 		return out, nil
 	}
-	if out.UnpublishedWords, err = HoldsUnpublished(ctx, s.pool, id, stored); err != nil {
+	words := stored // as it was shared: what was decided since is in the text people type together
+	if shared.leftBehind {
+		words = shared.SharedText
+	}
+	if out.UnpublishedWords, err = HoldsUnpublished(ctx, s.pool, id, words); err != nil {
 		return SharedProposals{}, err
 	}
 	out.Document, err = s.withNames(ctx, out.Document)
