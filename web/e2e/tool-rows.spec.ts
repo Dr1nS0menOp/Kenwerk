@@ -144,6 +144,26 @@ test('a page that a search hides leaves the selection of Content', async ({ page
   await expect(actions).toContainText('1 selected');
 });
 
+test('a list that is cut says so, and points to the search where there is one', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  // The server answers as with more accounts and groups than one answer holds.
+  for (const list of ['users', 'groups']) {
+    await page.route(new RegExp(`/api/v1/admin/${list}(\\?|$)`), async (route) => {
+      const answer = await route.fetch();
+      const body = (await answer.json()) as { total: number };
+      await route.fulfill({ response: answer, json: { ...body, total: 1000 } });
+    });
+  }
+  const made = await page.request.post('/api/v1/admin/groups', { data: { name: unique('Cut') } });
+  expect(made.ok()).toBeTruthy();
+  await page.goto('/admin/users');
+  await expect(
+    page.getByText(/^The first \d+ are shown\. Search or filter to find the others\.$/),
+  ).toBeVisible();
+  await checkAccessibility(page);
+  await page.goto('/admin/groups');
+  await expect(page.getByText(/^The first \d+ of 1000 are shown, in order of name\.$/)).toBeVisible();
+});
 test('Spaces are searched and filtered by the server', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const name = unique('Findable');
