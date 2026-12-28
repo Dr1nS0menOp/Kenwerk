@@ -531,6 +531,7 @@ How a request to decide behaves in the approval class (D49):
 | `409 proposal_closed` | An id in the request is no longer open; nothing is changed |
 | `409 version_conflict` | `base_version` is not the current version: read the page again |
 | `409 being_edited` | The server would have to change a shared draft that people are editing, or its text changed twice under the request |
+| `409 too_much_at_once` | Applying the decisions would keep the editing service from everybody else for too long (D120). Name fewer, or decide in the editor |
 | `409 not_in_the_text` | A named proposal is open, but not in the text people work on now (D116) |
 | `409 decisions_come_with_the_text` | A browser reports decisions where the editing service is not installed (D80) |
 | `429 too_many_requests` | More decisions by the server in a minute than a person may ask of heavy work |
