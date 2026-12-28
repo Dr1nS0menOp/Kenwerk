@@ -383,6 +383,16 @@
   background: none;
 }
 
+/* A browser takes an inline element for formatting, and puts text beside it, where the editor does
+   not look: next to the cursor of a colleague, or once the block is empty. The rest keeps every line
+   where a reader has it: an inline element takes the height and the baseline of the larger <pre>. */
+[contenteditable='true'] pre > code {
+  position: relative;
+  inset-block-start: var(--size-code-drop);
+  display: block;
+  line-height: var(--leading-outer);
+}
+
 .prose .code-lines {
   margin: 0;
   padding: var(--space-3) var(--space-2);

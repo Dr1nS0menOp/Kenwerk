@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: text lost in a code block (wave FX40)
+- When you emptied a code block with Backspace or Delete and typed on, the new text was on the screen but was not saved: publishing kept only what was there before. The same could happen while a colleague had their cursor in the block, and Backspace could then also take text from the paragraph above. The text is now saved, and stays in its block. This happened in Chromium, Firefox and WebKit
+- Upgrade impact: none
+
 ### Prepared: slides, documents and spreadsheets as items in a space (spec 126, wave OF2)
 - The server now knows office documents as items in the tree, with the permissions, trash, copy, move, search and versions of a page. Nothing of it can be seen or used yet: the part cannot be turned on until its screens and its editor are there, and every address of it answers "not found"
 - Assistants have four tools for these items: make one, read its words, list its versions and upload a version. They are offered only while the part is on, so not yet. For this, `GET /api/v1/me/credential` tells the token of an assistant which experimental parts with such tools are on
