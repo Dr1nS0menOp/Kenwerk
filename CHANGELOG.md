@@ -9,6 +9,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Sharing a page without a notification said that people were told. It now says that nobody was told
 - When an invitation by mail failed while sharing a page, sending again told everyone else a second time. Now only what failed is sent again
 - While giving someone a role in a space, a long name disappeared behind the choice of the role. The choice now takes the next line
+- The people of a space no longer make the screen scroll sideways on a phone
 - Upgrade impact: none
 
 ### Whiteboards can be changed through the API and MCP (spec 128, wave WB2)
