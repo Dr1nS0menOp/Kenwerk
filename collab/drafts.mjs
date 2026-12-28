@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import * as Y from 'yjs';
 import { documentJSON, notedBase } from './document.mjs';
-import { holdsText, replaceText } from './replace.mjs';
+import { TooMuchError, holdsText, replaceText } from './replace.mjs';
 import { NoAnswerError } from './store.mjs';
 
 /** The browsers take marks of these proposals off words that come back with one (D114). */
@@ -33,9 +33,11 @@ async function lockWithin(mutex, time) {
   return release;
 }
 
+/** Notes every proposal this decision ended, also when they are more than the note else keeps. */
 function noteEnded(meta, ended) {
   const noted = meta.get('ended');
-  meta.set('ended', [...new Set([...(Array.isArray(noted) ? noted : []), ...ended])].slice(-MAX_ENDED));
+  const all = [...new Set([...(Array.isArray(noted) ? noted : []), ...ended])];
+  meta.set('ended', all.slice(-Math.max(MAX_ENDED, ended.length)));
 }
 
 /** Notes where a text comes from that this document did not hold: the shared proposals of the page. */
@@ -51,11 +53,11 @@ function takeOver(document, { title, base }) {
 }
 
 /** Changes the document in one step, without planning a store. Answers whether it holds the text now. */
-function write(document, asked) {
+function write(document, asked, limits) {
   document.transact(
     () => {
       if (asked.base !== undefined) takeOver(document, asked);
-      replaceText(document, asked.document);
+      replaceText(document, asked.document, limits);
       noteEnded(document.getMap('meta'), asked.ended);
     },
     { source: 'local', skipStoreHooks: true },
@@ -63,7 +65,7 @@ function write(document, asked) {
   return holdsText(document, asked.document);
 }
 
-export function createDrafts({ hocuspocus, door, store, authors, times = TIMES }) {
+export function createDrafts({ hocuspocus, door, store, times, limits }) {
   const isEdited = (name) =>
     door.someoneIsOnTheirWay(name) ||
     hocuspocus.loadingDocuments.has(name) ||
@@ -74,10 +76,10 @@ export function createDrafts({ hocuspocus, door, store, authors, times = TIMES }
     return document;
   }
 
-  /** Lets go of a document. The server library keeps it in memory while a store of it is planned. */
+  /** Lets go of a document. Typing the API did not keep is only in memory, so that stays there. */
   async function letGo(document) {
     document.removeDirectConnection();
-    await hocuspocus.unloadDocument(document);
+    if (!store.hasUnsaved(document)) await hocuspocus.unloadDocument(document);
   }
 
   /** Takes a document that was given up out of memory, whatever is still planned for it. */
@@ -130,7 +132,7 @@ export function createDrafts({ hocuspocus, door, store, authors, times = TIMES }
 
   /** Stores what people typed and is not stored yet. Answers whether all of it is stored now. */
   async function storeRest(document) {
-    if (!authors.has(document.name)) return true;
+    if (!store.hasUnsaved(document)) return true;
     const payload = { instance: hocuspocus, document, documentName: document.name };
     try {
       return (await store.storeTyping(payload, { signal: AbortSignal.timeout(times.typing) })) === 'stored';
@@ -144,12 +146,20 @@ export function createDrafts({ hocuspocus, door, store, authors, times = TIMES }
   /** Runs while no store of the document does. */
   async function replaceAlone(document, asked) {
     const { name } = document;
-    if (!(await storeRest(document))) return 'failed';
+    const isStored = await storeRest(document);
+    // A refused text is no longer that of the page, although the API may have read it.
+    if (store.isRefused(document)) return 'changed';
+    if (!isStored) return 'failed';
     // From here to the request of the store nothing waits, so nobody comes in between.
     if (isEdited(name)) return 'being_edited';
-    if (authors.has(name) || markOf(document) !== asked.mark) return 'changed';
+    if (store.hasUnsaved(document) || markOf(document) !== asked.mark) return 'changed';
     store.giveUp(document);
-    if (!write(document, asked)) return 'failed';
+    try {
+      if (!write(document, asked, limits)) return 'failed';
+    } catch (error) {
+      if (error instanceof TooMuchError) return 'too_much';
+      throw error;
+    }
     return sendDecision(document, asked.decision);
   }
 

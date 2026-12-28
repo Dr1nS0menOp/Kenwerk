@@ -182,7 +182,7 @@ No table or column is needed. No lock is held while the API waits for the servic
 
 ### 4.4 A tab that returns with a decided proposal
 
-A tab that typed offline inside a proposal still marks those letters with its id. The index refuses a store that brings a decided id back in the name of someone who neither made it nor decided it (section 4.6, rule 4). So the replace also notes the ids it ended, from `ended`, in the meta map, at most the newest 500. The clean-up that every editor already runs on the shared text (`shared-clean.ts`) removes marks with those ids and keeps the words.
+A tab that typed offline inside a proposal still marks those letters with its id. The index refuses a store that brings a decided id back in the name of someone who neither made it nor decided it (section 4.6, rule 4). So the replace also notes the ids it ended, from `ended`, in the meta map: at most the newest 500, but always all of this decision. The clean-up that every editor already runs on the shared text (`shared-clean.ts`) removes marks with those ids and keeps the words.
 
 ## 5. The six cases of `POST /pages/{id}/proposals/decisions`
 
@@ -232,6 +232,7 @@ Three rules follow. The new paths take no lock on the page after the shared draf
 | `409 proposal_closed` | One named proposal is not open. Nothing changes |
 | `409 not_in_the_text` | Case 6 |
 | `409 being_edited` | Someone is connected, or the text changed twice under the request |
+| `409 too_much_at_once` | Applying the decisions is more work than the service does in one go |
 | `422 document_refused` | The result does not pass the gate |
 | `503 editing_service_unreachable` | Case 4, and `failed` |
 
@@ -247,7 +248,7 @@ Three rules follow. The new paths take no lock on the page after the shared draf
 
 **Audit and outbox.** `proposal.accepted`, `proposal.rejected`, `proposal.withdrawn` with `applied_by: "server"`, ids and counts, and the credential or approval in `via`; `proposal.decided` as now. When the server's decision took the place of one a browser had reported, the event says so with the number and the ids (`replaced_reports`), so the log explains why the earlier event does not match the outcome. Never any words. Logs hold ids and `logText` of errors.
 
-**Load budget.** Listing and `proposals/text`: at most 3 queries each. Deciding: at most 12 statements of the API, one read, one replace and one store, whatever the number of ids. Loading, reading and writing took about 0.3 s for 20,000 blocks, during which the service does nothing else, so that is the ceiling. A normal page is far below it. Nothing new runs when nobody decides. The commits hold the measured numbers.
+**Load budget.** Listing and `proposals/text`: at most 3 queries each. Deciding: at most 12 statements of the API, one read, one replace and one store, whatever the number of ids. While it reads and writes, the service does nothing else. The 0.3 s of section 3.2 was for 500 decisions; more changes in a large page took seconds. So a replace is bounded (D120): the old and the new text have at most 50,000 parts together, about 4,500 paragraphs of three pieces each, and the number of changes times those parts is at most 100 million, so 2,000 changes always fit. On a build server whose processors were all in use, the largest allowed ones held the service for 0.35 to 0.85 s, and refused ones for 0.3 to 0.7 s. When that server had several times more work than processors, a replace took about twice as long. A page of 300 paragraphs with 20 decisions takes 0.02 s. Nothing new runs when nobody decides. The commits hold the measured numbers.
 
 ## 8. Three pull requests
 

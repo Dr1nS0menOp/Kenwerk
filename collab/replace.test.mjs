@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as Y from 'yjs';
 import { documentJSON } from './document.mjs';
-import { holdsText, replaceText } from './replace.mjs';
+import { TooMuchError, holdsText, replaceText } from './replace.mjs';
 
 const cases = JSON.parse(
   readFileSync(new URL('../internal/document/testdata/proposals/cases.json', import.meta.url), 'utf8'),
@@ -182,9 +182,48 @@ test('a text that a decision cut from the same words over and over does not hold
   const doc = shared(page(...Array.from({ length: 5 }, () => paragraph(...pieces))));
   const asked = page(...Array.from({ length: 5 }, () => paragraph(`${'a'.repeat(1200)}b`)));
   const started = performance.now();
-  replace(doc, asked);
+  doc.transact(() => replaceText(doc, asked, { parts: Infinity, work: Infinity }));
   assert.equal(holdsText(doc, asked), true);
   assert.ok(performance.now() - started < 5_000);
+});
+
+test('every kind of change counts, and none is made beyond what is allowed', () => {
+  const bold = { type: 'bold' };
+  const heading = (attrs) => page(block('heading', [words('One')], attrs));
+  const changes = {
+    'a block goes': [page(paragraph('One.'), paragraph('Two.')), page(paragraph('One.'))],
+    'a block comes': [page(paragraph('One.')), page(paragraph('One.'), paragraph('Two.'))],
+    'a block is emptied': [page(paragraph('One.')), page({ type: 'paragraph' })],
+    'a piece goes': [page(paragraph('One', added(' two'))), page(paragraph('One'))],
+    'words go': [page(paragraph('One two')), page(paragraph('One'))],
+    'words come': [page(paragraph('One')), page(paragraph('One two'))],
+    'a mark comes': [page(paragraph('One')), page(paragraph(words('One', bold)))],
+    'a setting comes': [heading({}), heading({ level: 2 })],
+    'a setting goes': [heading({ level: 2 }), heading({})],
+  };
+  for (const [name, [from, to]] of Object.entries(changes)) {
+    const doc = shared(from);
+    const before = documentJSON(doc);
+    const asking = (work) => () => doc.transact(() => replaceText(doc, to, { parts: 1000, work }));
+    assert.throws(asking(0), TooMuchError, name);
+    assert.deepEqual(documentJSON(doc), before, name);
+    asking(1000)();
+    assert.equal(holdsText(doc, to), true, name);
+    asking(0)(); // nothing is left to change
+  }
+});
+
+test('a change counts for more in a document with more parts, and a document with too many is not begun', () => {
+  const numbered = (count, text) => page(...Array.from({ length: count }, (_, at) => paragraph(`${text} ${at}`)));
+  const oneChanged = (count) => page(paragraph('Other.'), ...numbered(count, 'Line').content.slice(1));
+  const fits = (count, limits) => {
+    const doc = shared(numbered(count, 'Line'));
+    replaceText(doc, oneChanged(count), limits);
+    return holdsText(doc, oneChanged(count));
+  };
+  assert.equal(fits(10, { parts: 1000, work: 1000 }), true);
+  assert.throws(() => fits(400, { parts: 10_000, work: 1000 }), TooMuchError);
+  assert.throws(() => fits(400, { parts: 1000, work: 1_000_000 }), TooMuchError);
 });
 
 /** Numbers that look random and are the same in every run. */

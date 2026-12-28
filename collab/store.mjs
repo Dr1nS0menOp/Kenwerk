@@ -2,7 +2,7 @@
 // Sends shared documents to the API, which keeps them. What people typed is tried again until it is
 // kept; a text with a decision of the server in it is sent once (spec 105, D106).
 import * as Y from 'yjs';
-import { storeNaming } from './authors.mjs';
+import { noteAuthor, storeNaming } from './authors.mjs';
 import { documentJSON, draftSnapshot, fitsTheStore, notedBase, storeWithSnapshot } from './document.mjs';
 import { NotStoredError, storeOrTryAgain } from './retry.mjs';
 
@@ -39,18 +39,43 @@ async function resultOf(res) {
 
 export function createStore(callAPI, authors) {
   const givenUp = new WeakSet();
+  const refused = new WeakSet();
+  /** Per document in memory: how often a browser changed it, and up to which change that is settled. */
+  const changes = new WeakMap();
+  const settled = new WeakMap();
   const put = (documentName, body, options) =>
     callAPI(`/documents/${documentName}`, { ...options, method: 'PUT', body: JSON.stringify(body) });
 
+  /** A browser changed the document for this person. */
+  function noteTyping(document, person) {
+    changes.set(document, (changes.get(document) ?? 0) + 1);
+    noteAuthor(authors, document.name, person);
+  }
+
+  /**
+   * Whether a browser changed this document since it was last kept or refused. The names in `authors`
+   * do not say so: they go by the name of the page, and outlive a document that left memory.
+   */
+  const hasUnsaved = (document) => (changes.get(document) ?? 0) > (settled.get(document) ?? 0);
+
+  /** The API does not take the text, now or later: only its last good state counts. */
+  function refuse(document, change) {
+    settled.set(document, change);
+    refused.add(document);
+    return 'refused';
+  }
+
   /**
    * Stores what people typed: `stored`, or `refused` when the API does not take the text. Any other
-   * failure throws, and the store is then tried again later. A document given up is `skipped`.
+   * failure throws, and the store is then tried again later. A document that was given up or holds
+   * nothing new is `skipped`: a store without writers would pause a live document.
    */
   async function storeTyping(payload, options) {
     const { documentName, document } = payload;
-    if (givenUp.has(document)) return 'skipped';
+    if (givenUp.has(document) || !hasUnsaved(document)) return 'skipped';
+    const change = changes.get(document);
     const state = Y.encodeStateAsUpdate(document);
-    if (!fitsTheStore(state)) return 'refused';
+    if (!fitsTheStore(state)) return refuse(document, change);
     let outcome = 'refused';
     const store = async (named) => {
       const send = (body) => put(documentName, body, options);
@@ -62,6 +87,8 @@ export function createStore(callAPI, authors) {
       return true;
     };
     await storeOrTryAgain(payload, () => storeNaming(authors, documentName, store));
+    if (outcome === 'refused') return refuse(document, change);
+    settled.set(document, change);
     return outcome;
   }
 
@@ -88,5 +115,13 @@ export function createStore(callAPI, authors) {
     givenUp.add(document);
   }
 
-  return { storeTyping, storeDecision, giveUp, isGivenUp: (document) => givenUp.has(document) };
+  return {
+    noteTyping,
+    hasUnsaved,
+    storeTyping,
+    storeDecision,
+    giveUp,
+    isGivenUp: (document) => givenUp.has(document),
+    isRefused: (document) => refused.has(document),
+  };
 }
