@@ -3,11 +3,13 @@
 package app_test
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func exists(t *testing.T, path string) bool {
@@ -108,5 +110,70 @@ func TestAnEarlierBuildOfAPurgedPageIsNotKept(t *testing.T) {
 	}
 	if !strings.Contains(s.live("welcome.html"), "welcome words") {
 		t.Error("the live build was touched")
+	}
+}
+
+func TestARebuildThatRunsOutOfTimeTakesTheSiteDownAndKeepsNobodyWaiting(t *testing.T) {
+	s := siteSetup(t)
+	other := s.owner.page(s.space, nil, "Other", "other words")
+	second := s.owner.ok("POST", "/api/v1/spaces/"+s.space+"/sites", map[string]any{"name": siteName})["id"].(string)
+	for _, site := range []string{second, s.site} {
+		s.site = site
+		s.choose(s.home, other)
+		s.publish()
+	}
+	s.owner.ok("PUT", "/api/v1/pages/"+s.home+"/public-link", map[string]any{})
+	s.deliver()
+	s.owner.restrict(s.home, "view", s.owner.id)
+
+	tx, _ := s.holder()
+	if _, err := tx.Exec(context.Background(), `LOCK TABLE file_quarantine IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	const handlerTime = 8 * time.Second // longer than what a rebuild leaves of it
+	ctx, cancel := context.WithTimeout(context.Background(), handlerTime)
+	defer cancel()
+	if err := s.app.Sites().Enforce(ctx); err != nil {
+		t.Errorf("Enforce: %v", err)
+	}
+	for _, site := range []string{second, s.site} {
+		s.site = site
+		if !strings.Contains(s.live("index.html"), "withdrawn") {
+			t.Errorf("site %s is not withdrawn: %q", site, s.live("index.html"))
+		}
+	}
+	if live, folders := s.openLinks(); live != 0 || folders != 0 {
+		t.Errorf("the public link is open: %d on record, %d folders", live, folders)
+	}
+	if ctx.Err() != nil {
+		t.Error("nothing of the time was left")
+	}
+}
+
+func TestASiteIsNotTakenDownBecauseTheProcessStops(t *testing.T) {
+	s := siteSetup(t)
+	other := s.owner.page(s.space, nil, "Other", "other words")
+	s.choose(s.home, other)
+	s.publish()
+	s.owner.restrict(s.home, "view", s.owner.id)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	tx, _ := s.holder()
+	if _, err := tx.Exec(ctx, `LOCK TABLE file_quarantine IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- s.app.Sites().Enforce(ctx) }()
+	s.waitForLockWaits(1)
+	stop()
+	if err := <-ended; err == nil {
+		t.Fatal("the event counts as handled")
+	}
+	if err := tx.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.deliver()
+	if s.live("welcome.html") != "" || !strings.Contains(s.live("other.html"), "other words") {
+		t.Fatal("the next try did not build the site again")
 	}
 }

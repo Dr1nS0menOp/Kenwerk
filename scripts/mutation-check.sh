@@ -5864,6 +5864,14 @@ mutate "the clean-up of links reaches the folder of another installation" intern
   's.replace("if own, err := s.ownsFolder(); err != nil || !own {", "if _, err := s.ownsFolder(); err != nil {")' $app -run '^TestTheFolderOfAnotherInstallationIsLeftAlone$'
 mutate "a site is built in the folder of another installation" internal/sites/owner.go \
   's.replace("if err != nil || own {", "if err != nil || own || !own {")' $app -run '^TestTheFolderOfAnotherInstallationIsLeftAlone$'
+mutate "the folder of a purged space stays public" internal/sites/rule.go \
+  's.replace("s.enforceLinks(ctx), s.removeOrphanSites(ctx)}", "s.enforceLinks(ctx)}")' $app -run '^TestNothingOfAPurgedSpaceStaysInTheFolderForSites$'
+mutate "a site that cannot be rebuilt in time stays public" internal/sites/golive.go \
+  's.replace("context.WithTimeout(context.WithoutCancel(ctx), repairTimeout)\n\tdefer cancel()\n\terr = s.withSite", "context.WithTimeout(ctx, 0)\n\tdefer cancel()\n\terr = s.withSite")' $app -run '^TestARebuildThatRunsOutOfTimeTakesTheSiteDownAndKeepsNobodyWaiting$'
+mutate "a slow site uses the time of the others" internal/sites/rule.go \
+  's.replace("context.WithTimeout(ctx, limit)", "context.WithTimeout(ctx, limit*100)")' $app -run '^TestARebuildThatRunsOutOfTimeTakesTheSiteDownAndKeepsNobodyWaiting$'
+mutate "a site is taken down because the process stops" internal/sites/rule.go \
+  's.replace("if errors.Is(ctx.Err(), context.Canceled) {", "if false {")' $app -run '^TestASiteIsNotTakenDownBecauseTheProcessStops$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \

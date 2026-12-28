@@ -9,6 +9,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - When a process ends halfway through such a step, the next check brings the site back to what is on record
 - When a page closes while its public link is being made, the link is not made, and the dialog says that the page has a restriction or is not published
 - The folder of a site goes when its space is deleted for good, and an earlier build goes when a page in it is deleted for good
+- A site that cannot be built again in time without a page that closed is taken down, and does not keep other sites and links waiting
 - The folder for public sites belongs to one installation. A file in it, `.kenwerk-installation`, says which. Another installation builds and removes nothing there, and says so
 - Upgrade impact: the first installation that starts with this release takes the folder in `KENWERK_PUBLISH_DIR`, and removes sites and links in it that it does not know. When two installations share it, give each a folder of its own first
 

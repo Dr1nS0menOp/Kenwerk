@@ -28,6 +28,16 @@ var eventsThatCanHide = []string{"restriction.added", "permission.restriction.ad
 	"page.purged", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.controlled",
 	"space.paired", "page.kind_changed"}
 
+const (
+	// checkTimeout bounds the look at one site, so that one whose lock is held does not take the
+	// time of the others.
+	checkTimeout = 5 * time.Second
+	// rebuildTimeout bounds a rebuild when the caller has no end of its own.
+	rebuildTimeout = time.Minute
+	// rebuildReserve is what a rebuild leaves of the time of its caller.
+	rebuildReserve = 5 * time.Second
+)
+
 // mayBePublic is the one rule for what the world may see (PRM-096, PRM-098): chosen
 // pages of this space that are published, not archived, in a space that is in use,
 // with no view restriction on them or above them, and not a controlled page that was
@@ -119,34 +129,67 @@ func system() identity.Caller {
 	return identity.Caller{Meta: identity.RequestMeta{RequestID: "task-public-rule"}}
 }
 
-// Enforce holds every live site and link to the rule. It builds at once, and when
-// that fails it takes the whole site down: a page that may not be public must never
-// wait for someone to fix a build. A site that is trouble does not keep the others waiting.
+// Enforce holds every site and link to the rule. A page that may not be public must never wait
+// for someone to fix a build: a site that cannot be built again in time is taken down whole. The
+// links and the look at every site come first, because they are short.
 func (s *Service) Enforce(ctx context.Context) error {
+	failed := []error{s.enforceLinks(ctx), s.removeOrphanSites(ctx)}
 	// Also those without a live build: a first build may be on its way.
 	rows, err := s.pool.Query(ctx, `SELECT id FROM public_sites ORDER BY id`)
 	if err != nil {
-		return err
+		return errors.Join(append(failed, err)...)
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
-		return err
+		return errors.Join(append(failed, err)...)
 	}
-	var failed []error
+	type unfitSite struct {
+		id      uuid.UUID
+		verdict fitness
+	}
+	var unfit []unfitSite
 	for _, id := range list {
-		failed = append(failed, s.enforceSite(ctx, id))
+		verdict, err := s.check(ctx, id)
+		if err != nil {
+			failed = append(failed, err)
+		} else if verdict != fits && verdict != siteGone {
+			unfit = append(unfit, unfitSite{id, verdict})
+		}
 	}
-	return errors.Join(append(failed, s.enforceLinks(ctx), s.removeOrphanSites(ctx))...)
+	for i, v := range unfit {
+		failed = append(failed, s.closeUnfit(ctx, v.id, v.verdict, rebuildTime(ctx, len(unfit)-i)))
+	}
+	return errors.Join(failed...)
 }
 
-func (s *Service) enforceSite(ctx context.Context, id uuid.UUID) error {
-	verdict, err := s.settle(ctx, id)
-	if err != nil || verdict == fits || verdict == siteGone {
-		return err
+func (s *Service) check(ctx context.Context, id uuid.UUID) (fitness, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	return s.settle(ctx, id)
+}
+
+// rebuildTime is the share of the caller's time that the next of so many sites may use.
+func rebuildTime(ctx context.Context, sites int) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return rebuildTimeout
 	}
+	return (time.Until(deadline) - rebuildReserve) / time.Duration(sites)
+}
+
+// closeUnfit builds a site again without what may no longer be public, and takes it down when
+// that is not done in time.
+func (s *Service) closeUnfit(ctx context.Context, id uuid.UUID, verdict fitness, limit time.Duration) error {
 	if verdict == pagesClosed {
-		if _, err := s.build(ctx, system(), id); err == nil {
+		building, cancel := context.WithTimeout(ctx, limit)
+		_, err := s.build(building, system(), id)
+		cancel()
+		if err == nil {
 			return nil
+		}
+		// This process is stopping: the event comes again, and a site is not taken down for that.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ctx.Err()
 		}
 	}
 	withdrawn, err := s.withdrawUnfit(ctx, id)

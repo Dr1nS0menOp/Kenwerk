@@ -836,7 +836,7 @@ func (s *Service) Rollback(ctx context.Context, c identity.Caller, id uuid.UUID,
 	if err != nil || verdict == fits {
 		return err
 	}
-	if err := s.enforceSite(ctx, id); err != nil {
+	if err := s.closeUnfit(ctx, id, verdict, rebuildTime(ctx, 1)); err != nil {
 		return err
 	}
 	return errNotLive(verdict)
