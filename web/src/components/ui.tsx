@@ -75,8 +75,8 @@ export function Dialog({
         onEscape
           ? (e) => {
               if (e.target !== e.currentTarget) return;
-              // A second Escape in a row closes a dialog without asking. What was typed is still in
-              // it, so it opens again under the question.
+              // The browser lets a page hold Escape only so often and then closes the dialog. What was
+              // typed is still in it, so it opens again, and the question comes over it.
               e.currentTarget.showModal();
               onEscape();
             }
@@ -87,6 +87,9 @@ export function Dialog({
           ? (e) => {
               // The event bubbles from a dialog opened on top of this one; that one answers it.
               if (e.target !== e.currentTarget) return;
+              // One that cannot be held closes the dialog next; onClose asks then. Asking here too
+              // would open the question under the dialog that opens again.
+              if (!e.cancelable) return;
               e.preventDefault();
               onEscape();
             }

@@ -363,6 +363,27 @@ export const VIEWER = ['space.view', 'space.export'];
 export const EDITOR = ['space.view', 'page.create', 'page.edit', 'page.delete_own', 'attachment.add'];
 
 /**
+ * Presses Escape `times` times, more often than a browser lets a page hold it, with a question over a
+ * dialog that asks first. After each press the dialog opened last must be the one a person can reach.
+ */
+export async function escapeAgainAndAgain(page: Page, times: number) {
+  for (let press = 1; press <= times; press++) {
+    await page.keyboard.press('Escape');
+    const reachable = () =>
+      page.evaluate(async () => {
+        // The browser tells of a close in a task of its own, and React draws after that.
+        await new Promise((done) => setTimeout(done, 300));
+        const dialogs = [...document.querySelectorAll('dialog')];
+        const last = dialogs.at(-1)?.getBoundingClientRect();
+        if (!last || !dialogs.every((d) => d.open)) return false;
+        const onTop = document.elementFromPoint(last.x + last.width / 2, last.y + last.height / 2);
+        return onTop?.closest('dialog') === dialogs.at(-1);
+      });
+    await expect.poll(reachable, { message: `after press ${press}` }).toBe(true);
+  }
+}
+
+/**
  * Accessibility: WCAG 2.2 AA is the goal (blueprint 01).
  *
  * The check looks at the page from its top. The target-size rule of axe takes a field that the

@@ -8,6 +8,7 @@ import {
   adminRequest,
   checkAccessibility,
   createUser,
+  escapeAgainAndAgain,
   expect,
   login,
   newSpace,
@@ -29,9 +30,12 @@ interface Seen {
 
 const seenByTheFake = async (page: Page) => (await (await page.request.get(`${FAKE}/seen`)).json()) as Seen;
 
-/** Opens the menu of the plus in the sidebar. */
-async function openCreateMenu(page: Page) {
-  await page.getByRole('button', { name: 'Create in this space' }).click();
+/** Opens the create menu: that of the plus in the sidebar, or the one of the top bar. */
+async function openCreateMenu(
+  page: Page,
+  from: 'Create in this space' | 'More to create' = 'Create in this space',
+) {
+  await page.getByRole('button', { name: from }).click();
   await expect(page.getByRole('menuitem', { name: 'Start from template', exact: true })).toBeVisible();
 }
 
@@ -91,7 +95,7 @@ async function offerScribe(page: Page) {
 }
 
 /** Opens Write with Scribe in a new space and types a request. */
-async function typedRequest(page: Page) {
+async function typedRequest(page: Page, from?: 'More to create') {
   const space = await newSpace(page, 'Typed');
   const title = unique('Start');
   await publishedPage(page, space.id, title, 'Text');
@@ -100,7 +104,7 @@ async function typedRequest(page: Page) {
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: title }).click();
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
   const address = page.url();
-  await openCreateMenu(page);
+  await openCreateMenu(page, from);
   await page.getByRole('menuitem', { name: 'Write with Scribe', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Write with Scribe' });
   const field = dialog.getByLabel('What should Scribe write?');
@@ -150,6 +154,36 @@ test('a typed request is only lost after a question, however the dialog is left'
   await expect(page).not.toHaveURL(address);
 });
 
+test('Escape again and again never puts the question out of reach', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  await offerScribe(page);
+  const { dialog, field } = await typedRequest(page);
+  await field.fill('Write a release plan');
+  await escapeAgainAndAgain(page, 9);
+  await expect(field).toHaveValue('Write a release plan');
+  const question = page.getByRole('dialog', { name: 'Close without a page' });
+  if (await question.isVisible()) await question.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await question.getByRole('button', { name: 'Close and lose the text' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('Back also asks about a request that was started from the top bar', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  await offerScribe(page);
+  const { address, dialog, field } = await typedRequest(page, 'More to create');
+  await field.fill('Write a release plan');
+  await page.evaluate(() => window.history.back());
+  const question = page.getByRole('dialog', { name: 'Close without a page' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(field).toHaveValue('Write a release plan');
+  expect(page.url()).toBe(address);
+  await page.evaluate(() => window.history.back());
+  await question.getByRole('button', { name: 'Close and lose the text' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).not.toHaveURL(address);
+});
+
 test('an answer that cannot be stored stays on the screen, also when the AI is gone meanwhile', async ({
   page,
 }) => {
@@ -175,6 +209,17 @@ test('an answer that cannot be stored stays on the screen, also when the AI is g
   );
   await expect(field).toHaveValue('Write a release plan');
   await checkAccessibility(page);
+
+  // The answer is worth a question of its own, also when the request is cleared.
+  await field.fill('');
+  await expect(dialog.getByRole('region', { name: 'The text so far' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const question = page.getByRole('dialog', { name: 'Close without a page' });
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog.getByRole('region', { name: 'The text so far' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await question.getByRole('button', { name: 'Close and lose the text' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test.describe('with the fake AI', () => {

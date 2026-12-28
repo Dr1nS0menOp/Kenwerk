@@ -9311,6 +9311,10 @@ mutate "the stored key goes to another server" internal/ai/connection.go \
   's.replace("if moved && before.sealedKey != nil && change.Action == settings.SecretKeep {", "if false {")' ./internal/ai/ -run '^TestAnotherServerNeverGetsTheStoredKey$'
 mutate "the key of the operator goes to another server" internal/ai/connection.go \
   's.replace("if !outward.SameServer(s.o.EnvironmentAddress, after.Address) {", "if moved {")' ./internal/ai/ -run '^TestAKeyOfTheOperatorIsLockedAndNeverMoves$'
+mutate "the key of the operator goes elsewhere after a removal" internal/ai/connection.go \
+  's.replace("if !outward.SameServer(s.o.EnvironmentAddress, after.Address) {", "if moved {")' ./internal/ai/ -run '^TestRemovingTheConnectionIsNoWayToSendTheKeyOfTheOperatorElsewhere$'
+mutate "a call of an assistant ends before the AI does" internal/mcp/caller.go \
+  's.replace("CallTimeout = 3 * time.Minute", "CallTimeout = 2 * time.Minute")' $httpapi -run '^TestNoLimitAroundARequestToTheAICutsItOff$'
 mutate "a connection stored before gets the key of the operator" internal/ai/connection.go \
   's.replace("if !outward.SameServer(s.o.EnvironmentAddress, c.Address) {", "if false {")' ./internal/ai/ -run '^TestAConnectionToAnotherServerNeverGetsTheKeyOfTheOperator$'
 mutate "a stored key moves along under the key of the operator" internal/ai/connection.go \
@@ -9328,7 +9332,7 @@ mutate "an end the audit log misses is not logged" internal/ai/write.go \
 mutate "a request to the AI takes a place for saving" internal/httpapi/admission.go \
   's.replace("if isAIWrite(r) {", "if false {", 1)' $httpapi -run '^TestSavingStaysPossibleWithEveryPlaceOfTheAITaken$'
 mutate "a request to the AI through an assistant has no gate" internal/httpapi/admission.go \
-  's.replace("if isAIWrite(r) {", "if false {").replace("if false {", "if isAIWrite(r) {", 1)' $httpapi -run '^TestMessagesOfAssistantsThatHaveTheAIWriteLeaveSavingFree$'
+  's.replace("r *http.Request) {\n\t\tif isAIWrite(r) {", "r *http.Request) {\n\t\tif false {")' $httpapi -run '^TestMessagesOfAssistantsThatHaveTheAIWriteLeaveSavingFree$'
 mutate "a message that has the AI write keeps its place for saving" internal/httpapi/admission_ai.go \
   's.replace("outer != nil {\n\t\touter.leave()", "outer != nil && false {\n\t\touter.leave()")' $httpapi -run '^TestMessagesOfAssistantsThatHaveTheAIWriteLeaveSavingFree$'
 mutate "a place that was given up is given up again" internal/httpapi/admission_ai.go \
