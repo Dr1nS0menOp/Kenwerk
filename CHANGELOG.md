@@ -11,6 +11,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - System administrators see **Connect an AI** in the create menu until one is on
 - Upgrade impact: two expand migrations that run by themselves; the second one reads every page once, while people go on reading and writing. The part is experimental and off. The key can come from `KENWERK_AI_KEY`, together with `KENWERK_AI_ADDRESS`, the only server it is sent to, or in the Helm chart from the keys `ai-key` and `ai-address`
 
+### Fixed: the end of a session
+- Signing out and the end of a session always go to the login screen
+- Upgrade impact: none
+
 ### The cookie of a login through an identity provider is bound to Kenwerk's own host (wave FX49)
 - On a site with https, a browser now takes the short-lived cookie of a login or a signature through the identity provider only from Kenwerk's own address. A site without https works as before
 - Upgrade impact: someone who is on the page of the identity provider during the upgrade, to log in or to sign, has to start that login or signature again. While nodes of the previous release still run beside new ones, a login or signature that starts on one kind and comes back to the other has to be started again too. Nobody who is logged in is logged out

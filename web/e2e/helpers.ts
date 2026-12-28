@@ -57,6 +57,38 @@ export async function openRestrictions(page: Page) {
   await page.getByRole('menuitem', { name: 'Restrictions in detail' }).click();
 }
 
+/** Gives a session five idle minutes on the clock of the test, so call it before the screen loads. */
+export async function shortSession(page: Page) {
+  await page.clock.install();
+  await page.route('**/api/v1/me', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), idle_minutes: 5 } });
+  });
+}
+
+/** Lets a session of shortSession end from idleness, on the server as well. */
+export async function idleOut(page: Page) {
+  // Input keeps the session open once more, a minute after it.
+  await page.clock.fastForward('01:05');
+  await page.context().clearCookies();
+  await page.clock.fastForward('05:05');
+}
+
+/** Signs in on the login screen after a session ended; then a link and Back work without a question. */
+export async function signInAgainAndMove(page: Page) {
+  await expect(page).toHaveURL(/\/login(\?|$)/);
+  await page.getByLabel('Email').fill(ADMIN.email);
+  await page.getByLabel('Password').fill(ADMIN.password);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+  const back = page.url();
+  await page.getByRole('link', { name: 'Kenwerk', exact: true }).click();
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await page.evaluate(() => window.history.back());
+  if (!/:\d+\/$/.test(back)) await expect(page).toHaveURL(back);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 export async function login(page: Page, email: string, password = PASSWORD) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);

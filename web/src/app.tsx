@@ -10,7 +10,7 @@ import { useCapabilities } from './capabilities';
 import { aiMenuOf, topBarGroups, type CreateEntry } from './create-catalogue';
 import { keepSettingsTyping } from './kept-fields';
 import { forgetPersonalData, PersonProvider } from './personal';
-import { Link, match, navigate, useLocation } from './router';
+import { goToLogin, Link, match, useLocation } from './router';
 import { applyTheme } from './preferences';
 import { useDocumentTitle } from './page-title';
 import { screenNameKey } from './screen-title';
@@ -193,10 +193,15 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   useEffect(() => keepSettingsTyping(), []);
   usePulseKeeper(me.user.id);
   const logout = async () => {
-    await api.post('/auth/logout');
+    try {
+      await api.post('/auth/logout');
+    } catch (error) {
+      // The session ended already, such as from another tab: that is what was asked for.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    }
     forgetPersonalData();
     client.clear();
-    navigate('/login');
+    goToLogin();
   };
   return (
     <SidebarProvider>
@@ -496,8 +501,7 @@ export function App() {
   if (me.isPending) return <Loading />;
   if (me.error) {
     if (me.error instanceof ApiError && me.error.status === 401) {
-      const here = pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + window.location.search)}`;
-      navigate(`/login${here}`, true);
+      goToLogin(pathname === '/' ? '/' : pathname + window.location.search);
       return null;
     }
     return <ErrorNote error={me.error} />;
