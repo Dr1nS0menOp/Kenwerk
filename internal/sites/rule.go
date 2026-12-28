@@ -28,6 +28,9 @@ var eventsThatCanHide = []string{"restriction.added", "permission.restriction.ad
 	"page.purged", "page.taken_off", "page.version_removed", "space.archived", "space.trashed", "space.purged", "page.withdrawn", "page.controlled",
 	"space.paired", "page.kind_changed"}
 
+// eventsThatTakeAFile are all after which a file that a build or a link holds may not be shown.
+var eventsThatTakeAFile = []string{"attachment.trashed", "attachment.moved", "attachment.version_removed", "attachment.scan_rejected"}
+
 const (
 	// checkTimeout bounds the look at one site, so that one whose lock is held does not take the
 	// time of the others.
@@ -36,6 +39,8 @@ const (
 	rebuildTimeout = time.Minute
 	// rebuildReserve is what a rebuild leaves of the time of its caller.
 	rebuildReserve = 5 * time.Second
+	// clockSlack covers a change that began before a link was stored and ended after it.
+	clockSlack = 5 * time.Second
 )
 
 // mayBePublic is the one rule for what the world may see (PRM-096, PRM-098): chosen
@@ -101,10 +106,84 @@ func versionsGone(ctx context.Context, q db.Querier, shown map[uuid.UUID]int) (b
 	return gone, err
 }
 
+// mayStayPublic says whether everything that a build or a link shows may still be public.
+func (s *Service) mayStayPublic(ctx context.Context, q db.Querier, space uuid.UUID, shown contents) (bool, error) {
+	list := make([]uuid.UUID, 0, len(shown.versions))
+	for page := range shown.versions {
+		list = append(list, page)
+	}
+	allowed, err := s.mayBePublic(ctx, q, space, list)
+	if err != nil || len(allowed) != len(list) {
+		return false, err
+	}
+	gone, err := versionsGone(ctx, q, shown.versions)
+	if err != nil || gone {
+		return false, err
+	}
+	if shown.files == nil {
+		gone, err = filesTaken(ctx, q, shown)
+	} else {
+		gone, err = filesGone(ctx, q, shown.files, list)
+	}
+	return !gone, err
+}
+
+// filesGone says whether a file was deleted, moved to a page that is not shown, or rejected by
+// the virus scanner, or whether the version that was copied was removed.
+func filesGone(ctx context.Context, q db.Querier, files map[uuid.UUID]int, shownPages []uuid.UUID) (bool, error) {
+	if len(files) == 0 {
+		return false, nil
+	}
+	list := make([]uuid.UUID, 0, len(files))
+	numbers := make([]int, 0, len(files))
+	for file, number := range files {
+		list = append(list, file)
+		numbers = append(numbers, number)
+	}
+	var gone bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM unnest($1::uuid[], $2::int[]) AS s (id, number)
+		WHERE NOT EXISTS (SELECT 1 FROM attachments a JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = s.number
+			WHERE a.id = s.id AND a.status = 'active' AND a.page_id = ANY($3)
+			AND NOT EXISTS (SELECT 1 FROM file_quarantine q WHERE q.object_key = v.object_key AND q.state = 'rejected')))`,
+		list, numbers, shownPages).Scan(&gone)
+	return gone, err
+}
+
+// filesTaken is filesGone for what has no list of its files: a public link, and a build made
+// before that list was kept. It looks for a file that a page shows and that went since then. A
+// version went when the one before the first newer version is missing.
+func filesTaken(ctx context.Context, q db.Querier, shown contents) (bool, error) {
+	pages := make([]uuid.UUID, 0, len(shown.versions))
+	numbers := make([]int, 0, len(shown.versions))
+	for page, number := range shown.versions {
+		pages = append(pages, page)
+		numbers = append(numbers, number)
+	}
+	var taken bool
+	err := q.QueryRow(ctx, `WITH went AS (
+			SELECT page_id, attachment_id FROM attachment_events
+				WHERE page_id = ANY($1) AND created_at > $3 AND action IN ('removed', 'moved_away')
+			UNION SELECT a.page_id, a.id FROM attachments a JOIN file_quarantine f ON f.attachment_id = a.id AND f.state = 'rejected'
+				JOIN attachment_versions v ON v.object_key = f.object_key AND v.created_at <= $4
+				WHERE a.page_id = ANY($1) AND f.scanned_at > $3
+			UNION SELECT a.page_id, a.id FROM attachments a
+				JOIN LATERAL (SELECT min(v.number) AS number FROM attachment_versions v WHERE v.attachment_id = a.id AND v.created_at > $3) newer ON newer.number > 1
+				WHERE a.page_id = ANY($1)
+				AND NOT EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = a.id AND v.number = newer.number - 1))
+		SELECT EXISTS (SELECT 1 FROM unnest($1::uuid[], $2::int[]) AS s (page_id, number)
+			JOIN went ON went.page_id = s.page_id
+			JOIN page_versions v ON v.page_id = s.page_id AND v.number = s.number
+			WHERE position(went.attachment_id::text IN v.document::text) > 0)`, pages, numbers, shown.began.Add(-clockSlack), shown.began).Scan(&taken)
+	return taken, err
+}
+
 // Handle reacts to events. A page that may no longer be public leaves at once, and
 // a published page goes out with the next build of a site that wants that.
 func (s *Service) Handle(ctx context.Context, m outbox.Message) error {
 	if slices.Contains(eventsThatCanHide, m.Type) {
+		return s.Enforce(ctx)
+	}
+	if slices.Contains(eventsThatTakeAFile, m.Type) {
 		return s.Enforce(ctx)
 	}
 	if m.Type == "page.released" {

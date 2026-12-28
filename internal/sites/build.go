@@ -60,6 +60,8 @@ const (
 // Report says what a build holds, and what it left out.
 type Report struct {
 	Versions map[uuid.UUID]int `json:"versions"`
+	// Files holds the version of each file that was copied. A build made before the list was kept has none.
+	Files    map[uuid.UUID]int `json:"files"`
 	Added    []string          `json:"added"`
 	Changed  []string          `json:"changed"`
 	Removed  []string          `json:"removed"`
@@ -72,26 +74,47 @@ type Report struct {
 	Stopped   string   `json:"stopped,omitempty"`
 	Pages     int      `json:"pages"`
 	Withdrawn bool     `json:"withdrawn,omitempty"`
+	began     time.Time
+}
+
+// contents is what a build or a public link shows, as far as the rule is about it.
+type contents struct {
+	versions, files map[uuid.UUID]int
+	began           time.Time
+}
+
+func (r Report) contents() contents {
+	return contents{versions: r.Versions, files: r.Files, began: r.began}
 }
 
 func newReport() *Report {
-	return &Report{Versions: map[uuid.UUID]int{}, Added: []string{}, Changed: []string{}, Removed: []string{}, Left: []string{},
+	return &Report{Versions: map[uuid.UUID]int{}, Files: map[uuid.UUID]int{}, Added: []string{}, Changed: []string{}, Removed: []string{}, Left: []string{},
 		Dead: []string{}, NoAlt: []string{}, Metadata: []string{}, Secrets: []string{}}
 }
 
 // liveReport reads the report of the live build. A site without one, or whose build is not on
 // record, gives an empty report.
 func liveReport(ctx context.Context, q db.Querier, v Site) (report Report, onRecord bool, err error) {
-	report = *newReport()
+	_, report, err = readBuild(ctx, q, v.ID, v.LiveBuild)
+	if apperr.IsNotFound(err) {
+		return *newReport(), false, nil
+	}
+	return report, err == nil, err
+}
+
+func readBuild(ctx context.Context, q db.Querier, site uuid.UUID, number int) (state string, report Report, err error) {
 	var raw []byte
-	err = q.QueryRow(ctx, `SELECT report FROM public_site_builds WHERE site_id = $1 AND number = $2`, v.ID, v.LiveBuild).Scan(&raw)
+	report = *newReport()
+	report.Files = nil
+	err = q.QueryRow(ctx, `SELECT state, report, started_at FROM public_site_builds WHERE site_id = $1 AND number = $2`, site, number).
+		Scan(&state, &raw, &report.began)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return report, false, nil
+		return "", report, apperr.NotFound()
 	}
 	if err != nil {
-		return report, false, err
+		return "", report, err
 	}
-	return report, true, json.Unmarshal(raw, &report)
+	return state, report, json.Unmarshal(raw, &report)
 }
 
 // sitePage is a page on its way to a site.
@@ -390,6 +413,7 @@ func (b *builder) file(ctx context.Context, p sitePage, a attachments.Attachment
 	if err := b.write(name, string(cleaned)); err != nil {
 		return "", err
 	}
+	b.report.Files[a.ID] = a.Version
 	return name, nil
 }
 
@@ -552,7 +576,8 @@ func (s *Service) buildOnce(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err := s.requireOwnFolder(); err != nil {
 		return *report, "", err
 	}
-	v, number, err := s.startBuild(ctx, id)
+	v, number, began, err := s.startBuild(ctx, id)
+	report.began = began
 	if err != nil {
 		return *report, "", err
 	}
@@ -608,18 +633,17 @@ func (s *Service) dropBuild(ctx context.Context, v Site, number int, report *Rep
 	return nil
 }
 
-// startBuild gives the site as it is now and the number of its next build.
-func (s *Service) startBuild(ctx context.Context, id uuid.UUID) (v Site, number int, err error) {
+// startBuild gives the site as it is now, the number of its next build, and when that began.
+func (s *Service) startBuild(ctx context.Context, id uuid.UUID) (v Site, number int, began time.Time, err error) {
 	err = s.withSite(ctx, id, func(tx pgx.Tx, now Site) error {
 		next, err := nextNumber(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		v, number = now, next
-		_, err = tx.Exec(ctx, `INSERT INTO public_site_builds (site_id, number, state) VALUES ($1, $2, 'building')`, id, next)
-		return err
+		return tx.QueryRow(ctx, `INSERT INTO public_site_builds (site_id, number, state) VALUES ($1, $2, 'building') RETURNING started_at`, id, next).Scan(&began)
 	})
-	return v, number, err
+	return v, number, began, err
 }
 
 func (s *Service) failBuild(ctx context.Context, v Site, number int, report *Report, cause error) error {
@@ -815,7 +839,7 @@ func (s *Service) Rollback(ctx context.Context, c identity.Caller, id uuid.UUID,
 		if err != nil {
 			return err
 		}
-		verdict, err := s.judge(ctx, tx, v, report.Versions)
+		verdict, err := s.judge(ctx, tx, v, report)
 		if err != nil {
 			return err
 		}
@@ -857,21 +881,12 @@ func storeRollback(ctx context.Context, tx pgx.Tx, c identity.Caller, v Site, nu
 // oldBuildReport reads the report of an earlier build of a site, and refuses the live one or
 // one still being made.
 func oldBuildReport(ctx context.Context, q db.Querier, id uuid.UUID, number int) (Report, error) {
-	var raw []byte
-	var state string
-	err := q.QueryRow(ctx, `SELECT state, report FROM public_site_builds WHERE site_id = $1 AND number = $2`, id, number).Scan(&state, &raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Report{}, apperr.NotFound()
-	}
+	state, report, err := readBuild(ctx, q, id, number)
 	if err != nil {
 		return Report{}, err
 	}
 	if state != "old" {
 		return Report{}, apperr.Conflict("build_not_old", "Choose an earlier build.")
-	}
-	report := *newReport()
-	if err := json.Unmarshal(raw, &report); err != nil {
-		return Report{}, err
 	}
 	return report, nil
 }
