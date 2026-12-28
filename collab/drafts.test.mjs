@@ -6,6 +6,7 @@ import { test as testWithoutLimit } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import * as Y from 'yjs';
 import { TOKEN, documentOf, pageOf, startService, stateOf, until, wordsOf } from './fakes.mjs';
+import { replaceText } from './replace.mjs';
 
 const PAGE = '5b0c4a52-6a0f-4c5e-9d0b-3c8a2f1e7d64';
 
@@ -144,6 +145,150 @@ test('the newest five hundred ended proposals are noted, each once', async (t) =
   assert.equal(noted.length, 500);
   assert.deepEqual(noted.slice(-4), ['p498', 'q1', 'q2', 'q3']);
   assert.equal(noted[0], 'p2');
+});
+
+test('a decision that ends more than the note keeps notes every one of them', async (t) => {
+  const service = await withDraft(t);
+  await service.replace(PAGE, await service.read(PAGE), pageOf('one'), { ended: ['before'] });
+  const ids = Array.from({ length: 1500 }, (_, i) => `p${i}`);
+  assert.equal(await service.replace(PAGE, await service.read(PAGE), pageOf('two'), { ended: ids }), 'done');
+  assert.deepEqual(documentOf(service.stored.get(PAGE)).getMap('meta').get('ended'), ids);
+});
+
+/** Somebody typed on a page without a stored draft, the API refused the text, and they left. */
+async function afterARefusedWriter(t, options) {
+  t.mock.method(console, 'error', () => {});
+  const service = await startService(t, options);
+  service.answerTo.store = async () => 422;
+  const browser = service.browse(PAGE, 'writer');
+  await until(() => browser.synced);
+  browser.type('refused');
+  await until(() => service.calls.stores.length > 0 && !inMemory(service));
+  browser.leave();
+  service.calls.stores.length = 0;
+  return service;
+}
+
+const TAKEN = { hidden: true, title: 'The title', base: 3 };
+
+test('a page without a draft gets none from a decision that is refused', async (t) => {
+  const service = await afterARefusedWriter(t);
+  service.answerTo.store = async (body) => ('decision' in body ? { status: 409, code: 'proposal_closed' } : 204);
+  const draft = await service.read(PAGE, true);
+  assert.equal(await service.replace(PAGE, draft, pageOf('shared'), TAKEN), 'closed');
+  assert.deepEqual(typing(service), []);
+  assert.equal(service.stored.has(PAGE), false);
+  const next = service.browse(PAGE, 'next');
+  await until(() => next.synced);
+  assert.deepEqual(next.document.getMap('meta').toJSON(), { seeder: 'next' });
+});
+
+test('a page without a draft gets none from a decision that failed, and the next browser fills it', async (t) => {
+  const service = await afterARefusedWriter(t, { save: { debounce: 100, maxDebounce: 200 } });
+  service.answerTo.store = async () => 503;
+  const draft = await service.read(PAGE, true);
+  assert.equal(await service.replace(PAGE, draft, pageOf('shared'), TAKEN), 'failed');
+  const next = service.browse(PAGE, 'next');
+  await until(() => next.synced);
+  service.answerTo.store = async () => 204;
+  await wait(300);
+  assert.deepEqual(typing(service), []);
+  assert.equal(service.stored.has(PAGE), false);
+  assert.deepEqual(next.document.getMap('meta').toJSON(), { seeder: 'next' });
+});
+
+test('a try that was planned for typing stores nothing once a replace stored it', async (t) => {
+  const service = await withDraft(t, { save: { debounce: 200, maxDebounce: 1000 } });
+  const old = await service.read(PAGE);
+  service.answerTo.store = async () => 503;
+  const browser = service.browse(PAGE, 'writer');
+  await until(() => browser.synced);
+  browser.type('typed');
+  await until(() => inMemory(service).getXmlFragment('default').length === 2);
+  browser.leave();
+  await until(() => service.hocuspocus.debouncer.isDebounced(`onStoreDocument-${PAGE}`) && typing(service).length > 0);
+  service.answerTo.store = async () => 204;
+  service.calls.stores.length = 0;
+  assert.equal(await service.replace(PAGE, old, pageOf('new')), 'changed');
+  await wait(400);
+  assert.deepEqual(service.calls.stores.map((body) => body.authors), [['writer']]);
+  assert.deepEqual(storedWords(service), ['old', 'typed']);
+  await until(() => !inMemory(service));
+});
+
+test('typing the API does not take now stays in memory after a read, as without one', async (t) => {
+  const service = await withDraft(t);
+  service.answerTo.store = async () => {
+    await wait(50);
+    return 404;
+  };
+  const browser = service.browse(PAGE, 'writer');
+  await until(() => browser.synced);
+  browser.type('typed');
+  await until(() => typing(service).length === 1);
+  browser.leave();
+  await until(() => inMemory(service).connections.size === 0);
+  await wait(PAST_EVERY_STORE_MS);
+  assert.deepEqual(wordsOf(inMemory(service)), ['old', 'typed']);
+  await service.read(PAGE);
+  assert.deepEqual(wordsOf(inMemory(service)), ['old', 'typed']);
+});
+
+test('a text that is refused after it was read is not decided on', async (t) => {
+  const service = await withDraft(t, { times: { load: 300, turn: 2_000, typing: 300, decision: 300 } });
+  const browser = service.browse(PAGE, 'writer');
+  await until(() => browser.synced);
+  const go = holdStores(service);
+  browser.type('refused');
+  await until(() => typing(service).length === 1);
+  browser.leave();
+  await until(() => inMemory(service).connections.size === 0);
+  const draft = await service.read(PAGE);
+  const replacing = service.replace(PAGE, draft, pageOf('old', 'refused', 'decided'));
+  await wait(20);
+  go(422);
+  assert.equal(await replacing, 'changed');
+  assert.deepEqual(decisions(service), []);
+  assert.deepEqual((await service.read(PAGE)).document, pageOf('old'));
+});
+
+test('browsers whose load failed hold off no decision', async (t) => {
+  const service = await withDraft(t);
+  const draft = await service.read(PAGE);
+  let fail;
+  service.answerTo.load = () =>
+    new Promise((resolve) => {
+      fail = () => resolve(500);
+    });
+  const [one, two] = [service.browse(PAGE, 'one'), service.browse(PAGE, 'two')];
+  await until(() => fail && service.calls.authorized.length === 2);
+  await wait(20);
+  fail();
+  await until(() => one.refused && two.refused);
+  service.answerTo.load = async () => undefined;
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'done');
+});
+
+test('a browser that leaves while it waits at the door holds off no decision', async (t) => {
+  const service = await withDraft(t, { times: { load: 2_000, turn: 300, typing: 300, decision: 300 } });
+  let load;
+  service.answerTo.load = () =>
+    new Promise((resolve) => {
+      load = resolve;
+    });
+  const reading = service.read(PAGE);
+  await until(() => load);
+  const browser = service.browse(PAGE);
+  await until(() => service.calls.authorized.length === 1);
+  browser.leave();
+  await until(() => browser.closed);
+  await wait(20);
+  service.answerTo.load = async () => undefined;
+  load();
+  const draft = await reading;
+  await until(() => service.calls.authorized.length === 2);
+  await wait(20);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'done');
 });
 
 test('a replace is refused while somebody is connected', async (t) => {
@@ -441,6 +586,78 @@ test('a text that does not read back as asked is not sent', async (t) => {
   assert.equal(inMemory(service), undefined);
   assert.deepEqual((await service.read(PAGE)).document, pageOf('old'));
 });
+
+test('a decision that is too much work changes nothing, and the next browser goes on', async (t) => {
+  const service = await withDraft(t, { limits: { parts: 1000, work: 0 } });
+  const draft = await service.read(PAGE);
+  assert.equal(await service.replace(PAGE, draft, pageOf('new')), 'too_much');
+  assert.deepEqual(service.calls.stores, []);
+  assert.equal(inMemory(service), undefined);
+  const browser = service.browse(PAGE);
+  await until(() => browser.synced);
+  assert.deepEqual(browser.words(), ['old']);
+});
+
+/** Milliseconds this thread worked. A busy computer stretches the clock far more than this. */
+function worked() {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+}
+
+/** The longest work, while `work` ran, during which nothing else had a turn. */
+async function longestStandstill(work) {
+  let longest = 0;
+  let last = worked();
+  const look = () => {
+    const now = worked();
+    longest = Math.max(longest, now - last);
+    last = now;
+  };
+  const ticks = setInterval(look, 5);
+  try {
+    await work();
+  } finally {
+    clearInterval(ticks);
+  }
+  look();
+  return longest;
+}
+
+/** Shapes of a large page with a decision, each of which once held the service for seconds. */
+const LARGE = {
+  '8,000 blocks with other words': [8_000, (at) => [`word ${at} one`], (at) => [`other ${at + 1e6} text`]],
+  '20,000 blocks with other words': [20_000, (at) => [`word ${at} one`], (at) => [`other ${at + 1e6} text`]],
+  '20,000 blocks with a rejected insertion': [20_000, (at) => [`word ${at}`, 'added', 'end'], (at) => [`word ${at}`, 'end']],
+};
+
+for (const [name, [count, before, after]] of Object.entries(LARGE)) {
+  testWithoutLimit(`the service goes on beside a decision about ${name}`, { timeout: 60_000 }, async (t) => {
+    const block = (texts) => ({
+      type: 'paragraph',
+      content: texts.map((text) => ({
+        type: 'text',
+        text,
+        ...(text === 'added' ? { marks: [{ type: 'proposedInsertion', attrs: { id: 'p1', by: 'ann' } }] } : {}),
+      })),
+    });
+    const large = (textsAt) => ({ type: 'doc', content: Array.from({ length: count }, (_, at) => block(textsAt(at))) });
+    const times = { load: 20_000, turn: 20_000, typing: 20_000, decision: 20_000 };
+    const service = await withDraft(t, { times });
+    const document = new Y.Doc();
+    replaceText(document, large(before), { parts: Infinity, work: Infinity });
+    service.stored.set(PAGE, Buffer.from(Y.encodeStateAsUpdate(document)));
+    const draft = await service.read(PAGE);
+    const asked = large(after);
+    let result;
+    const standstill = await longestStandstill(async () => {
+      result = await service.replace(PAGE, draft, asked);
+    });
+    t.diagnostic(`${result}, longest standstill ${Math.round(standstill)} ms`);
+    assert.ok(result === 'done' || result === 'too_much', result);
+    // The aim is a second. The room is for a busy computer.
+    assert.ok(standstill < 4_000, `${standstill} ms`);
+  });
+}
 
 test('a replace whose caller is gone changes nothing', async (t) => {
   const service = await withDraft(t);

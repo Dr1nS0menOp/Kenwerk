@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The two requests of the API about the shared draft of a page: POST /documents/{page}/read and
 // /replace. Every answer names its kind, because an older service answers 200 to any address.
-import { isTheAPI } from './access.mjs';
+import { isPageId, isTheAPI } from './access.mjs';
 
-const ADDRESS = /^\/documents\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(read|replace)$/;
+const ADDRESS = /^\/documents\/([^/]+)\/(read|replace)$/;
 
 /** A page and its decision. The API takes no more in one body either. */
 const MAX_BODY_BYTES = 32 << 20;
@@ -69,7 +69,7 @@ export function createRequests({ token, drafts, maxBodyBytes = MAX_BODY_BYTES })
 
   return async function handle(request, response) {
     const [, page, action] = ADDRESS.exec(request.url) ?? [];
-    if (!page || request.method !== 'POST') return false;
+    if (!isPageId(page) || request.method !== 'POST') return false;
     const refuse = (status) => response.writeHead(status, { Connection: 'close' }).end();
     if (!isTheAPI(request.headers.authorization, token)) {
       refuse(401);
