@@ -215,6 +215,10 @@ func TestAnUploadAndAPublishThatShowsTheFileBothEnd(t *testing.T) {
 	tx, pid := c.e.holding("LOCK TABLE attachment_events IN SHARE MODE")
 	uploaded := c.uploads("part.txt", "more words")
 	c.e.blockedBy(pid)
+	// A row that points at the file takes this lock on it.
+	if free := c.e.unlockedRows("SELECT id::text FROM attachments FOR KEY SHARE SKIP LOCKED"); !slices.Contains(free, file) {
+		t.Error("the upload keeps a text that shows the file waiting")
+	}
 	published := c.posts("POST", "/api/v1/pages/"+c.page+"/publish", body)
 	c.e.endsOrWaits(published, 2)
 	c.e.letGo(tx)

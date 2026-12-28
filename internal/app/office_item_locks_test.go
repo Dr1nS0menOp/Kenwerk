@@ -42,8 +42,58 @@ func TestARenameDuringTheReadingOfAFileKeepsTheNewWords(t *testing.T) {
 	}
 }
 
-// An upload and a restore take the page before the file, as a move does. Any other order would lock
-// them against each other.
+// Every write takes the file before the page, as a move and a purge do. Any other order would lock them
+// against each other.
+func TestAWriteOfAnOfficeDocumentTakesTheFileBeforeThePage(t *testing.T) {
+	for name, start := range map[string]func(w *officeItemWorld) <-chan bool{
+		"an upload": func(w *officeItemWorld) <-chan bool {
+			return endsWell(func() bool {
+				status, _ := w.owner.sendFile("PUT", w.item+"/file?filename=plan.docx", docxOf(w.t, "second"))
+				return status == http.StatusOK
+			})
+		},
+		"a restore": func(w *officeItemWorld) <-chan bool {
+			return endsWell(func() bool {
+				status, _ := w.owner.do("POST", w.item+"/versions/1/restore", nil)
+				return status == http.StatusOK
+			})
+		},
+		"a save": func(w *officeItemWorld) <-chan bool {
+			f := w.openItem(w.owner, map[string]any{})
+			body, result := f.saveSlowly("", f.stamp())
+			close(body.rest)
+			return endsWell(func() bool { return <-result == nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOfficeItemWorld(t)
+			ctx := context.Background()
+			holder, pid := w.holder()
+			if _, err := holder.Exec(ctx, "SELECT 1 FROM attachments WHERE page_id = $1 FOR NO KEY UPDATE", w.page); err != nil {
+				t.Fatal(err)
+			}
+			written := start(w)
+			w.waitsFor(pid, "FROM attachments")
+			if _, err := holder.Exec(ctx, "SELECT 1 FROM pages WHERE id = $1 FOR NO KEY UPDATE NOWAIT", w.page); err != nil {
+				t.Errorf("%s waits for the file and holds the page: %v", name, err)
+			}
+			if err := holder.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if !<-written || w.versions() != 2 {
+				t.Errorf("%s did not end well: %d versions, want 2", name, w.versions())
+			}
+		})
+	}
+}
+
+// endsWell runs a write in the background and tells whether it ended well.
+func endsWell(write func() bool) <-chan bool {
+	ended := make(chan bool, 1)
+	go func() { ended <- write() }()
+	return ended
+}
+
 func TestAnUploadAndARestoreNeverLockThemselvesAgainstAMove(t *testing.T) {
 	for name, write := range map[string]func(w *officeItemWorld) (int, string){
 		"an upload": func(w *officeItemWorld) (int, string) {
@@ -92,7 +142,7 @@ func TestASaveTakesTheSpaceOfAnItemThatMovedBeforeThePage(t *testing.T) {
 		}
 	}
 	close(body.rest)
-	w.waitsFor(movePID, "FROM pages")
+	w.waitsFor(movePID, "FROM attachments")
 	other, otherPID := w.holder()
 	if _, err := other.Exec(ctx, "SELECT 1 FROM spaces WHERE id = $1 FOR NO KEY UPDATE", target); err != nil {
 		t.Fatal(err)

@@ -50,6 +50,11 @@ func requireRoom(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID, size int64) 
 	if err := lockRoom(ctx, tx, spaceID); err != nil {
 		return err
 	}
+	return checkRoom(ctx, tx, spaceID, size)
+}
+
+// checkRoom is requireRoom for a caller that has taken its turn at the space already.
+func checkRoom(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID, size int64) error {
 	left, limited, err := room(ctx, tx, spaceID)
 	if err != nil {
 		return err
