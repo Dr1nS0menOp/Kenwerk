@@ -5910,6 +5910,8 @@ mutate "a build undoes the choice of an earlier one" internal/sites/build.go \
   's.replace("AND state = \x27building\x27`, v.ID)", "AND state = \x27building\x27 AND false`, v.ID)")' $app -run '^TestARollbackHoldsAgainstABuildThatBeganBefore$'
 mutate "files of a site without a live build are not looked at" internal/sites/rule.go \
   's.replace("OR v.target = ANY($1)", "OR v.target = ANY($1) AND false")' $app -run '^TestTheNextCheckPutsFilesRightThatWereSwitchedButNotStored$'
+mutate "a link that fails keeps the others open" internal/sites/links.go \
+  's.replace("failed = append(failed, err)", "if failed = append(failed, err); err != nil {\n\t\t\tbreak\n\t\t}")' $app -run '^TestALinkThatCannotBeWithdrawnDoesNotKeepTheOthersOpen$'
 mutate "a build repeats for ever" internal/sites/golive.go \
   's.replace("for range tries {", "for range tries + 1 {")' ./internal/sites/ -run '^TestABuildIsNotRepeatedForEver$'
 mutate "a public link is not checked again once it is stored" internal/sites/links.go \
