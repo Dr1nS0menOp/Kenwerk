@@ -358,7 +358,7 @@ function AddHolder({
       )}
       {picked && (
         <form
-          className="row"
+          className="row give-role"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             const already = holders.find(
