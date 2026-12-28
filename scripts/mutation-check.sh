@@ -9905,11 +9905,23 @@ mutate_collab "a page typed on for long is too large to decide on" replace.mjs \
 mutate_collab "a change costs the same however much was typed before" replace.mjs \
   's.replace("partsKept(document) + comes;", "comes + comes;")' replace.test.mjs
 mutate_collab "only the new text counts for the size of a replace" replace.mjs \
-  's.replace("=\x3e spendParts(budget, parts)", "=\x3e undefined")' replace.test.mjs
+  's.replace("spendParts(budget, items.length);", "").replace("spendParts(budget, runs.length);", "")' replace.test.mjs
+mutate_collab "a search that spent its steps goes on" replace.mjs \
+  's.replace("if (budget.steps \x3c= 0) return false;\n  return canStay", "return canStay")' replace.test.mjs
+mutate_collab "looking at a piece costs nothing" replace.mjs \
+  's.replace("spendWork(budget, 1);", "")' replace.test.mjs
+mutate_collab "letters deep in blocks count once" replace.mjs \
+  's.replace(/spendWork\(budget, children\.reduce.*\n/, "\n")' replace.test.mjs
+mutate_collab "a load by the server has no limit" service.mjs \
+  's.replace("asServer ? { signal: AbortSignal.timeout(times.load) } : {}", "{}")' drafts.test.mjs
+mutate_collab "a store of typing before a decision has no limit" drafts.mjs \
+  's.replace(", { signal: AbortSignal.timeout(times.typing) }", "")' drafts.test.mjs
+mutate_collab "a store of a decision has no limit" drafts.mjs \
+  's.replace(", { signal: AbortSignal.timeout(times.decision) }", "")' drafts.test.mjs
 mutate_collab "comparing letters costs nothing" replace.mjs \
   's.replace("spendWork(budget, piece.length);", "")' replace.test.mjs
 mutate_collab "a block with a decision in it is taken for the one that went" replace.mjs \
-  's.replace("piecesThatStay(piecesOf(old), next.words, budget) !== null", "false")' replace.test.mjs
+  's.replace("piecesThatStay(pieces, words, budget) !== null", "false")' replace.test.mjs
 mutate_collab "an emptied block loses the text a tab typed in" replace.mjs \
   's.replace("wanted.length === 0 \x26\x26 had.length === 1", "false")' replace.test.mjs
 mutate_collab "a replaced text keeps a setting that went" replace.mjs \

@@ -228,7 +228,8 @@ test('a change counts all that the document keeps, also of what was typed long a
   for (const doc of [shared(tinted('a', 10)), shared(tinted('a', 400)), typed]) {
     const asked = documentJSON(doc);
     asked.content[0].attrs = { tone: 'b' };
-    const letters = 2 * plain(doc).join('').length;
+    // Those of both pages, in their paragraph and in the text of it.
+    const letters = 4 * plain(doc).join('').length;
     const oneChange = keptBy(doc) + 2 * asked.content.length;
     const asking = (work) => () => replaceText(doc, asked, { parts: 3000, work: letters + work });
     assert.throws(asking(oneChange - 1), TooMuchError);
@@ -249,9 +250,28 @@ test('the letters that are compared count, so blocks that begin alike do not hol
   const alike = (end) => page(...Array.from({ length: 20 }, (_, at) => paragraph(`${'a'.repeat(500)}${end}${at}`)));
   const doc = shared(alike(''));
   const asking = (work) => () => replaceText(doc, alike('new '), { parts: 1000, work });
-  assert.throws(asking(60_000), TooMuchError);
+  assert.throws(asking(100_000), TooMuchError);
   asking(1_000_000)();
   assert.equal(holdsText(doc, alike('new ')), true);
+});
+
+const cutUp = (count, pieces) => {
+  const content = Array.from({ length: pieces }, (_, at) => words(`w${at} `, ...(at % 2 ? [{ type: 'bold' }] : [])));
+  return page(...Array.from({ length: count }, () => paragraph(...content)));
+};
+
+test('every piece that is looked at counts', () => {
+  const asking = (work) => () => replaceText(shared(cutUp(1, 400)), page(...lines(30)), { parts: 1000, work });
+  assert.throws(asking(15_000), TooMuchError);
+  asking(100_000)();
+});
+
+test('a search that spent its steps looks at nothing more', () => {
+  const doc = shared(cutUp(50, 400));
+  // Every line would be looked for in every text: 280 million pieces.
+  const asked = page(...lines(14_000));
+  replaceText(doc, asked);
+  assert.equal(holdsText(doc, asked), true);
 });
 
 /** Numbers that look random and are the same in every run. */
