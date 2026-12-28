@@ -79,11 +79,14 @@ func (a *App) RegisterNode(ctx context.Context) error {
 			return fmt.Errorf("app: write down the settings of this node: %w", err)
 		}
 	}
-	_, err := a.renewals.Exec(register, `INSERT INTO nodes (id, role, version, max_migration, log_level, settings)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	_, err := a.renewals.Exec(register, `INSERT INTO nodes (id, role, version, max_migration, log_level, settings,
+			office_listener, office_called_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now() - make_interval(secs => $8))
 		ON CONFLICT (id) DO UPDATE SET last_seen_at = now(), log_level = EXCLUDED.log_level,
-			settings = COALESCE(EXCLUDED.settings, nodes.settings)`,
-		a.nodeID, string(a.cfg.Role), version.Version, a.maxMigration(), settings.LevelName(a.runningLevel()), started)
+			settings = COALESCE(EXCLUDED.settings, nodes.settings), office_listener = EXCLUDED.office_listener,
+			office_called_at = EXCLUDED.office_called_at`,
+		a.nodeID, string(a.cfg.Role), version.Version, a.maxMigration(), settings.LevelName(a.runningLevel()), started,
+		a.officeListenerState(), a.sinceOfficeCall())
 	if err == nil {
 		a.nodeSettingsSent.Store(true)
 	}

@@ -58,8 +58,8 @@ type Call struct {
 // file and the right to view it now. The token comes first, so a stranger can never make Kenwerk
 // call the engine for its keys.
 func (s *Service) Authenticate(ctx context.Context, in IncomingCall, meta identity.RequestMeta) (*Call, error) {
-	engine, ok := s.engine()
-	if !ok {
+	engine := s.inForce.Load()
+	if engine == nil {
 		return nil, ErrNoEngine
 	}
 	t, found, err := s.findToken(ctx, in.Token)
@@ -67,7 +67,7 @@ func (s *Service) Authenticate(ctx context.Context, in IncomingCall, meta identi
 		return nil, err
 	}
 	if !found {
-		return nil, s.noteRefusal(ctx, refusedCall{caller: identity.Caller{Meta: meta}, file: in.File}, refused(http.StatusUnauthorized, reasonUnknownToken))
+		return nil, s.refuseUnknown(ctx, engine, in, refusedCall{caller: identity.Caller{Meta: meta}, file: in.File})
 	}
 	c := identity.Caller{UserID: t.userID, Meta: meta}
 	call, err := s.admit(ctx, engine, in, t, c)
@@ -77,10 +77,11 @@ func (s *Service) Authenticate(ctx context.Context, in IncomingCall, meta identi
 	return call, nil
 }
 
-func (s *Service) admit(ctx context.Context, engine Engine, in IncomingCall, t token, c identity.Caller) (*Call, error) {
-	if err := engine.Incoming(ctx, in); err != nil {
+func (s *Service) admit(ctx context.Context, engine *engineInForce, in IncomingCall, t token, c identity.Caller) (*Call, error) {
+	if err := engine.engine.Incoming(ctx, in); err != nil {
 		return nil, &Refusal{Status: http.StatusUnauthorized, Reason: reasonNotProved, cause: err}
 	}
+	engine.noteCall()
 	if t.expired {
 		return nil, refused(http.StatusUnauthorized, reasonExpiredToken)
 	}

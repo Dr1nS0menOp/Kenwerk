@@ -32,6 +32,11 @@ type OfficeEngine struct {
 	previous *rsa.PrivateKey
 	asked    int
 	answer   http.HandlerFunc
+	// listener is where the engine really reaches Kenwerk, or empty for an engine that cannot. The
+	// address it is told and signs is another one.
+	listener string
+	// forges makes the engine sign its calls with a key that it does not list.
+	forges bool
 }
 
 // officeKeys are made once for all tests, because making one takes long.
@@ -58,6 +63,7 @@ func NewOfficeEngine(t *testing.T) *OfficeEngine {
 		e.mu.Unlock()
 		answer(w, r)
 	})
+	mux.HandleFunc("POST /office-engine/browser/0123abcd/cool.html", e.openPage)
 	e.server = httptest.NewServer(mux)
 	t.Cleanup(e.server.Close)
 	return e
@@ -86,6 +92,50 @@ func (e *OfficeEngine) AnswerWith(h http.HandlerFunc) {
 	e.answer = h
 }
 
+// ReachKenwerkAt makes the engine call Kenwerk at the address of its listener whenever somebody opens
+// its page; empty makes it call nobody.
+func (e *OfficeEngine) ReachKenwerkAt(listener string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.listener = listener
+}
+
+// ForgeCalls makes the engine sign those calls with a key it does not list.
+func (e *OfficeEngine) ForgeCalls() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.forges = true
+}
+
+// openPage does what the page of an engine starts: the engine asks Kenwerk about the file with the
+// token of the form.
+func (e *OfficeEngine) openPage(w http.ResponseWriter, r *http.Request) {
+	e.mu.Lock()
+	listener, forges := e.listener, e.forges
+	e.mu.Unlock()
+	file, err := url.Parse(r.URL.Query().Get("WOPISrc"))
+	if err != nil || listener == "" {
+		return
+	}
+	token := r.PostFormValue("access_token")
+	query := "?access_token=" + url.QueryEscape(token)
+	signer := e
+	if forges {
+		signer = &OfficeEngine{t: e.t, current: officeKeys[2]()}
+	}
+	call, err := http.NewRequestWithContext(r.Context(), http.MethodGet, listener+file.EscapedPath()+query, nil) //nolint:gosec // G704: the listener the test names
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	call.Header = signer.Sign(token, file.String()+query, time.Now())
+	resp, err := http.DefaultClient.Do(call) //nolint:gosec // G704: the listener the test names
+	if err != nil {
+		return
+	}
+	_ = resp.Body.Close()
+}
+
 // RotateKey gives the engine a new key and keeps listing the one before.
 func (e *OfficeEngine) RotateKey() {
 	e.mu.Lock()
@@ -100,6 +150,9 @@ func (e *OfficeEngine) ReplaceKey() {
 	e.previous, e.current = nil, officeKeys[2]()
 }
 
+// ListPages writes what the engine lists, for a test that changes a part of it.
+func (e *OfficeEngine) ListPages(w http.ResponseWriter) { e.listPages(w, nil) }
+
 func (e *OfficeEngine) listPages(w http.ResponseWriter, _ *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -107,6 +160,8 @@ func (e *OfficeEngine) listPages(w http.ResponseWriter, _ *http.Request) {
 	const page = "http://engine.example/office-engine/browser/0123abcd/cool.html?"
 	_, _ = fmt.Fprintf(w, `<wopi-discovery><net-zone name="external-http">
 		<app name="writer"><action name="edit" ext="docx" urlsrc="%[1]s"/><action name="view" ext="odt" urlsrc="%[1]s"/></app>
+		<app name="impress"><action name="edit" ext="pptx" urlsrc="%[1]s"/></app>
+		<app name="calc"><action name="edit" ext="xlsx" urlsrc="%[1]s"/></app>
 		</net-zone><proof-key %[2]s %[3]s/></wopi-discovery>`, page, keyAttributes("", e.current), keyAttributes("old", e.previous))
 }
 

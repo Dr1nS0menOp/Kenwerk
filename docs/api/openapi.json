@@ -2512,6 +2512,26 @@
         "x-scope": "admin.system:read"
       }
     },
+    "/api/v1/admin/office-editor/state": {
+      "get": {
+        "operationId": "get /api/v1/admin/office-editor/state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin.settings:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.settings:read"
+      }
+    },
     "/api/v1/admin/organising": {
       "get": {
         "operationId": "get /api/v1/admin/organising",

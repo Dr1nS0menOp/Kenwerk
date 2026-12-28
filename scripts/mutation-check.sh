@@ -1888,6 +1888,26 @@ mutate "a host name without its office editor starts" internal/config/officeedit
   's.replace("\t\tl.fail(\"OFFICE_EDITOR_HOST\", errors.New(\"needs KENWERK_OFFICE_EDITOR_URL\"))\n", "")' ./internal/config -run TestAnOfficeEditorThatCannotWorkRefusesTheStart
 mutate "the office editor of the environment locks nothing" internal/app/connections.go \
   's.replace("cfg.OfficeEditorURL != \"\"}", "false}")' $app -run TestTheEnvironmentLocksTheOfficeEditor
+mutate "the office editor is ready while a node has no listener for it" internal/app/office_editor.go \
+  's.replace("role <> \x27worker\x27 AND office_listener NOT IN ($1, $2)", "false AND office_listener NOT IN ($1, $2)")' $app -run TestTheOfficeEditorIsNotReadyWhileSomethingIsMissing
+mutate "the office editor is ready while a node does not know it" internal/app/office_editor.go \
+  's.replace("role <> \x27worker\x27 AND office_listener = $2", "false AND office_listener = $2")' $app -run TestTheOfficeEditorIsNotReadyWhileSomethingIsMissing
+mutate "the office editor is ready without a proved call" internal/app/office_editor.go \
+  's.replace("case !called:", "case false:")' $app -run TestTheOfficeEditorIsNotReadyWhileSomethingIsMissing
+mutate "a stranger answers the check of the office editor" internal/officedocs/check.go \
+  's.replace("if e.engine.Proved(in) {", "if true {")' $app -run TestACallThatIsNotProvedDoesNotCountForTheCheck
+mutate "an engine that edits only some kinds is ready" internal/officedocs/check.go \
+  's.replace("range neededTypes {", "range neededTypes[:1] {")' $app -run TestAnEngineThatEditsOnlySomeKindsIsNotReady
+mutate "a stored office editor reaches any address" internal/app/office_editor.go \
+  's.replace("if v.OfficeEditorTyped {", "if false {")' $app -run TestAStoredOfficeEditorReachesOnlyAllowedAddresses
+mutate "any change of the connections forgets the office editor" internal/app/office_editor.go \
+  's.replace("if a.officeEditor.from == v.OfficeEditor \x26\x26 a.officeEditor.typed == v.OfficeEditorTyped {", "if false {")' $app -run TestEveryNodeFollowsTheOfficeEditorAndKeepsWhatItKnows
+mutate "a check of another engine counts" internal/app/office_editor.go \
+  's.replace(" \x26\x26 h.address == editor.URL })", " })")' $app -run TestACheckOfTheEngineBeforeCountsForNoOther
+mutate "an old check of the office editor counts" internal/app/office_editor.go \
+  's.replace("case h.stale:", "case false:")' $app -run TestAnOfficeEditorThatStopsIsNoLongerOffered
+mutate "office documents are offered without their editor" internal/httpapi/handlers.go \
+  's.replace(" \x26\x26 !down[\"office_editor\"]", "")' $app -run TestAnOfficeEditorThatStopsIsNoLongerOffered
 mutate "a stored helper reaches any address" internal/app/connections.go \
   's.replace("\tif !stored {\n\t\treturn nil\n\t}", "\tif true {\n\t\treturn nil\n\t}")' $app -run 'TestAStored(Helper|Provider)ReachesOnlyAllowedAddresses'
 mutate "another node never reads the connections again" internal/app/runtime.go \
