@@ -8,8 +8,10 @@
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { pagePath } from '../addresses';
 import { api, ApiError } from '../api';
 import { LoginCard } from './login';
+import { DECIDES_PROPOSALS, decisionCounts, refusalOf } from './pending-model';
 import { Notice } from '../components/notice';
 import { useCopy } from '../components/toast';
 import { ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
@@ -63,7 +65,8 @@ export function useRouteWords(): (route: string) => string {
 /** The page or space an address names, read with the person's own rights. */
 const TARGET = /^\/api\/v1\/(pages|spaces)\/([0-9a-f-]{36})(\/|$)/;
 
-function TargetName({ path }: { path: string }) {
+/** The target by its name; for a request about proposals it leads to them. */
+function TargetName({ path, route }: { path: string; route: string }) {
   const { t } = useTranslation();
   const found = TARGET.exec(path);
   const target = useQuery({
@@ -77,8 +80,31 @@ function TargetName({ path }: { path: string }) {
   return (
     <>
       <dt>{t(found[1] === 'pages' ? 'pending.page' : 'pending.space')}</dt>
-      <dd>{name}</dd>
+      <dd>
+        {route === DECIDES_PROPOSALS ? (
+          <Link href={pagePath(found[2] ?? '', { screen: 'edit', query: '?panel=proposals' })}>{name}</Link>
+        ) : (
+          name
+        )}
+      </dd>
     </>
+  );
+}
+
+/** What a request sends: how many proposals it decides on, or else the body itself. */
+function Sent({ action }: { action: PendingAction }) {
+  const { t } = useTranslation();
+  const counts = action.route === DECIDES_PROPOSALS ? decisionCounts(action.body) : null;
+  if (!counts) return <SentBody body={action.body} />;
+  return (
+    <dl className="facts">
+      {counts.map(([decision, count]) => (
+        <Fragment key={decision}>
+          <dt>{t(`pending.proposals_${decision}`)}</dt>
+          <dd>{count}</dd>
+        </Fragment>
+      ))}
+    </dl>
   );
 }
 
@@ -125,7 +151,7 @@ function ActionFacts({ action }: { action: PendingAction }) {
             {action.method} {address}
           </code>
         </dd>
-        <TargetName path={action.path} />
+        <TargetName path={action.path} route={action.route} />
         <dt>{t('pending.asker')}</dt>
         <dd>
           {t(action.asker_kind === 'grant' ? 'pending.app' : 'pending.token', { name: action.asker_name })}
@@ -140,7 +166,7 @@ function ActionFacts({ action }: { action: PendingAction }) {
         </dd>
       </dl>
       <h2>{t('pending.sends')}</h2>
-      <SentBody body={action.body} />
+      <Sent action={action} />
       {action.reason && (
         <>
           <h2>{t('pending.reasonTitle')}</h2>
@@ -202,6 +228,7 @@ function ApprovedList({ approved }: { approved: Approved[] }) {
               ? t('pending.done')
               : t('pending.answered', { status: a.result_status })}
           </p>
+          {a.result_status >= 400 && refusalOf(a.result) && <p>{refusalOf(a.result)}</p>}
           {a.secret_answer && a.result_status < 300 && <ShownSecret result={a.result} />}
         </section>
       ))}
