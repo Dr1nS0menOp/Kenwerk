@@ -7164,3 +7164,55 @@ test('the card of a smart link: the plain address, and with a preview', async ({
   await picture(page, 'smart-link-card');
   await checkAccessibility(page);
 });
+
+// Spec 128: the test installation has no drawing service, so a board shows its words. A board cannot
+// be made without that service either: a page stands in for it, and the answers about it are fixed.
+// In a space of its own as well, for the same reason as the test above.
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`PageView: a whiteboard that someone else edits, as words, ${colorScheme}`, async ({ browser }) => {
+    const page = await (
+      await browser.newContext({ baseURL: 'http://localhost:8080', colorScheme })
+    ).newPage();
+    await login(page, ADMIN.email, ADMIN.password);
+    const space = await newSpace(page, 'Boards');
+    const id = await publishedPage(page, space.id, 'Ideas for spring', 'x', space.home_page_id);
+    await page.route(`**/api/v1/pages/${id}`, async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({ response, json: { ...answer, kind: 'whiteboard', document: undefined } });
+    });
+    await page.route(`**/api/v1/whiteboards/${id}`, (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          saved_at: '2026-11-01T11:20:00Z',
+          lock: {
+            holder: { id: 'a1b2c3d4-0000-4000-8000-000000000128', name: READER.name },
+            taken_at: '2026-11-01T11:00:00Z',
+            last_saved_at: '2026-11-01T11:20:00Z',
+          },
+        },
+      }),
+    );
+    await page.route(`**/api/v1/whiteboards/${id}/text`, (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          pages: [
+            {
+              name: 'Garden',
+              lines: [{ text: 'Sow the peas' }, { text: 'Seed list', link: 'https://example.com/seeds' }],
+            },
+            { name: 'Kitchen', lines: [{ text: 'Paint the shelves' }] },
+          ],
+        },
+      }),
+    );
+    await page.goto(`/pages/${id}`);
+    await expect(page.getByText('Sow the peas')).toBeVisible();
+    await expect(page.getByText(`${READER.name} has been editing this whiteboard`)).toBeVisible();
+    await picture(page, `whiteboard-words-${colorScheme}`);
+    await checkAccessibility(page);
+    await page.context().close();
+  });
+}
