@@ -350,6 +350,10 @@ func TestSecurityHeadersAndCrossOriginProtection(t *testing.T) {
 			t.Errorf("cookie %q lacks %s", cookie, want)
 		}
 	}
+	// A browser drops a Secure cookie of a plain http site, and the jar of these tests does not.
+	if strings.Contains(cookie, "; Secure") {
+		t.Errorf("cookie %q cannot be set on plain http", cookie)
+	}
 }
 
 func TestBadInputAndBruteForce(t *testing.T) {

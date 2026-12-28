@@ -398,7 +398,7 @@ func TestTheNextcloudFlowCookieIsAHostCookieOnHTTPS(t *testing.T) {
 	if c.Name != "__Host-kenwerk_nextcloud_flow" || !c.Secure || c.Path != "/" || c.Domain != "" || !c.HttpOnly {
 		t.Fatalf("on https: %+v", c)
 	}
-	if c := flowCookie("http://localhost"); c.Name != "kenwerk_nextcloud_flow" || c.Path != "/" {
+	if c := flowCookie("http://localhost"); c.Name != "kenwerk_nextcloud_flow" || c.Secure || c.Path != "/" {
 		t.Fatalf("on http: %+v", c)
 	}
 }
