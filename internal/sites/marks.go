@@ -5,7 +5,11 @@ package sites
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"os"
 	"path/filepath"
+	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -48,42 +52,99 @@ func (s *Service) markFolders(ctx context.Context) error {
 	return err
 }
 
-// UnknownFolders names the sites, and counts the links, in the folder for sites that this
-// installation did not make as far as it knows. The name of a link is its secret address, so it is
-// never given.
-func (s *Service) UnknownFolders(ctx context.Context) (sites []string, links int, err error) {
-	if s.options.PublishDir == "" {
-		return nil, 0, nil
-	}
-	folders, err := s.siteFolders()
-	if err != nil {
-		return nil, 0, err
-	}
-	addresses, err := foldersIn(filepath.Join(s.options.PublishDir, linksFolder))
-	if err != nil {
-		return nil, 0, err
-	}
-	if err := s.markFolders(ctx); err != nil {
-		return nil, 0, err
-	}
-	marks := make([]string, 0, len(addresses))
-	for _, address := range addresses {
-		marks = append(marks, markOfLink(address))
-	}
-	err = s.pool.QueryRow(ctx, `SELECT
-		ARRAY(SELECT folder.name FROM unnest($1::text[]) AS folder (name) WHERE NOT EXISTS (SELECT 1 FROM public_folders f WHERE f.mark = right(folder.name, $3)) ORDER BY 1),
-		(SELECT count(*) FROM unnest($2::text[]) AS link (mark) WHERE NOT EXISTS (SELECT 1 FROM public_folders f WHERE f.mark = link.mark))`,
-		folders, marks, siteMark).Scan(&sites, &links)
-	return sites, links, err
+// UnknownFolders is what the folder for sites holds that this installation did not make as far as
+// it knows.
+type UnknownFolders struct {
+	Sites []string
+	Links []UnknownLink
 }
 
-// ReportUnknownFolders says in the log what UnknownFolders finds: nobody else would notice that it
+// UnknownLink tells an operator which folder of a link is meant. Its name is the secret address of
+// the link, so it is never given: the start of its hash is, which nobody can turn back.
+type UnknownLink struct {
+	Hash    string
+	Changed time.Time
+}
+
+// shownHash is how much of a hash tells one link from another.
+const shownHash = 12
+
+// FindUnknown looks for what is left alone in the folder for sites.
+func (s *Service) FindUnknown(ctx context.Context) (UnknownFolders, error) {
+	if s.options.PublishDir == "" {
+		return UnknownFolders{}, nil
+	}
+	if err := s.markFolders(ctx); err != nil {
+		return UnknownFolders{}, err
+	}
+	sites, failedSites := s.unknownSites(ctx)
+	links, failedLinks := s.unknownLinks(ctx)
+	return UnknownFolders{Sites: sites, Links: links}, errors.Join(failedSites, failedLinks)
+}
+
+// unknownSites also names a folder that cannot be opened: it may well be a site.
+func (s *Service) unknownSites(ctx context.Context) ([]string, error) {
+	folders, err := foldersIn(s.options.PublishDir)
+	if err != nil {
+		return nil, err
+	}
+	unknown, err := s.withoutMark(ctx, folders, func(name string) string { return name[max(0, len(name)-siteMark):] })
+	return slices.DeleteFunc(unknown, func(name string) bool {
+		site, err := s.isSite(name)
+		return err == nil && !site
+	}), err
+}
+
+func (s *Service) unknownLinks(ctx context.Context) ([]UnknownLink, error) {
+	dir := filepath.Join(s.options.PublishDir, linksFolder)
+	addresses, err := foldersIn(dir)
+	if err != nil {
+		return nil, err
+	}
+	unknown, err := s.withoutMark(ctx, addresses, markOfLink)
+	var links []UnknownLink
+	for _, address := range unknown {
+		link := UnknownLink{Hash: markOfLink(address)[:shownHash]}
+		// Without its date the hash still tells which one it is.
+		if about, err := os.Stat(filepath.Join(dir, address)); err == nil {
+			link.Changed = about.ModTime().UTC()
+		}
+		links = append(links, link)
+	}
+	return links, err
+}
+
+// withoutMark gives the folders whose mark is not on record.
+func (s *Service) withoutMark(ctx context.Context, folders []string, markOf func(name string) string) ([]string, error) {
+	marks := make([]string, 0, len(folders))
+	for _, name := range folders {
+		marks = append(marks, markOf(name))
+	}
+	rows, err := s.pool.Query(ctx, `SELECT mark FROM public_folders WHERE mark = ANY($1)`, marks)
+	if err != nil {
+		return nil, err
+	}
+	onRecord, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]bool, len(onRecord))
+	for _, mark := range onRecord {
+		known[mark] = true
+	}
+	return slices.DeleteFunc(folders, func(name string) bool { return known[markOf(name)] }), nil
+}
+
+// ReportUnknownFolders says in the log what FindUnknown finds: nobody else would notice that it
 // stays public.
 func (s *Service) ReportUnknownFolders(ctx context.Context) error {
-	sites, links, err := s.UnknownFolders(ctx)
-	if err == nil && len(sites)+links > 0 {
-		s.options.Log.Warn("the folder for public sites holds sites or links that this installation did not make, and leaves them alone",
-			"sites", sites, "links", links)
+	unknown, err := s.FindUnknown(ctx)
+	if len(unknown.Sites) > 0 {
+		s.options.Log.Warn("the folder for public sites holds sites that this installation did not make, and leaves them alone", "sites", unknown.Sites)
+	}
+	for _, link := range unknown.Links {
+		s.options.Log.Warn("the folder for public sites holds a link that this installation did not make, and leaves it alone",
+			"hash", link.Hash, "changed", link.Changed)
 	}
 	return err
 }

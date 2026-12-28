@@ -5864,6 +5864,12 @@ mutate "the clean-up of links takes one that was not made here" internal/sites/l
   's.replace("return gone[hex.EncodeToString([]byte(hash))]", "return gone[hex.EncodeToString([]byte(hash))] || len(hash) > 0")' $app -run '^TestSitesAndLinksOfAnotherInstallationAreLeftAloneAndReported$'
 mutate "the clean-up of sites takes one that is live" internal/sites/tidy.go \
   's.replace("WHERE v.target = folder.name)", "WHERE v.target = v.name)")' $app -run '^TestTheFolderOfASiteThatIsLiveStays$'
+mutate "a folder that cannot be opened keeps a deleted site" internal/sites/tidy.go \
+  's.replace("\tfor _, name := range gone {\n", "\tfor _, name := range folders {\n\t\tif _, err := s.isSite(name); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tfor _, name := range gone {\n")' $app -run '^TestAFolderThatCannotBeOpenedIsReportedAndDoesNotKeepADeletedSite$'
+mutate "a folder that cannot be opened is not reported" internal/sites/marks.go \
+  's.replace("return err == nil \x26\x26 !site", "return !site")' $app -run '^TestAFolderThatCannotBeOpenedIsReportedAndDoesNotKeepADeletedSite$'
+mutate "the log holds the address of a link" internal/sites/marks.go \
+  's.replace("\"hash\", link.Hash", "\"hash\", link.Hash, \"dir\", link.Dir").replace("Hash    string", "Hash, Dir string").replace("Hash: markOfLink(address)[:shownHash]", "Hash: markOfLink(address)[:shownHash], Dir: address")' $app -run '^TestTheLogTellsWhichLinkIsLeftAloneWithoutItsAddress$'
 mutate "a site is not known as made here" internal/sites/marks.go \
   's.replace("VALUES (right($1, $2)) ON", "SELECT right($1, $2) WHERE false ON")' $app -run '^TestNothingOfAPurgedSpaceStaysInTheFolderForSites$'
 mutate "a stored link still counts as one that is being made" internal/sites/marks.go \

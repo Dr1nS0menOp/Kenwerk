@@ -36,38 +36,20 @@ func (s *Service) isSite(name string) (bool, error) {
 	return err == nil, err
 }
 
-// siteFolders names the folders of sites, on record or not.
-func (s *Service) siteFolders() ([]string, error) {
-	folders, err := foldersIn(s.options.PublishDir)
-	if err != nil {
-		return nil, err
-	}
-	var sites []string
-	for _, name := range folders {
-		site, err := s.isSite(name)
-		if err != nil {
-			return nil, err
-		}
-		if site {
-			sites = append(sites, name)
-		}
-	}
-	return sites, nil
-}
-
 // removeOrphanSites removes the folders of sites made here that are not on record any more: the row
-// of a site goes along with its space.
+// of a site goes along with its space. It opens no other folder, because one that is not ours may
+// refuse that. FindUnknown reports what is left alone.
 func (s *Service) removeOrphanSites(ctx context.Context) error {
 	if s.options.PublishDir == "" {
 		return nil
 	}
-	sites, err := s.siteFolders()
-	if err != nil || len(sites) == 0 {
+	folders, err := foldersIn(s.options.PublishDir)
+	if err != nil || len(folders) == 0 {
 		return err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT folder.name FROM unnest($1::text[]) AS folder (name)
 		WHERE EXISTS (SELECT 1 FROM public_folders f WHERE f.mark = right(folder.name, $2))
-		AND NOT EXISTS (SELECT 1 FROM public_sites v WHERE v.target = folder.name)`, sites, siteMark)
+		AND NOT EXISTS (SELECT 1 FROM public_sites v WHERE v.target = folder.name)`, folders, siteMark)
 	if err != nil {
 		return err
 	}
@@ -77,6 +59,11 @@ func (s *Service) removeOrphanSites(ctx context.Context) error {
 	}
 	var failed []error
 	for _, name := range gone {
+		site, err := s.isSite(name)
+		if err != nil || !site {
+			failed = append(failed, err)
+			continue
+		}
 		s.options.Log.Info("removed the folder of a site that is gone", "folder", name)
 		failed = append(failed, os.RemoveAll(filepath.Join(s.options.PublishDir, name)))
 	}
