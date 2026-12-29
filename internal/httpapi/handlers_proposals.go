@@ -242,9 +242,6 @@ func (s *Server) wordsToDecide(r *http.Request, p *identity.Principal, body []by
 		return nil, err
 	}
 	req, _, err := in.decisions(p)
-	if err == nil {
-		err = req.Check()
-	}
 	if err != nil {
 		return nil, err
 	}
