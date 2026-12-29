@@ -231,13 +231,11 @@ func (l *Relay) pass(w http.ResponseWriter, r *http.Request, p passing) {
 	refuse(w, http.StatusBadGateway)
 }
 
-// keepBrowser gives the browser's connection the time of the exchange. The server's own limits are
-// shorter, and the one for reading would end the exchange although the request was read long ago.
+// keepBrowser gives the browser the time of the exchange to take its answer: the server's own limit
+// is shorter. The one for reading needs no change, because it ends with the request.
 func (l *Relay) keepBrowser(w http.ResponseWriter, r *http.Request) {
 	until, _ := r.Context().Deadline()
-	controller := http.NewResponseController(w)
-	_ = controller.SetReadDeadline(until.Add(closingTime))
-	_ = controller.SetWriteDeadline(until.Add(closingTime))
+	_ = http.NewResponseController(w).SetWriteDeadline(until.Add(closingTime))
 }
 
 // answer passes the engine's answer on. A redirect would lead the browser where the relay did not
