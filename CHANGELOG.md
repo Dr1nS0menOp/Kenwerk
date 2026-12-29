@@ -4,6 +4,12 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: groundwork for the office editor (wave OF3)
+- Every node now follows the office editor that is set, and Kenwerk checks each minute whether the editor answers, may edit the files Kenwerk makes and can reach Kenwerk. An administrator reads the outcome through the API
+- The host name of the editor is answered by a part of Kenwerk that passes only what the editor needs. Nothing opens through it yet: editing office documents in the browser comes with a later change
+- `KENWERK_WOPI_URL` names the address at which the editor reaches Kenwerk, for when that is not the address Kenwerk listens on
+- Upgrade impact: none without an office editor
+
 ### Changed: one check for the addresses of framed services (wave OF3)
 - The address of the drawing service is read as `https://draw.example.com`: a host name or an IPv4 address, with a port if it needs one. The office editor, which comes later, gets the same check
 - An address of the drawing service saved in the administration is checked when it is put in use too. One that does not meet the rules is not used; Admin, under the drawing service, then says why

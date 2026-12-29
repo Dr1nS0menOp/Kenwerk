@@ -32,9 +32,20 @@ const (
 	// maxPageForm is the largest form of the editor's page; the editor sends 92 bytes.
 	maxPageForm = 4 << 10
 	formType    = "application/x-www-form-urlencoded"
-	// answerLimit bounds how long the browser may take to read an answer, such as a large download.
-	answerLimit = 10 * time.Minute
+	// closingTime is what the browser's connection gets after the exchange ended, to be told so.
+	closingTime = 5 * time.Second
 )
+
+// limits bound one exchange, whatever the browser and the engine do.
+type limits struct {
+	// headers is how long the engine may take to be reached and to begin its answer.
+	headers time.Duration
+	// exchange is how long everything together may take, such as a large download.
+	exchange time.Duration
+}
+
+// errNoAnswer ends a request whose answer does not begin in time.
+var errNoAnswer = errors.New("officerelay: no answer in time")
 
 // Office is what the relay asks of the office module.
 type Office interface {
@@ -45,29 +56,40 @@ type Office interface {
 
 // Guesses counts what an address asked for that is not open, so that nobody can go on guessing.
 type Guesses interface {
-	// Spent says whether the address of a request has no guess left.
-	Spent(r *http.Request) bool
-	// Count takes one off.
-	Count(r *http.Request)
+	// Take counts one for the address of a request, and says whether it had one left.
+	Take(r *http.Request) bool
+	// GiveBack returns one that was no guess.
+	GiveBack(r *http.Request)
 }
 
 // Options connect the relay to the rest of the installation.
 type Options struct {
-	Office  Office
-	Guesses Guesses
+	Office Office
+	// PageGuesses and DownloadGuesses are apart: over plain http another site can make a browser ask
+	// for downloads, and that must not keep the office behind its address from opening documents.
+	PageGuesses     Guesses
+	DownloadGuesses Guesses
 	// PublicOrigin is Kenwerk's own origin, which alone may frame the editor and post its page.
 	PublicOrigin string
 	Log          *slog.Logger
 }
 
 // Relay answers the host name of the office editor.
-type Relay struct{ o Options }
+type Relay struct {
+	o      Options
+	limits limits
+}
 
 // New creates the relay.
-func New(o Options) *Relay { return &Relay{o: o} }
+func New(o Options) *Relay {
+	return &Relay{o: o, limits: limits{headers: 30 * time.Second, exchange: 10 * time.Minute}}
+}
 
 // Serve answers one request to the editor's own origin, which is where the browser reached it.
 func (l *Relay) Serve(w http.ResponseWriter, r *http.Request, origin string) {
+	ctx, cancel := context.WithTimeout(r.Context(), l.limits.exchange)
+	defer cancel()
+	r = r.WithContext(ctx)
 	upstream, ok := l.o.Office.Upstream()
 	if !ok {
 		refuse(w, http.StatusNotFound)
@@ -140,30 +162,41 @@ func (l *Relay) mayAsk(w http.ResponseWriter, r *http.Request, in asked) bool {
 	if in.kind == kindStatic {
 		return true
 	}
-	if l.o.Guesses.Spent(r) {
+	guesses := l.o.PageGuesses
+	if in.kind == kindDownload {
+		guesses = l.o.DownloadGuesses
+	}
+	// Counted before the question: requests at the same time would else all ask before one counts.
+	if !guesses.Take(r) {
 		w.Header().Set("Retry-After", "60")
 		refuse(w, http.StatusTooManyRequests)
 		return false
 	}
-	var err error
-	if in.kind == kindDownload {
-		err = l.o.Office.CheckOpen(r.Context(), in.document)
-	} else {
-		err = l.o.Office.CheckOpensWith(r.Context(), in.token, in.document)
-	}
-	switch {
-	case err == nil:
-		return true
-	case errors.Is(err, officedocs.ErrNotOpen):
-		l.o.Guesses.Count(r)
+	err := l.ask(r.Context(), in)
+	if errors.Is(err, officedocs.ErrNotOpen) {
 		refuse(w, http.StatusForbidden)
-	case r.Context().Err() != nil: // the browser left; nobody reads an answer
-	default:
-		l.o.Log.Error("the relay of the office editor could not ask whether a document is open", "error", err)
-		refuse(w, http.StatusServiceUnavailable)
+		return false
 	}
-	return false
+	guesses.GiveBack(r)
+	if err != nil {
+		if !browserLeft(r.Context()) {
+			l.o.Log.Error("the relay of the office editor could not ask whether a document is open", "error", err)
+		}
+		refuse(w, http.StatusServiceUnavailable)
+		return false
+	}
+	return true
 }
+
+func (l *Relay) ask(ctx context.Context, in asked) error {
+	if in.kind == kindDownload {
+		return l.o.Office.CheckOpen(ctx, in.document)
+	}
+	return l.o.Office.CheckOpensWith(ctx, in.token, in.document)
+}
+
+// browserLeft says that an exchange ended because nobody waits for it, and not at a limit.
+func browserLeft(ctx context.Context) bool { return errors.Is(context.Cause(ctx), context.Canceled) }
 
 // passing is a request that may go to the engine.
 type passing struct {
@@ -175,35 +208,53 @@ type passing struct {
 
 // pass sends a request to the engine and its answer to the browser.
 func (l *Relay) pass(w http.ResponseWriter, r *http.Request, p passing) {
-	out, err := outgoing(r, p)
+	l.keepBrowser(w, r)
+	ctx, end := context.WithCancelCause(r.Context())
+	defer end(nil)
+	// One limit for finding, reaching and greeting the engine and for the start of its answer, so it
+	// holds for every transport.
+	slow := time.AfterFunc(l.limits.headers, func() { end(errNoAnswer) })
+	defer slow.Stop()
+	out, err := outgoing(r.WithContext(ctx), p)
 	if err == nil {
 		var resp *http.Response
 		if resp, err = p.upstream.Transport.RoundTrip(out); err == nil {
-			l.answer(w, r, resp)
+			slow.Stop()
+			l.answer(ctx, w, resp)
 			return
 		}
 	}
-	if r.Context().Err() == nil {
+	if !browserLeft(ctx) {
 		// The address of a request can hold a token, and an error of net/http can hold the address.
 		l.o.Log.Warn("the office engine does not answer the relay", "error", withoutAddress(err))
 	}
 	refuse(w, http.StatusBadGateway)
 }
 
+// keepBrowser gives the browser's connection the time of the exchange. The server's own limits are
+// shorter, and the one for reading would end the exchange although the request was read long ago.
+func (l *Relay) keepBrowser(w http.ResponseWriter, r *http.Request) {
+	until, _ := r.Context().Deadline()
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(until.Add(closingTime))
+	_ = controller.SetWriteDeadline(until.Add(closingTime))
+}
+
 // answer passes the engine's answer on. A redirect would lead the browser where the relay did not
 // look, so it is no answer.
-func (l *Relay) answer(w http.ResponseWriter, r *http.Request, resp *http.Response) {
+func (l *Relay) answer(ctx context.Context, w http.ResponseWriter, resp *http.Response) {
 	defer func() { _ = resp.Body.Close() }()
 	redirects := resp.StatusCode/100 == 3 && resp.StatusCode != http.StatusNotModified
 	if redirects || resp.StatusCode < http.StatusOK {
 		refuse(w, http.StatusBadGateway)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(answerLimit))
 	writeHeaders(w.Header(), resp.Header, l.o.PublicOrigin)
 	w.WriteHeader(resp.StatusCode)
-	if _, err := io.Copy(w, resp.Body); err != nil && r.Context().Err() == nil {
-		l.o.Log.Warn("passing on an answer of the office engine stopped", "error", withoutAddress(err))
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		if !browserLeft(ctx) {
+			l.o.Log.Warn("passing on an answer of the office engine stopped", "error", withoutAddress(err))
+		}
 		// The status is sent already; only breaking off tells the browser that this is not all.
 		panic(http.ErrAbortHandler)
 	}

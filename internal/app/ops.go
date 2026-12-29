@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -407,7 +408,7 @@ func (a *App) SystemStatus(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		"helpers": helpers,
+		"helpers": slices.DeleteFunc(helpers, waitsForOfficeEditor),
 		"version": version.Version, "build_date": version.Date, "ready": ready, "storage": storageState, "queue_healthy": a.queue.Healthy(),
 		"nodes": nodes, "migrations_applied": applied, "contract_pending": len(pending),
 		"outbox_unpublished": unpublished, "jobs_queued": queuedJobs, "jobs_failed_7d": failedJobs,

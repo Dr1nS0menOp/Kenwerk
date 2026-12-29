@@ -1926,11 +1926,47 @@ mutate "another site starts a download of the office editor" internal/officerela
 mutate "a form of any size reaches the office engine" internal/officerelay/relay.go \
   's.replace("http.MaxBytesReader(w, r.Body, maxPageForm)", "r.Body")' $relay -run TestAFormThatIsNotThePagesOwnIsRefused
 mutate "guessing at the office editor has no end" internal/officerelay/relay.go \
-  's.replace("if l.o.Guesses.Spent(r) {", "if false {")' $relay -run TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine
+  's.replace("if !guesses.Take(r) {", "if !guesses.Take(r) \x26\x26 false {")' $relay -run 'TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine|TestGuessesAtTheSameMomentCountTogether'
 mutate "a wrong guess at the office editor is not counted" internal/officerelay/relay.go \
-  's.replace("\t\tl.o.Guesses.Count(r)\n", "")' $relay -run TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine
+  's.replace("\tif errors.Is(err, officedocs.ErrNotOpen) {\n", "\tif errors.Is(err, officedocs.ErrNotOpen) {\n\t\tguesses.GiveBack(r)\n")' $relay -run TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine
+mutate "guesses at the office editor count after the question" internal/officerelay/relay.go \
+  's.replace("\terr := l.ask(r.Context(), in)\n", "\tguesses.GiveBack(r)\n\terr := l.ask(r.Context(), in)\n\tguesses.Take(r)\n")' $relay -run TestGuessesAtTheSameMomentCountTogether
+mutate "a good token counts as a guess" internal/officerelay/relay.go \
+  's.replace("\tguesses.GiveBack(r)\n", "")' $relay -run TestAGoodTokenIsNoGuess
+mutate "guesses at downloads stop people from opening a document" internal/officerelay/relay.go \
+  's.replace("guesses = l.o.DownloadGuesses", "guesses = l.o.PageGuesses")' $relay -run TestATokenThatDoesNotOpenTheDocumentNeverReachesTheEngine
 mutate "a question that fails lets the browser through" internal/officerelay/relay.go \
-  's.replace("\t\trefuse(w, http.StatusServiceUnavailable)\n", "\t\treturn true\n")' $relay -run TestAQuestionThatFailsLetsNothingThrough
+  's.replace("\t\trefuse(w, http.StatusServiceUnavailable)\n\t\treturn false\n", "\t\treturn true\n")' $relay -run TestAQuestionThatFailsLetsNothingThrough
+mutate "an office engine that never answers holds a request" internal/officerelay/relay.go \
+  's.replace("func() { end(errNoAnswer) })", "func() {})")' $relay -run TestAnEngineThatNeverAnswersEndsTheRequest
+mutate "an exchange with the office engine has no end" internal/officerelay/relay.go \
+  's.replace("context.WithTimeout(r.Context(), l.limits.exchange)", "context.WithTimeout(r.Context(), time.Hour)")' $relay -run 'TestAnAnswerThatStopsHalfwayNeverLooksWhole|TestAByteTooManyDoesNotKeepAnExchangeOpen'
+mutate "half an answer of the office engine looks whole" internal/officerelay/relay.go \
+  's.replace("\t\tpanic(http.ErrAbortHandler)\n", "")' $relay -run TestAnAnswerThatStopsHalfwayNeverLooksWhole
+mutate "the limit for reading a request ends a download" internal/officerelay/relay.go \
+  's.replace("\t_ = controller.SetReadDeadline(until.Add(closingTime))\n", "")' $relay -run TestAnAnswerMayTakeLongerThanTheServersOwnLimits
+mutate "the limit for an answer of Kenwerk ends a download" internal/officerelay/relay.go \
+  's.replace("\t_ = controller.SetWriteDeadline(until.Add(closingTime))\n", "")' $relay -run TestAnAnswerMayTakeLongerThanTheServersOwnLimits
+mutate "any body is read as the form of the editor" internal/officerelay/relay.go \
+  's.replace("err != nil || media != formType {", "err != nil || media == \"\" {")' $relay -run TestAFormThatIsNotThePagesOwnIsRefused
+mutate "Kenwerk answers at another port of the office editor" internal/httpapi/office_relay.go \
+  's.replace("asked.Hostname()", "asked.Host")' $httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
+mutate "Kenwerk answers at the office editor with a dot at the end" internal/httpapi/office_relay.go \
+  's.replace("strings.TrimSuffix(asked.Hostname(), \".\")", "asked.Hostname()")' $httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
+mutate "Kenwerk answers at the office editor in capitals" internal/httpapi/office_relay.go \
+  's.replace("return strings.EqualFold(strings.TrimSuffix(asked.Hostname(), \".\"), u.Hostname())", "return strings.TrimSuffix(asked.Hostname(), \".\") == u.Hostname()")' $httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
+mutate "the origin of Kenwerk is compared as it was typed" internal/httpapi/office_relay.go \
+  's.replace("config.WithoutUsualPort(u.Scheme, u.Host)", "config.WithoutUsualPort(\"\", \"\") + u.Host")' $httpapi -run TestTheOriginOfKenwerkIsReadAsABrowserSendsIt
+mutate "a version past what the database counts is an error" internal/officedocs/relay.go \
+  's.replace("strconv.ParseInt(number, 10, 32)", "strconv.ParseInt(number, 10, 64)")' $app -run TestADownloadNeedsADocumentThatIsOpen
+mutate "a token opens the office editor after its session ended" internal/officedocs/relay.go \
+  's.replace(" || t.ended", "")' $app -run TestATokenOfASessionThatEndedOpensNothing
+mutate "an office editor that is being set up is down" internal/console/console.go \
+  's.replace(" AND (name <> \x27office_editor\x27 OR last_ok_at IS NOT NULL)", "")' $app -run TestAnOfficeEditorCountsAsDownOnlyAfterItWasReady
+mutate "an office editor that stopped is not down" internal/console/console.go \
+  's.replace(" OR last_ok_at IS NOT NULL)", ")")' $app -run TestAnOfficeEditorCountsAsDownOnlyAfterItWasReady
+mutate "the system screen lists an office editor that is being set up" internal/app/office_editor.go \
+  's.replace("return h.Name == officeEditorHelper \x26\x26 !h.OK \x26\x26 h.lastOK == nil", "return false \x26\x26 h.OK")' $app -run TestAnOfficeEditorCountsAsDownOnlyAfterItWasReady
 mutate "a redirect of the office engine is passed on" internal/officerelay/relay.go \
   's.replace("if redirects || ", "if ").replace("redirects := resp.StatusCode/100 == 3 \x26\x26 resp.StatusCode != http.StatusNotModified\n", "")' $relay -run TestARedirectOfTheEngineIsNoAnswer
 mutate "the office engine gets a header of the browser" internal/officerelay/relay.go \

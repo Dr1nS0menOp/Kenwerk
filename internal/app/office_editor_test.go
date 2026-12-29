@@ -193,6 +193,35 @@ func TestAnOfficeEditorThatStopsIsNoLongerOffered(t *testing.T) {
 	w.wantOffered(false)
 }
 
+// An editor that is being set up is no helper that is down; one that was ready and stopped is.
+func TestAnOfficeEditorCountsAsDownOnlyAfterItWasReady(t *testing.T) {
+	w := newEditorWorld(t)
+	wantDown := func(down bool) {
+		t.Helper()
+		if out := w.root.want(200, "GET", "/api/v1/admin/attention", nil); strings.Contains(out, "helpers_down") != down {
+			t.Errorf("a helper is down: want %v in %s", down, out)
+		}
+		if out := w.root.want(200, "GET", "/api/v1/admin/system", nil); strings.Contains(out, `"name":"office_editor"`) != down {
+			t.Errorf("the system screen lists the editor: want %v in %s", down, out)
+		}
+	}
+	works := httptest.NewRecorder()
+	w.engine.ListPages(works)
+	fails := func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusBadGateway) }
+	w.engine.AnswerWith(fails)
+	w.check()
+	w.wantState("waiting", "unreachable")
+	wantDown(false)
+	w.engine.AnswerWith(func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write(works.Body.Bytes()) })
+	w.check()
+	w.wantState("ready", "")
+	w.engine.AnswerWith(fails)
+	w.sql("UPDATE helper_health SET checked_at = now() - interval '2 minutes'")
+	w.runTask("check-office-editor")
+	w.wantState("not_answering", "unreachable")
+	wantDown(true)
+}
+
 // A call without a proof is a stranger's, whatever file it names: it counts for nothing and is in
 // the audit log.
 func TestACallThatIsNotProvedDoesNotCountForTheCheck(t *testing.T) {
