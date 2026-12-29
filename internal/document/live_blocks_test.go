@@ -28,13 +28,13 @@ func throughMarkdown(t *testing.T, doc, before Node) (string, Node, []string) {
 
 func TestALiveBlockComesBackAsItWas(t *testing.T) {
 	for name, blocks := range map[string]string{
-		"on the page":       aFilterList,
-		"without settings":  `{"type":"dynamic","attrs":{"kind":"toc"}}`,
-		"in a list":         `{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]},` + aFilterList + `]}]}`,
-		"in a panel":        `{"type":"panel","attrs":{"kind":"info"},"content":[` + aFilterList + `]}`,
-		"in a cell":         tableOf(rowOf(headOf("A"), headOf("B")), rowOf(`{"type":"tableCell","content":[`+aFilterList+`]}`, cellOf("1"))),
+		"on the page":        aFilterList,
+		"without settings":   `{"type":"dynamic","attrs":{"kind":"toc"}}`,
+		"in a list":          `{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]},` + aFilterList + `]}]}`,
+		"in a panel":         `{"type":"panel","attrs":{"kind":"info"},"content":[` + aFilterList + `]}`,
+		"in a cell":          tableOf(rowOf(headOf("A"), headOf("B")), rowOf(`{"type":"tableCell","content":[`+aFilterList+`]}`, cellOf("1"))),
 		"in a cell of lines": tableOf(rowOf(headOf("A")), rowOf(`{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"x"},{"type":"hardBreak"},{"type":"text","text":"y"}]},`+aFilterList+`]}`)),
-		"in a cell of text": tableOf(rowOf(headOf("A")), rowOf(`{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]},`+aFilterList+`,{"type":"paragraph","content":[{"type":"text","text":"y"}]}]}`)),
+		"in a cell of text":  tableOf(rowOf(headOf("A")), rowOf(`{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]},`+aFilterList+`,{"type":"paragraph","content":[{"type":"text","text":"y"}]}]}`)),
 	} {
 		first := normalized(t, blocks)
 		markdown, again, warnings := throughMarkdown(t, first, Node{})

@@ -415,6 +415,7 @@ func TestATextPastALimitLeavesThePageOfAnAssistantAsItWas(t *testing.T) {
 	page := owner.page(space, home, "Notes", "words that stay")
 	scopes := []string{"content:read", "content:write"}
 	c := e.mcpClient(assistantToken(owner, scopes, ""), scopes)
+	owner.ok("GET", "/api/v1/pages/"+page, nil) // the first visit notes the version its reader saw
 	before := mustJSON(t, owner.ok("GET", "/api/v1/pages/"+page, nil))
 	if text, failed := c.call("update_page", map[string]any{"page_id": page, "base_version": 1, "markdown": strings.Repeat(">", 101) + " a"}); !failed || !strings.Contains(text, "100 levels") {
 		t.Errorf("update_page took it: %s", text)
