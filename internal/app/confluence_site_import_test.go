@@ -111,7 +111,7 @@ func importSiteAnswer(r *http.Request) (string, bool) {
 	case strings.HasSuffix(path, "/restriction-state"):
 		return `{"state":"OPEN"}`, true
 	}
-	for _, empty := range []string{"/footer-comments", "/inline-comments", "/attachments", "/labels", "/properties"} {
+	for _, empty := range []string{"/footer-comments", "/inline-comments", "/attachments", "/labels", "/properties", "/versions", "/children"} {
 		if strings.HasSuffix(path, empty) {
 			return `{"results":[],"_links":{}}`, true
 		}
@@ -146,7 +146,7 @@ var importSiteFixed = map[string]string{
 		{"id":"9403","type":"embed","title":"A link","parentId":"9301","depth":1,"childPosition":2}],"_links":{}}`,
 	"/wiki/api/v2/pages/9101/footer-comments": `{"results":[{"id":"9501","status":"current","version":{"number":1,"authorId":"acct-b","createdAt":"2024-03-01T10:00:00.000Z"},
 		"body":{"storage":{"value":"<p>a question</p>"}}}],"_links":{}}`,
-	"/wiki/api/v2/pages/9101/attachments": `{"results":[{"id":"att9601","status":"current","title":"notes.txt","fileSize":11,"mediaType":"text/plain",
+	"/wiki/api/v2/pages/9101/attachments": `{"results":[{"id":"att9601","status":"current","title":"notes.txt","fileSize":23,"mediaType":"text/plain",
 		"createdAt":"2024-03-01T10:00:00.000Z","version":{"number":1,"authorId":"acct-a"}}],"_links":{}}`,
 	"/wiki/api/v2/pages/9101/labels":            `{"results":[{"name":"kept-label","prefix":"global"},{"name":"mine","prefix":"my"}],"_links":{}}`,
 	"/wiki/api/v2/pages/9101/properties":        `{"results":[{"key":"content-appearance-published","value":"full-width"}],"_links":{}}`,
@@ -287,17 +287,12 @@ func TestASiteReadComesToAReportWithTheCountsOfWhatCameAsNames(t *testing.T) {
 	}
 	confluence := report["confluence"].(map[string]any)
 	wantReport(t, confluence, map[string]float64{"databases": 1, "folders": 1, "posts": 1, "labels": 1})
-	// The one page with a restriction stays closed to everyone but the importer until its subjects are read.
-	if closed, _ := confluence["closed_pages"].(float64); closed != 1 {
+	// The page with a restriction stays closed to everyone but the importer until its subjects are
+	// read, and so does the smart link, which has no state to ask (D59).
+	if closed, _ := confluence["closed_pages"].(float64); closed != 2 {
 		t.Fatalf("closed pages: %v", confluence["closed_pages"])
 	}
 	e.wantCounts(countCheck{"spaces made by a read", `SELECT count(*) FROM spaces WHERE key = 'EXA'`, nil, 0})
-}
-
-func TestARunThatReadsASiteCannotBeCarriedOutYet(t *testing.T) {
-	_, admin, d, _ := importSiteEnv(t)
-	run := admin.readSite(d)
-	admin.want(http.StatusConflict, "POST", "/api/v1/imports/"+run["id"].(string)+"/run", nil)
 }
 
 func TestTheSpacesOfASiteAreListedForThePicker(t *testing.T) {
@@ -656,6 +651,28 @@ func TestOnlyOneSiteIsReadAtATime(t *testing.T) {
 	out := admin.want(http.StatusConflict, "POST", "/api/v1/admin/confluence-connections/"+second+"/imports", map[string]any{"space_id": importSiteSpaceID})
 	if !strings.Contains(out, "site_import_busy") {
 		t.Fatal(out)
+	}
+}
+
+func TestAnAdministratorFindsTheirUnfinishedReadsOfASiteAgain(t *testing.T) {
+	e, admin, d, _ := importSiteEnv(t)
+	run := admin.readSite(d)
+	listed := func(u *user) []any {
+		return u.ok("GET", "/api/v1/admin/confluence-imports", nil)["imports"].([]any)
+	}
+	got := listed(admin)
+	if len(got) != 1 || got[0].(map[string]any)["id"] != run["id"] || got[0].(map[string]any)["state"] != "ready" {
+		t.Fatalf("%+v", got)
+	}
+	// The run of one administrator is not listed for another, and nobody else may ask.
+	other := e.user("other@example.com", identity.AllGlobalPermissions...)
+	if theirs := listed(other); len(theirs) != 0 {
+		t.Fatalf("%+v", theirs)
+	}
+	member := e.user("member@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	status, _ := member.do("GET", "/api/v1/admin/confluence-imports", nil)
+	if status != http.StatusForbidden && status != http.StatusNotFound {
+		t.Fatalf("a person who is no administrator listed: %d", status)
 	}
 }
 

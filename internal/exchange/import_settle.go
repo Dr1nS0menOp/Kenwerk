@@ -23,9 +23,10 @@ import (
 
 // Reasons a run settled this way gives in its report.
 const (
-	stoppedCarryOut = "The import stopped before it ended. Start it again to go on where it stopped."
-	stoppedRead     = "The file was not read to its end, so the upload was removed. Upload it again."
-	stoppedImport   = "The import stopped before it ended, so the upload was removed. Upload it again."
+	stoppedCarryOut  = "The import stopped before it ended. Start it again to go on where it stopped."
+	stoppedSiteWrite = "The import stopped before it ended. Give a token and start it again to go on where it stopped."
+	stoppedRead      = "The file was not read to its end, so the upload was removed. Upload it again."
+	stoppedImport    = "The import stopped before it ended, so the upload was removed. Upload it again."
 )
 
 // errJobStopped is the cause of an end that a settled job is given: the job did not end by itself.
@@ -42,9 +43,12 @@ func (s *Service) settleCarryOut(ctx context.Context, tx pgx.Tx, j jobs.Job) err
 	result := run.Report
 	end := endsCarryOut(importFailed, errJobStopped)
 	result.Reason = stoppedImport
-	if run.Kind == KindConfluence {
+	switch {
+	case run.Source == SourceSite:
+		result.Reason = stoppedSiteWrite
+	case run.Kind == KindConfluence:
 		result.Reason = stoppedCarryOut
-	} else {
+	default:
 		end = end.withoutUpload()
 	}
 	return s.settleEnd(ctx, tx, j, run, &result, end)

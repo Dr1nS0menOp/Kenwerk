@@ -472,6 +472,9 @@ func mergeConfluenceMapping(stored, in ImportMapping) ImportMapping {
 	if in.Groups != nil {
 		stored.Groups = in.Groups
 	}
+	if in.OlderFileVersions != nil {
+		stored.OlderFileVersions = in.OlderFileVersions
+	}
 	if strings.TrimSpace(in.SpaceKey) != "" {
 		stored.SpaceKey = in.SpaceKey
 	}

@@ -38,6 +38,9 @@ const (
 	JobKindImport     = "markdown_import"
 	JobKindImportRead = "import_read"
 	JobKindSiteRead   = "import_read_site"
+	// JobKindSiteWrite writes a space read from a site. It has its own kind so that a node of the
+	// previous release leaves it alone, as it does a read of a site (spec 125, D58).
+	JobKindSiteWrite = "import_write_site"
 )
 
 // The kinds of file an import reads.
@@ -286,20 +289,20 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return run, err
 	}
-	if err := s.mayCarryOut(ctx, run); err != nil {
+	if err := s.mayStart(ctx, c, run); err != nil {
 		return run, err
 	}
-	from := []string{importReady}
-	// An import from Confluence that stopped goes on where it stopped (spec 119, D8): after a
-	// failure, or when the worker stopped and no job of the run is queued or running.
-	resumable := run.Kind == KindConfluence && run.objectKey != ""
-	if resumable {
-		from = append(from, importFailed)
-	}
+	from, resumable := startStates(run)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Before the row of the run is locked, as the start of a read takes the lock before it writes one.
+		if run.Source == SourceSite {
+			if err := s.requireNoOtherSiteImport(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		// The job is queued first, so the change names it as the one job that may write the run
 		// (D49). A run that cannot start rolls the job back with it.
-		run.JobID, err = s.jobs.EnqueueFor(ctx, tx, JobKindImport, importPayload{RunID: id}, c)
+		run.JobID, err = s.jobs.EnqueueFor(ctx, tx, carryOutKind(run), importPayload{RunID: id}, c)
 		if err != nil {
 			return err
 		}
@@ -307,8 +310,8 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 		// since it was read is not started, whatever state it is in. The test for a live job leaves out
 		// the job just queued.
 		tag, err := tx.Exec(ctx, `UPDATE import_runs SET state = $3, job_id = $6 WHERE id = $1 AND object_key <> '' AND (state = ANY($2)
-			OR $4 AND state = $3 AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $5 AND status IN ('queued', 'running')
-				AND payload->>'run_id' = $1::text AND id <> $6))`, id, from, importRunning, resumable, JobKindImport, run.JobID)
+			OR $4 AND state = $3 AND NOT EXISTS (SELECT 1 FROM jobs WHERE kind = ANY($5) AND status IN ('queued', 'running')
+				AND payload->>'run_id' = $1::text AND id <> $6))`, id, from, importRunning, resumable, carryOutKinds, run.JobID)
 		if err != nil {
 			return err
 		}
@@ -324,11 +327,51 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 	return run, nil
 }
 
-// mayCarryOut refuses a run that cannot be carried out now: one read from a site, which this release
-// only reads and reports (spec 125), and a bundle whose key is not trusted.
+// mayStart says whether the caller may carry out a run. An import from Confluence makes a space in
+// the name of the person, so they are asked for before it starts, and again by its job.
+func (s *Service) mayStart(ctx context.Context, c identity.Caller, run ImportRun) error {
+	if run.Kind == KindConfluence {
+		if err := s.requireAdministrator(ctx, c); err != nil {
+			return err
+		}
+	}
+	return s.mayCarryOut(ctx, run)
+}
+
+// startStates are the states a run may be started from, and whether it may be started again while it
+// counts as running: an import from Confluence that stopped goes on where it stopped (spec 119, D8),
+// after a failure, or when the worker stopped and no job of the run is queued or running.
+func startStates(run ImportRun) (from []string, resumable bool) {
+	if run.Kind == KindConfluence && run.objectKey != "" {
+		return []string{importReady, importFailed}, true
+	}
+	return []string{importReady}, false
+}
+
+// carryOutKinds are the kinds of job that write a run.
+var carryOutKinds = []string{JobKindImport, JobKindSiteWrite}
+
+// carryOutKind is the kind of job that writes run.
+func carryOutKind(run ImportRun) string {
+	if run.Source == SourceSite {
+		return JobKindSiteWrite
+	}
+	return JobKindImport
+}
+
+// mayCarryOut refuses a run that cannot be carried out now: one read from a site that has no token
+// for its write (spec 125, D50), and a bundle whose key is not trusted.
 func (s *Service) mayCarryOut(ctx context.Context, run ImportRun) error {
 	if run.Source == SourceSite {
-		return apperr.Conflict("import_site_write_later", "A space read from a site can be written in a later release. This release reads and reports.")
+		var forWrite bool
+		err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_connections WHERE id = $1 AND for_write)`, run.ID).Scan(&forWrite)
+		if err != nil {
+			return err
+		}
+		if !forWrite {
+			return apperr.Conflict(tokenNeededCode, tokenNeededReason)
+		}
+		return nil
 	}
 	if run.Kind == KindBundle {
 		return s.checkBundleTrust(ctx, run)
@@ -697,6 +740,13 @@ func (s *Service) endImport(ctx context.Context, j jobs.Job, run ImportRun, resu
 	}
 	if ended && end.dropUpload {
 		s.removeUpload(finish, run)
+		// What a write of a site downloaded and no page took goes with the upload; the clean-up
+		// tries again if this fails.
+		if run.Source == SourceSite {
+			if err := s.sweepStagedFiles(finish); err != nil {
+				s.log.Error("removing the staged files of an import failed", "error", err, "import", run.ID)
+			}
+		}
 	}
 	return ended, nil
 }
@@ -727,11 +777,14 @@ func (s *Service) writeEnd(ctx context.Context, tx pgx.Tx, j jobs.Job, run Impor
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	// The end of a read, in any way, is the end of the token of a run from a site (spec 125, D9), in the
-	// same transaction, so a run never ends and keeps its token. A job that did not write the end wipes
-	// nothing: the token belongs to the job that has the run.
-	if err := wipeCredential(ctx, tx, run.ID); err != nil {
-		return false, err
+	// The end of a read or a write, in any way, is the end of the token of a run from a site (spec 125,
+	// D9), in the same transaction, so a run never ends and keeps its token. A job that did not write the
+	// end wipes nothing: the token belongs to the job that has the run. The end of a count of a report
+	// keeps it: a count calls nothing, and the token may wait for the write (D50).
+	if count := end.from == importReading && isRecount(run); !count {
+		if err := wipeCredential(ctx, tx, run.ID); err != nil {
+			return false, err
+		}
 	}
 	// The key is the one the job read: while the job owns the run and it is in the job's state, the
 	// clean-up of uploads leaves it alone, so nothing else has changed it.
@@ -800,7 +853,7 @@ func (s *Service) PurgeImports(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return s.sweepStagedFiles(ctx)
 }
 
 // A read that no job makes any more has no end to count the lifetime of a report from. It is cleared

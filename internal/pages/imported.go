@@ -47,6 +47,12 @@ type ImportedPage struct {
 	// that knows both. An emoji that is not one is left out.
 	Emoji     string `json:"emoji,omitempty"`
 	FullWidth bool   `json:"full_width,omitempty"`
+	// ArchivedBy, when set, imports the page as archived by that person. It is for an import that reads
+	// another product itself: a bundle cannot set it.
+	ArchivedBy *uuid.UUID `json:"-"`
+	// ArchivedAt is when that was, and now when it is zero. Pages archived at the same time are
+	// brought back together.
+	ArchivedAt time.Time `json:"-"`
 }
 
 // BundleVersions reads every version of a page, for a bundle.
@@ -90,10 +96,11 @@ func (s *Service) InsertImported(ctx context.Context, tx pgx.Tx, spaceID uuid.UU
 		emoji = ""
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO pages (id, origin_instance_id, space_id, parent_id, position, title, status, current_version,
-			created_by, updated_by, owner_id, kind, created_at, updated_at, published_at, emoji, full_width)
-		VALUES ($1, $2, $3, $4, $5, $6, 'published', $7, $8, $9, $8, $10, $11, $12, $11, $13, $14)`,
+			created_by, updated_by, owner_id, kind, created_at, updated_at, published_at, emoji, full_width, archived_by, archived_at)
+		VALUES ($1, $2, $3, $4, $5, $6, 'published', $7, $8, $9, $8, $10, $11, $12, $11, $13, $14, $15,
+			CASE WHEN $15::uuid IS NULL THEN NULL ELSE COALESCE($16::timestamptz, now()) END)`,
 		in.ID, in.Origin, spaceID, in.ParentID, in.Position, last.Title, last.Number, in.CreatedBy, last.AuthorID, kind, in.CreatedAt, last.CreatedAt,
-		emoji, in.FullWidth); err != nil {
+		emoji, in.FullWidth, in.ArchivedBy, timeOrNull(in.ArchivedAt)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO page_tree (ancestor_id, descendant_id, depth)
@@ -184,4 +191,12 @@ func isKnownKind(kind string) bool {
 		return true
 	}
 	return false
+}
+
+// timeOrNull is a time as a column takes it, NULL for the zero time.
+func timeOrNull(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }

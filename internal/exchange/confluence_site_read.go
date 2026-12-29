@@ -183,9 +183,9 @@ func (r *siteReader) readList(ctx context.Context, name string, call confluencea
 		query["status"] = []string{"current", "archived"}
 	}
 	path := confluenceapi.V2 + "/spaces/" + url.PathEscape(r.st.SpaceID) + "/" + name
-	err := r.s.eachItem(ctx, r.client, call, path, query, r.st.Cursor, func(items []json.RawMessage, cursor string) error {
+	err := r.client.EachWithBodies(ctx, call, path, query, r.st.Cursor, func(items []json.RawMessage, cursor string, bodiless bool) error {
 		for _, raw := range items {
-			if err := r.addContent(raw, kind); err != nil {
+			if err := r.addContent(raw, kind, bodiless); err != nil {
 				return err
 			}
 		}
@@ -212,14 +212,8 @@ func (r *siteReader) nextPhase(ctx context.Context, phase string) error {
 	return r.save(ctx)
 }
 
-// eachItem reads a list, and counts an answer that is no use as a list with nothing in it.
-func (s *Service) eachItem(ctx context.Context, c *confluenceapi.Client, call confluenceapi.Call, path string, query url.Values,
-	cursor string, handle func([]json.RawMessage, string) error) error {
-	return c.Each(ctx, call, path, query, cursor, handle)
-}
-
-// addContent keeps one page or post of a list.
-func (r *siteReader) addContent(raw json.RawMessage, kind string) error {
+// addContent keeps one page or post of a list. A bodiless one had a text too large to read.
+func (r *siteReader) addContent(raw json.RawMessage, kind string, bodiless bool) error {
 	var c confluenceapi.Content
 	id, ok := idOf(raw, &c)
 	if !ok {
@@ -233,7 +227,7 @@ func (r *siteReader) addContent(raw json.RawMessage, kind string) error {
 		return apperr.TooLarge("This space has more items than an import takes.")
 	}
 	rec := recordOf(id, kind, &c)
-	body, err := r.keepBody(c.Body.Storage.Value)
+	body, err := r.keepText(c.Body.Storage.Value, bodiless)
 	if err != nil {
 		return err
 	}
@@ -256,8 +250,23 @@ func idOf(raw json.RawMessage, into *confluenceapi.Content) (int64, bool) {
 	return parseID(into.ID)
 }
 
+// unknownParent stands for a parent that is named and cannot be told. No record has it, so what
+// hangs below it comes in closed (D60) and is never taken for an item at the top.
+const unknownParent int64 = -1
+
+// parentOf is the parent an item names: 0, the top, only when it names none at all.
+func parentOf(parentID, parentKind string) int64 {
+	if parentID == "" && parentKind == "" {
+		return 0
+	}
+	if id, ok := parseID(parentID); ok && id > 0 {
+		return id
+	}
+	return unknownParent
+}
+
 func recordOf(id int64, kind string, c *confluenceapi.Content) siteRecord {
-	parent, _ := parseID(c.ParentID)
+	parent := parentOf(c.ParentID, c.ParentType)
 	return siteRecord{ID: id, Kind: kind, Parent: parent, ParentKind: c.ParentType, Position: c.Position, Title: cell(c.Title),
 		Status: strings.ToLower(c.Status), Version: max(c.Version.Number, 1), Note: string(cutRunes([]rune(cell(c.Version.Message)), maxVersionNote)),
 		Author: firstOf(c.Version.AuthorID, c.AuthorID), Creator: c.AuthorID, Created: moment(c.CreatedAt), Modified: moment(c.Version.CreatedAt)}
@@ -275,6 +284,14 @@ func moment(s string) time.Time {
 func (r *siteReader) add(rec siteRecord) {
 	r.byID[rec.ID] = len(r.st.Records)
 	r.st.Records = append(r.st.Records, rec)
+}
+
+// keepText is keepBody for an item of a list, which may have come without a text too large to read.
+func (r *siteReader) keepText(text string, bodiless bool) (siteBody, error) {
+	if bodiless {
+		return siteBody{Set: true, TooLarge: true}, nil
+	}
+	return r.keepBody(text)
 }
 
 // keepBody puts a text in the spool, where the report and the writer find it again.
@@ -326,7 +343,7 @@ func (r *siteReader) countIslands(text string) {
 func (r *siteReader) readParents(ctx context.Context) error {
 	for i := 0; i < len(r.st.Records); i++ {
 		rec := r.st.Records[i]
-		if rec.Parent == 0 || r.hasRecord(rec.Parent) || r.st.Tried[rec.Parent] {
+		if rec.Parent <= 0 || r.hasRecord(rec.Parent) || r.st.Tried[rec.Parent] {
 			continue
 		}
 		call, path, kind := parentCall(rec.ParentKind, rec.Parent)
@@ -402,7 +419,7 @@ func containerKey(kind string, id int64) string { return kind + ":" + strconv.Fo
 func (r *siteReader) readTree(ctx context.Context) error {
 	if len(r.st.Queue) == 0 && len(r.st.Seen) == 0 {
 		for i := range r.st.Records {
-			if rec := &r.st.Records[i]; rec.Parent == 0 && containers[rec.Kind] != "" {
+			if rec := &r.st.Records[i]; rec.Parent <= 0 && containers[rec.Kind] != "" {
 				r.queue(rec.Kind, rec.ID)
 			}
 		}
@@ -432,7 +449,7 @@ func (r *siteReader) queue(kind string, id int64) {
 // readBelow reads the tree below one item, all of it, and keeps what no list named.
 func (r *siteReader) readBelow(ctx context.Context, ref treeRef) error {
 	path := confluenceapi.V2 + "/" + containers[ref.Kind] + "/" + strconv.FormatInt(ref.ID, 10) + "/descendants"
-	return r.s.eachItem(ctx, r.client, confluenceapi.CallDescendants, path, url.Values{"depth": {strconv.Itoa(treeDepth)}}, "",
+	return r.client.Each(ctx, confluenceapi.CallDescendants, path, url.Values{"depth": {strconv.Itoa(treeDepth)}}, "",
 		func(items []json.RawMessage, _ string) error {
 			for _, raw := range items {
 				if err := r.addBelow(raw); err != nil {
@@ -461,7 +478,8 @@ func (r *siteReader) addBelow(raw json.RawMessage) error {
 		if len(r.st.Records) >= maxSiteItems {
 			return apperr.TooLarge("This space has more items than an import takes.")
 		}
-		parent, _ := parseID(d.ParentID)
+		// An entry of the tree lies below another, so one that names no parent has one that is not known.
+		parent := parentOf(d.ParentID, kind)
 		r.add(siteRecord{ID: id, Kind: kind, Parent: parent, Position: d.ChildPosition, Title: cell(d.Title), Status: strings.ToLower(d.Status), Version: 1})
 		r.countKind(kind)
 	}
@@ -487,14 +505,7 @@ func (r *siteReader) readDetails(ctx context.Context) error {
 		rec := &r.st.Records[r.st.Next]
 		before := r.st.Counts.ofPages()
 		r.beforePage = &before
-		var err error
-		switch rec.Kind {
-		case siteKindPage, siteKindPost:
-			err = r.readPageDetails(ctx, rec)
-		case siteKindFolder:
-			err = r.readRestriction(ctx, rec, confluenceapi.CallFolderState, confluenceapi.V2+"/folders/"+idText(rec.ID)+"/restriction-state")
-		}
-		if err != nil {
+		if err := r.readRecordDetails(ctx, rec); err != nil {
 			return err
 		}
 		r.beforePage = nil
@@ -507,6 +518,28 @@ func (r *siteReader) readDetails(ctx context.Context) error {
 }
 
 func idText(id int64) string { return strconv.FormatInt(id, 10) }
+
+// readRecordDetails reads what one item has besides its name and text. An item of a kind whose
+// restriction cannot be asked for, such as a smart link, comes in closed (spec 125, D59).
+func (r *siteReader) readRecordDetails(ctx context.Context, rec *siteRecord) error {
+	switch rec.Kind {
+	case siteKindPage, siteKindPost:
+		return r.readPageDetails(ctx, rec)
+	case siteKindFolder:
+		return r.readState(ctx, rec, confluenceapi.CallFolderState, "folders")
+	case siteKindWhiteboard:
+		return r.readState(ctx, rec, confluenceapi.CallWhiteboardState, "whiteboards")
+	case siteKindDatabase:
+		return r.readState(ctx, rec, confluenceapi.CallDatabaseState, "databases")
+	}
+	rec.Restriction = restrictionView
+	r.st.Counts.ClosedNoState++
+	return nil
+}
+
+func (r *siteReader) readState(ctx context.Context, rec *siteRecord, call confluenceapi.Call, collection string) error {
+	return r.readRestriction(ctx, rec, call, confluenceapi.V2+"/"+collection+"/"+idText(rec.ID)+"/restriction-state")
+}
 
 // item turns an error that concerns one item into nothing, and leaves the others as they are. A
 // hidden item is counted by the client, an answer that is no use here.
@@ -553,7 +586,8 @@ func (r *siteReader) readPageDetails(ctx context.Context, rec *siteRecord) error
 }
 
 func (r *siteReader) readComments(ctx context.Context, rec *siteRecord, call confluenceapi.Call, path string) error {
-	return r.client.Each(ctx, call, path, url.Values{"body-format": {"storage"}}, "", func(items []json.RawMessage, _ string) error {
+	inline := call.Kind == confluenceapi.CallInlineComments.Kind
+	return r.client.EachWithBodies(ctx, call, path, url.Values{"body-format": {"storage"}}, "", func(items []json.RawMessage, _ string, bodiless bool) error {
 		for _, raw := range items {
 			var c confluenceapi.Comment
 			if json.Unmarshal(raw, &c) != nil {
@@ -564,11 +598,11 @@ func (r *siteReader) readComments(ctx context.Context, rec *siteRecord, call con
 			if !ok || len(rec.Comments) >= maxPerItem {
 				continue
 			}
-			body, err := r.keepBody(c.Body.Storage.Value)
+			body, err := r.keepText(c.Body.Storage.Value, bodiless)
 			if err != nil {
 				return err
 			}
-			rec.Comments = append(rec.Comments, siteComment{ID: id, Author: c.Version.AuthorID, Created: moment(c.Version.CreatedAt), Body: body})
+			rec.Comments = append(rec.Comments, siteComment{ID: id, Inline: inline, Author: c.Version.AuthorID, Created: moment(c.Version.CreatedAt), Body: body})
 		}
 		return nil
 	})
@@ -645,19 +679,27 @@ func (r *siteReader) readProperties(ctx context.Context, rec *siteRecord, path s
 
 // readRestriction reads whether an item carries a restriction of its own. Who it names is read in a
 // later wave; until then an item with a restriction stays closed to everyone but the importer,
-// which is the reading of the backup too (spec 119, D12).
+// which is the reading of the backup too (spec 119, D12). Only a state that says it is open opens
+// an item: one that cannot be read, or that this importer does not know, comes in closed (spec
+// 125, D59).
 func (r *siteReader) readRestriction(ctx context.Context, rec *siteRecord, call confluenceapi.Call, path string) error {
 	var state confluenceapi.RestrictionState
-	if err := r.item(r.client.GetJSON(ctx, call, path, nil, &state)); err != nil {
-		return err
+	err := r.client.GetJSON(ctx, call, path, nil, &state)
+	if fatal := r.item(err); fatal != nil {
+		return fatal
+	}
+	if err != nil {
+		state.State = ""
 	}
 	switch state.State {
-	case "", confluenceapi.StateOpen:
+	case confluenceapi.StateOpen:
 	case confluenceapi.StateEditRestricted:
-		rec.Restriction = "edit"
+		rec.Restriction = restrictionEdit
+	case confluenceapi.StateViewRestricted:
+		rec.Restriction = restrictionView
 	default:
-		// VIEW_RESTRICTED, and a state this importer does not know: the more closed reading.
-		rec.Restriction = "view"
+		rec.Restriction = restrictionView
+		r.st.Counts.ClosedUnread++
 	}
 	return nil
 }
