@@ -31,7 +31,7 @@ func aRichPage(req Request) Response {
 func toolAnswer(t *testing.T, api Caller, name string, arguments map[string]any) map[string]any {
 	t.Helper()
 	text, failed := callTool(t, connect(t, api, everyScope), name, arguments)
-	start := strings.Index(text, "{\"")
+	start := strings.IndexByte(text, '{')
 	if failed || start < 0 {
 		t.Fatalf("%s: %s", name, text)
 	}
