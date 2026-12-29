@@ -7181,6 +7181,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const answer = (await response.json()) as Record<string, unknown>;
       await route.fulfill({ response, json: { ...answer, kind: 'whiteboard', document: undefined } });
     });
+    await page.route(`**/api/v1/spaces/${space.id}/tree/branches*`, async (route) => {
+      const response = await route.fetch();
+      const answer = (await response.json()) as { pages: { id: string }[] };
+      const pages = answer.pages.map((node) => (node.id === id ? { ...node, kind: 'whiteboard' } : node));
+      await route.fulfill({ response, json: { ...answer, pages } });
+    });
+    await page.route(`**/api/v1/whiteboards/${id}/diagram`, (route) => route.fulfill({ body: '<mxfile/>' }));
     await page.route(`**/api/v1/whiteboards/${id}`, (route) =>
       route.fulfill({
         json: {

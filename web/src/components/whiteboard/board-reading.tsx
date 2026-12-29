@@ -141,7 +141,7 @@ export function BoardReading({
   const origin = me.data?.drawing_origin;
   const isBehind = info.data && shown.data && info.data.saved_at !== shown.data.savedAt;
   return (
-    <section className="board" aria-label={t('whiteboard.name')}>
+    <section aria-label={t('whiteboard.name')}>
       <ErrorNote error={info.error ?? shown.error ?? me.error} />
       {info.data?.lock && (
         <HeldLine lock={info.data.lock} person={me.data?.user.id ?? ''} onTakeOver={onTakeOver} />
