@@ -25,6 +25,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ### Added: assistants see what live blocks show (wave FX56)
 - An assistant that read a page got only the name of a report, a list of pages or another live block. It now gets the settings, and beside the text what the block shows at that moment, limited to what you may see and to the permissions of the connection. When the assistant writes the page back, the block stays live
+- A block that shows other pages shows at most 200 of them and about 2 MB of their text
 - New route: `GET /api/v1/pages/{id}/block-answers`, with `page:read`. Blocks with tasks, people, files, labels, comments or favourites also need the scope for those
 - Upgrade impact: none
 
