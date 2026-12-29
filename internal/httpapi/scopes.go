@@ -233,6 +233,7 @@ var routeScopes = map[string]string{ //nolint:gosec // G101: routes and the name
 	"GET /api/v1/pages/{id}/approvals":                          "workflow:read",
 	"GET /api/v1/pages/{id}/attachments":                        "attachment:read",
 	"GET /api/v1/pages/{id}/attachments.zip":                    "attachment:read",
+	"GET /api/v1/pages/{id}/block-answers":                      "page:read",
 	"GET /api/v1/pages/{id}/collab":                             "page:read",
 	"GET /api/v1/pages/{id}/comments":                           "comment:read",
 	"GET /api/v1/pages/{id}/compare":                            "page:read",

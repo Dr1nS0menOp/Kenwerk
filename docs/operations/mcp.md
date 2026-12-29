@@ -127,7 +127,8 @@ The assistant is offered only the tools its token can use. Each tool says whethe
 ## What Markdown cannot hold
 
 - **Merged table cells:** `{merged left}` and `{merged up}` stand in the places a merged cell covers; its value is to the left or above. A text that keeps these marks keeps the merges.
-- **`not_in_markdown`** in `get_page` and `get_page_version` counts what the page holds and the Markdown does not, such as charts, mentions and live blocks.
+- **Live blocks,** such as a report or a list of pages: the text holds a `kenwerk-block` code block with the settings, which becomes the same block when the page is written back. `live_blocks` in `get_page` gives beside the text what each shows now, as you may see it. A block with tasks, people, files or labels also needs the scope for those, such as `task:read`; without it the block says so.
+- **`not_in_markdown`** in `get_page` and `get_page_version` counts what the page holds and the Markdown does not, such as charts and mentions.
 - **`warnings`** in `create_page`, `update_page` and `add_comment` say what was kept in another form or left out. `update_page` also says what the page has fewer of than before, and which version still has it. Ask the assistant to tell you, or look in the page history.
 
 ## What an assistant does not do

@@ -67,6 +67,8 @@ type Request struct {
 	Kind     string
 	PageID   uuid.UUID
 	Settings map[string]any
+	// includes is how many pages the block may still read to show them, or nil for no limit.
+	includes *int
 }
 
 // directory is what a block may know about people, so the rule stays in one place.
@@ -101,6 +103,7 @@ type reader struct {
 	pageID   uuid.UUID
 	spaceID  uuid.UUID
 	settings map[string]any
+	includes *int
 }
 
 func (r reader) text(key string) string {
@@ -190,7 +193,8 @@ func (s *Service) Answer(ctx context.Context, c identity.Caller, in Request) (An
 	if !ok {
 		return Answer{}, apperr.Invalid("That kind of block has no answer here.")
 	}
-	r := reader{s: s, caller: c, userID: c.UserID, pageID: in.PageID, settings: document.CleanSettings(in.Kind, in.Settings)}
+	r := reader{s: s, caller: c, userID: c.UserID, pageID: in.PageID, includes: in.includes,
+		settings: document.CleanSettings(in.Kind, in.Settings)}
 	if in.PageID != uuid.Nil {
 		// The page it stands on sets the space. A page the reader may not see sets nothing.
 		err := s.pool.QueryRow(ctx, `SELECT p.space_id FROM pages p JOIN perm_visible_pages($1, $3) v ON v.page_id = p.id

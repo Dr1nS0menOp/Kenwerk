@@ -12,7 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// aRichPage is a page with a merged cell and a live block, which Markdown has no notation for.
+// aRichPage is a page with a merged cell and a chart, which Markdown has no notation for.
 func aRichPage(req Request) Response {
 	if req.Method == http.MethodPost {
 		return jsonAnswer(200, `{"id":"`+pageID1+`","current_version":4}`)
@@ -24,7 +24,7 @@ func aRichPage(req Request) Response {
 			{"type":"tableRow","content":[{"type":"tableCell","attrs":{"rowspan":2},"content":[{"type":"paragraph","content":[{"type":"text","text":"Mail"}]}]},
 				{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"Test: fine"}]}]}]},
 			{"type":"tableRow","content":[{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"Production: down"}]}]}]}]},
-		{"type":"dynamic","attrs":{"kind":"recently_updated"}}]}}`)
+		{"type":"chart","attrs":{"table":"abcdefgh","kind":"bar"}}]}}`)
 }
 
 // toolAnswer calls a tool and reads the JSON of its answer, after the line that marks it as content.
@@ -53,7 +53,7 @@ func TestAPageSaysWhatItsMarkdownLeavesOut(t *testing.T) {
 	if markdown, _ := got["markdown"].(string); !strings.Contains(markdown, "| {merged up} | Production: down |") {
 		t.Errorf("the value is not under its own column:\n%s", markdown)
 	}
-	if left := listOf(got["not_in_markdown"]); left != `["live blocks: 1"]` {
+	if left := listOf(got["not_in_markdown"]); left != `["charts: 1"]` {
 		t.Errorf("left out: %s", left)
 	}
 	plain := toolAnswer(t, &fakeAPI{answer: aPage}, "get_page", map[string]any{"page_id": pageID1})
@@ -64,7 +64,7 @@ func TestAPageSaysWhatItsMarkdownLeavesOut(t *testing.T) {
 
 func TestAnEarlierVersionSaysWhatItsMarkdownLeavesOut(t *testing.T) {
 	got := toolAnswer(t, &fakeAPI{answer: aRichPage}, "get_page_version", map[string]any{"page_id": pageID1, "version": 3})
-	if left := listOf(got["not_in_markdown"]); left != `["live blocks: 1"]` {
+	if left := listOf(got["not_in_markdown"]); left != `["charts: 1"]` {
 		t.Errorf("left out: %s", left)
 	}
 }
@@ -75,7 +75,7 @@ func TestAWriteSaysWhatThePageLost(t *testing.T) {
 		return listOf(toolAnswer(t, &fakeAPI{answer: aRichPage}, "update_page",
 			map[string]any{"page_id": pageID1, "base_version": 3, "markdown": markdown})["warnings"])
 	}
-	if same := update(read); strings.Contains(same, "merged") || !strings.Contains(same, "fewer live blocks: 1 before, 0 now. Version 3") {
+	if same := update(read); strings.Contains(same, "merged") || !strings.Contains(same, "fewer charts: 1 before, 0 now. Version 3") {
 		t.Errorf("the page written back as it was read: %s", same)
 	}
 	without := strings.ReplaceAll(read, "{merged up}", "")
@@ -99,7 +99,7 @@ func TestACommentSaysWhatCouldNotBeKept(t *testing.T) {
 func TestAPageResourceSaysWhatItsMarkdownLeavesOut(t *testing.T) {
 	cs := connect(t, &fakeAPI{answer: aRichPage}, everyScope)
 	got, err := cs.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: pageResourcePrefix + pageID1})
-	if err != nil || !strings.Contains(got.Contents[0].Text, "Not in this Markdown: live blocks: 1.") {
+	if err != nil || !strings.Contains(got.Contents[0].Text, "Not in this Markdown: charts: 1.") {
 		t.Fatalf("%v %+v", err, got)
 	}
 }

@@ -79,7 +79,8 @@ func lostInCell(n Node) int {
 	lost, text := 0, false
 	for _, block := range n.Content {
 		if block.Type != TypeParagraph {
-			lost += oneIf(slices.Contains(plainInCell, block.Type))
+			live := block.Attrs["language"] == LiveBlockLanguage // it stands for a live block and comes back
+			lost += oneIf(!live && slices.Contains(plainInCell, block.Type))
 			text = false
 		} else if len(block.Content) > 0 {
 			lost += oneIf(text)

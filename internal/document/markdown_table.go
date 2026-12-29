@@ -308,6 +308,14 @@ func (c *converter) tableRow(row ast.Node) []readCell {
 // file is a block in the place of its line, and that break belongs to no text. Images and files in a
 // line with words follow those words.
 func (c *converter) cellContent(cell ast.Node) []Node {
+	if blocks := blocksOfLines(c.inline(cell, nil, nil)); len(blocks) > 0 {
+		return blocks
+	}
+	return []Node{{Type: TypeParagraph}}
+}
+
+// blocksOfLines is cellContent for what stands in a cell, or nothing for an empty one.
+func blocksOfLines(inline []Node) []Node {
 	var out, words []Node
 	open := false
 	closeText := func() {
@@ -316,7 +324,7 @@ func (c *converter) cellContent(cell ast.Node) []Node {
 		}
 		words, open = nil, false
 	}
-	for _, line := range splitAtBreaks(c.inline(cell, nil, nil)) {
+	for _, line := range splitAtBreaks(inline) {
 		text, blocks := apart(line)
 		if len(blocks) == 0 || strings.TrimSpace(BlockText(Node{Content: text})) != "" {
 			if open {
@@ -330,9 +338,6 @@ func (c *converter) cellContent(cell ast.Node) []Node {
 		}
 	}
 	closeText()
-	if len(out) == 0 {
-		return []Node{{Type: TypeParagraph}}
-	}
 	return out
 }
 
@@ -348,10 +353,10 @@ func splitAtBreaks(inline []Node) [][]Node {
 	return lines
 }
 
-// apart parts the text of a line from the images and files in it.
+// apart parts the text of a line from the images, files and live blocks in it.
 func apart(line []Node) (text, blocks []Node) {
 	for _, n := range line {
-		if n.Type == TypeImage || n.Type == TypeFile {
+		if n.Type == TypeImage || n.Type == TypeFile || n.Type == TypeDynamic {
 			blocks = append(blocks, n)
 			continue
 		}
