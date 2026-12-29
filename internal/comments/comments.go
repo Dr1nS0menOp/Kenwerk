@@ -578,12 +578,12 @@ func (s *Service) Delete(ctx context.Context, c identity.Caller, id uuid.UUID) e
 		if err := s.perms.RequirePage(ctx, tx, c.UserID, v.PageID, permissions.ActionCommentDelete, v.AuthorID); err != nil {
 			return err
 		}
-		return trashOne(ctx, tx, c, v, retention)
+		return s.trashOne(ctx, tx, c, v, retention)
 	})
 }
 
-// trashOne does the work of a delete. The caller has checked the rights.
-func trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, v row, retention time.Duration) error {
+// trashOne does the work of a delete. The caller has checked the rights, and they are asked again after the wait.
+func (s *Service) trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, v row, retention time.Duration) error {
 	title, err := titleInTrash(ctx, tx, v)
 	if err != nil {
 		return err
@@ -604,6 +604,9 @@ func trashOne(ctx context.Context, tx pgx.Tx, c identity.Caller, v row, retentio
 		return err
 	}
 	if err := trash.PutInSpace(ctx, tx, item, v.spaceID); err != nil {
+		return err
+	}
+	if err := s.perms.RequirePage(ctx, tx, c.UserID, v.PageID, permissions.ActionCommentDelete, v.AuthorID); err != nil {
 		return err
 	}
 	return record(ctx, tx, c, "comment.trashed", v, nil)
