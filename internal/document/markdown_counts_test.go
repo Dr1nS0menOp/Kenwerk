@@ -106,7 +106,7 @@ func (m workMeter) check(t *testing.T, source string) readerWork {
 // the parts of a table, and each kind of space.
 var markdownSigns = []string{
 	"\n", "\n", "\n\n", " ", "  ", "    ", "\t", "\r", "\v", "\f", "\u00a0", "\u0085", "a", "\\", "_", "=", "`",
-	"-", "*", "+", ">", "1.", "10)", "1234567890.", "[^a]:", "- ", "* ", "+ ", "> ", "1. ", "[^a]: ", "---", "- - -",
+	"-", "*", "+", ">", "1.", "10)", "1234567890.", "[^a]:", "- ", "* ", "+ ", "> ", "1. ", "[^a]: ", "[^>]:", "   >\t", "---", "- - -",
 	"|", ":", ":-", "|-", "-|-", "|-|-|", "a|a", "\n-|-\n", "#", "```", "<b>", "[a]: b", "\n  ", "\n    ", "\n\t",
 }
 
@@ -169,6 +169,7 @@ func TestTheCountsOfTheLimitsHoldWhereTheyOnceFellShort(t *testing.T) {
 		"-\n  -\n    -\n      -",
 		"*\n  *\n    *\n\n\n",
 		"- -\n    - -",
+		"   >\t[^>]:",
 		"- - a\n\u00a0\na\n\n\n",
 		"- - a\n\v\na\n\n\n",
 		"- - a\n\f\na\n\n\n",
