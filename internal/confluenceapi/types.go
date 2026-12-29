@@ -5,6 +5,7 @@ package confluenceapi
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
 )
 
@@ -72,13 +73,35 @@ type Descendant struct {
 	ChildPosition int    `json:"childPosition"`
 }
 
-// Comment is a footer or an inline comment.
+// Comment is a footer or an inline comment, or a reply to one.
 type Comment struct {
 	ID               string  `json:"id"`
 	Status           string  `json:"status"`
 	Version          Version `json:"version"`
 	Body             Body    `json:"body"`
 	ResolutionStatus string  `json:"resolutionStatus"`
+	// ParentCommentID is the comment a reply answers.
+	ParentCommentID string `json:"parentCommentId"`
+}
+
+// ContentVersion is one version of a page or a post, with the text it had. The text is under the
+// name of the kind of the item.
+type ContentVersion struct {
+	Version
+	Page     *VersionContent `json:"page"`
+	Blogpost *VersionContent `json:"blogpost"`
+}
+
+// VersionContent is what a page or a post was in one version.
+type VersionContent struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Body holds its storage as a pointer: a text that is not there differs from an empty one.
+	Body struct {
+		Storage *struct {
+			Value string `json:"value"`
+		} `json:"storage"`
+	} `json:"body"`
 }
 
 // File is a file of a page.
@@ -122,16 +145,62 @@ const (
 // maxPagesPerList pages, is an answer that is no use (ClassHostile).
 func (c *Client) Each(ctx context.Context, call Call, path string, query url.Values, cursor string,
 	handle func(items []json.RawMessage, next string) error) error {
+	fetch := func(at string) (Page, error) { return c.Page(ctx, call, path, query, at) }
+	return each(call, cursor, fetch, func(p Page) error { return handle(p.Items, p.Next) })
+}
+
+// bodyPageLimits are the sizes a page of a list with bodies is asked for in, when the answer is
+// too large for the size before.
+var bodyPageLimits = []string{pageLimit, "50", "10", "1"}
+
+// EachWithBodies is Each for a list whose items carry their text ("body-format" in query). A page of
+// the list that is too large to read is asked for again in fewer items, at the same cursor, and the
+// next page in full again. An item that is too large even alone is asked for without its text, and
+// the handler is told so. A site that answers more than one item then ignored the size asked for,
+// and the list is no use.
+func (c *Client) EachWithBodies(ctx context.Context, call Call, path string, query url.Values, cursor string,
+	handle func(items []json.RawMessage, next string, bodiless bool) error) error {
+	fetch := func(at string) (Page, error) { return c.sizedPage(ctx, call, path, query, at) }
+	return each(call, cursor, fetch, func(p Page) error { return handle(p.Items, p.Next, p.Bodiless) })
+}
+
+// sizedPage is one page of a list with bodies, asked for in as many items as can be read.
+func (c *Client) sizedPage(ctx context.Context, call Call, path string, query url.Values, cursor string) (Page, error) {
+	sized := maps.Clone(query)
+	if sized == nil {
+		sized = url.Values{}
+	}
+	for _, limit := range bodyPageLimits {
+		sized.Set("limit", limit)
+		page, err := c.Page(ctx, call, path, sized, cursor)
+		if !tooLarge(err) {
+			return page, err
+		}
+	}
+	sized.Del("body-format")
+	page, err := c.Page(ctx, call, path, sized, cursor)
+	if err != nil {
+		return Page{}, err
+	}
+	if len(page.Items) > 1 {
+		return Page{}, &Error{Class: ClassHostile, Call: call}
+	}
+	page.Bodiless = true
+	return page, nil
+}
+
+// each follows a list from cursor, page by page, as fetch reads them.
+func each(call Call, cursor string, fetch func(cursor string) (Page, error), handle func(Page) error) error {
 	seen := map[string]bool{cursor: true}
 	for pages := 1; ; pages++ {
-		page, err := c.Page(ctx, call, path, query, cursor)
+		page, err := fetch(cursor)
 		if err != nil {
 			return err
 		}
 		if seen[page.Next] && page.Next != "" {
 			return &Error{Class: ClassHostile, Call: call}
 		}
-		if err := handle(page.Items, page.Next); err != nil {
+		if err := handle(page); err != nil {
 			return err
 		}
 		if page.Next == "" {

@@ -191,3 +191,20 @@ func TestASecretPrintsAsNothingInAnyFormat(t *testing.T) {
 		t.Fatal("a secret does not give its value back to the code that asks for it")
 	}
 }
+
+// A list says what it holds, also when that is nothing. An answer that does not is no answer to a
+// list, and not the end of one.
+func TestAnAnswerWithoutTheListItWasAskedForIsNoEndOfTheList(t *testing.T) {
+	for _, body := range []string{`{}`, `{"results":null}`, `{"_links":{}}`, `{"message":"try later"}`} {
+		h := newHarness(t, ok(body))
+		pages, err := eachOf(h, "")
+		wantClass(t, err, ClassHostile)
+		if pages != 0 {
+			t.Fatalf("%s: handled %d pages", body, pages)
+		}
+	}
+	h := newHarness(t, ok(`{"results":[],"_links":{}}`))
+	if pages, err := eachOf(h, ""); err != nil || pages != 1 {
+		t.Fatal(pages, err)
+	}
+}

@@ -28,6 +28,10 @@ type reply struct {
 	header http.Header
 	body   string
 	err    error
+	// redirected says the answer came from the host of downloads.
+	redirected bool
+	// stream, when set, is the body instead of body.
+	stream io.ReadCloser
 }
 
 func ok(body string) reply { return reply{status: http.StatusOK, body: body} }
@@ -65,7 +69,11 @@ func (f *fakeSite) Get(_ context.Context, req outward.GetRequest) (*outward.Stre
 	if header == nil {
 		header = http.Header{}
 	}
-	return &outward.Stream{Status: r.status, Header: header, Body: io.NopCloser(strings.NewReader(r.body))}, nil
+	body := r.stream
+	if body == nil {
+		body = io.NopCloser(strings.NewReader(r.body))
+	}
+	return &outward.Stream{Status: r.status, Header: header, Body: body, Redirected: r.redirected}, nil
 }
 
 func (f *fakeSite) asked() int {
