@@ -109,7 +109,12 @@ export function dayOfMoment(moment: string): string {
  * A date on the scale of a plan, as short as the scale allows. Such a date is a day without a time zone,
  * kept as midnight UTC, so the reader's own zone must not move it to the day before.
  */
-export function scaleText(time: number, unit: 'day' | 'month' | 'year', withYear: boolean, choice: DateChoice): string {
+export function scaleText(
+  time: number,
+  unit: 'day' | 'month' | 'year',
+  withYear: boolean,
+  choice: DateChoice,
+): string {
   if (choice.format === 'iso') {
     return new Date(time).toISOString().slice(0, { day: 10, month: 7, year: 4 }[unit]);
   }

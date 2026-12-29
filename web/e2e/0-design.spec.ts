@@ -3134,6 +3134,49 @@ test.describe('the look of every kind of screen', () => {
         await page.context().close();
       });
 
+      // The text comes from here, so no page is left for the other pictures.
+      test('TimelineChart: a plan on a wide page, a phone and from right to left', async ({ browser }) => {
+        const items = [
+          'Bike | Cargo rack | 2026-12-08 | 2027-02-01',
+          'Bike | Smaller frame size | 2027-01-17 | 2027-04-17',
+          'Light | Brighter rear light | 2026-11-13 | 2027-01-07',
+          'Light | Brake light | 2027-01-12 | 2027-03-18',
+          'Care | Spare parts shop | 2027-01-27 | 2027-04-27',
+          'Care | Open day | 2027-04-20',
+        ];
+        const text = {
+          type: 'doc',
+          content: [
+            words('What we work on.'),
+            { type: 'dynamic', attrs: { kind: 'timeline', settings: { items } } },
+          ],
+        };
+        for (const [name, theme, size, dir] of [
+          ['wide-light', 'light', { width: 2200, height: 900 }, 'ltr'],
+          ['wide-dark', 'dark', { width: 2200, height: 900 }, 'ltr'],
+          ['narrow', 'light', NARROW_SCREEN, 'ltr'],
+          ['rtl', 'light', { width: 1280, height: 900 }, 'rtl'],
+        ] as const) {
+          const page = await newReaderPage(browser, theme);
+          await page.setViewportSize(size);
+          await page.addInitScript((direction) => {
+            document.addEventListener('DOMContentLoaded', () =>
+              document.documentElement.setAttribute('dir', direction),
+            );
+          }, dir);
+          await page.route(new RegExp(`/api/v1/pages/${reportedPage}$`), async (route) => {
+            const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+            return route.fulfill({ json: { ...real, document: text } });
+          });
+          await page.goto(`/pages/${reportedPage}`);
+          await expect(page.locator('.block-timeline rect')).toHaveCount(5);
+          await useFixedFont(page);
+          await expect(page.locator('.prose').first()).toHaveScreenshot(`timeline-${name}.png`);
+          await checkAccessibility(page);
+          await page.context().close();
+        }
+      });
+
       // The text and its rules come from here, so no rule or page is left for the other pictures.
       test('RuleButton: the button for readers, and how its writer sees it', async ({ browser }) => {
         const [ready, off] = ['018f0000-0000-7000-8000-000000000001', '018f0000-0000-7000-8000-000000000002'];

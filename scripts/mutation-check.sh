@@ -10708,6 +10708,22 @@ mutate_web "a filled draft says it holds the shared text before it does" src/com
   's.replace("  editor.chain().setMeta(\x27addToHistory\x27, false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();\n  noteTaken(together.doc, from.shared);", "  noteTaken(together.doc, from.shared);\n  editor.chain().setMeta(\x27addToHistory\x27, false).setMeta(SUGGEST_SKIP, true).setContent(from.document).run();")' src/components/editor/replace-shared.test.ts
 mutate_web "a replaced draft says it holds the shared text before it does" src/components/editor/together.tsx \
   's.replace("  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();\n  noteTaken(together.doc, from.shared);", "  noteTaken(together.doc, from.shared);\n  editor.chain().setMeta(SUGGEST_SKIP, true).setContent(from.document).run();")' src/components/editor/replace-shared.test.ts
+mutate_web "items of a timeline stand over each other" src/components/timeline-layout.ts \
+  's.replace("if (free) free.push(one);", "if (rows[0]) rows[0].push(one);")' src/components/timeline-layout.test.ts
+mutate_web "the words of a timeline count for nothing in its rows" src/components/timeline-layout.ts \
+  's.replace("to: Math.max(x + (width ?? before), labelX + room),", "to: x + (width ?? before),")' src/components/timeline-layout.test.ts
+mutate_web "the words of a late item run out of the timeline" src/components/timeline-layout.ts \
+  's.replace("if (labelX + room > plot.to) {", "if (false) {")' src/components/timeline-layout.test.ts
+mutate_web "a timeline squeezes itself into a narrow block" src/components/timeline-layout.ts \
+  's.replace("Math.max(available, from + MIN_PLOT_WIDTH)", "available")' src/components/timeline-layout.test.ts
+mutate_web "the dates of a timeline start in the middle of a month" src/components/timeline-layout.ts \
+  's.replace("const start = floorTo(first, step.unit, step.count);", "const start = first;")' src/components/timeline-layout.test.ts
+mutate_web "a long plan is counted in days on a wide page" src/components/timeline-layout.ts \
+  's.replace("span <= LONGEST_PLAN_BY_DAY", "true")' src/components/timeline-layout.test.ts
+mutate_web "every date of a timeline names its year" src/components/timeline-layout.ts \
+  's.replace("withYear: own !== year", "withYear: true")' src/components/timeline-layout.test.ts
+mutate_web "a date of a timeline moves with the zone of the reader" src/dates.ts \
+  's.replace("    timeZone: \x27UTC\x27,\n    year: withYear", "    timeZone: zoneOf(choice),\n    year: withYear")' src/dates.test.ts
 mutate_web "the approval page counts a proposal twice" src/views/pending-model.ts \
   's.replace("new Set(list).size", "list.length")' src/views/pending-model.test.ts
 mutate_web "the approval page shows no reason as an empty one" src/views/pending-model.ts \
