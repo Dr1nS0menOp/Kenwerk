@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Changed: blanks in included text are filled once (wave FX58)
+- A value for a blank such as `{{name}}` in a block that shows text from another page is put in as it is: a blank inside a value is no longer filled as well. One block fills at most 1 MB of text; blanks past that stay as they are
+- Upgrade impact: none, unless a value of yours names another blank
+
 ### Improved: "Put it back" and "Use it for everyone" on a page that is edited together (wave FX40)
 - A message now says that the text is in the shared draft for everyone, with Undo, as after restoring a version. Undo takes the text back and offers it again
 - A text you put back is no longer offered at your next visit once it is stored, which takes up to 20 seconds, or a publish. When it was not stored, or you left before that, it still is

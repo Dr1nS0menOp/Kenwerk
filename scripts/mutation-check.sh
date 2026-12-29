@@ -1499,6 +1499,10 @@ mutate "an include has no depth limit" internal/blocks/reuse.go \
   's.replace("if depth > maxDepth {", "if false {")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
 mutate "an include runs in a loop" internal/blocks/reuse.go \
   's.replace("if seen[in.Page] {", "if false {")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
+mutate "a value that holds a blank is filled again" internal/blocks/reuse.go \
+  's.replace("return filled.String()", "return f.values.Replace(filled.String())")' ./internal/blocks -run '^(TestAValueThatHoldsABlankIsNotFilledAgain)$'
+mutate "filled texts have no limit together" internal/blocks/reuse.go \
+  's.replace("\tf.left = filled.left\n", "")' ./internal/blocks -run '^(TestFilledTextsStayWithinTheirLimitTogether)$'
 mutate "HTML passes as a video" internal/httpapi/handlers_content.go \
   's.replace("attachments.IsMedia(a.ContentType)", "true")' $app -run TestAnHTMLFileNamedMp4StaysADownload
 mutate "anyone reads the storage of a space" internal/attachments/versions.go \

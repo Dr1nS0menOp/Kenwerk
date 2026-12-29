@@ -5,6 +5,7 @@ package blocks
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -118,23 +119,69 @@ func (r reader) blanks() map[string]string {
 	return out
 }
 
+// maxFilledText is how many bytes the texts with blanks of one block may hold once they are filled.
+const maxFilledText = 1 << 20
+
 // fillBlanks puts values into {{name}} blanks of text nodes. It runs after every check,
 // and only touches text, so a value can never become markup or point anywhere.
 func fillBlanks(nodes []document.Node, values map[string]string) []document.Node {
 	if len(values) == 0 {
 		return nodes
 	}
+	pairs := make([]string, 0, 2*len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		pairs = append(pairs, "{{"+name+"}}", values[name])
+	}
+	f := &filler{values: strings.NewReplacer(pairs...), left: maxFilledText}
+	return f.fill(nodes)
+}
+
+// filler fills blanks in one pass over a text: what a value brings in is not read again, or
+// values that name each other would double the text with every name.
+type filler struct {
+	values *strings.Replacer
+	left   int
+}
+
+func (f *filler) fill(nodes []document.Node) []document.Node {
 	out := make([]document.Node, len(nodes))
 	for i, n := range nodes {
 		if n.Type == document.TypeText {
-			for name, value := range values {
-				n.Text = strings.ReplaceAll(n.Text, "{{"+name+"}}", value)
-			}
+			n.Text = f.text(n.Text)
 		}
-		n.Content = fillBlanks(n.Content, values)
+		n.Content = f.fill(n.Content)
 		out[i] = n
 	}
 	return out
+}
+
+// text fills one text, or leaves its blanks as they are when it would grow past what is left.
+func (f *filler) text(text string) string {
+	if !strings.Contains(text, "{{") {
+		return text
+	}
+	filled := &cappedText{left: f.left}
+	if _, err := f.values.WriteString(filled, text); err != nil {
+		return text
+	}
+	f.left = filled.left
+	return filled.String()
+}
+
+var errTextTooLong = errors.New("the text grows past its limit")
+
+// cappedText is a text that refuses to grow past a number of bytes.
+type cappedText struct {
+	strings.Builder
+	left int
+}
+
+func (c *cappedText) WriteString(s string) (int, error) {
+	if len(s) > c.left {
+		return 0, errTextTooLong
+	}
+	c.left -= len(s)
+	return c.Builder.WriteString(s)
 }
 
 func messageBlock(text string) []document.Node {
