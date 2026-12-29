@@ -4,7 +4,9 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/permissions"
@@ -34,6 +36,19 @@ var pageWrites = map[string]func(c collabTeam) (method, path string, body map[st
 	},
 	"kind": func(c collabTeam) (string, string, map[string]any) {
 		return "POST", "/pages/" + c.page + "/kind", map[string]any{"kind": "folder"}
+	},
+	"closing the comments": func(c collabTeam) (string, string, map[string]any) {
+		return "PATCH", "/pages/" + c.page + "/comments-closed", map[string]any{"closed": true}
+	},
+	"review date": func(c collabTeam) (string, string, map[string]any) {
+		return "PUT", "/pages/" + c.page + "/review", map[string]any{"on": "2099-01-01"}
+	},
+	"verification": func(c collabTeam) (string, string, map[string]any) {
+		return "PUT", "/pages/" + c.page + "/verification", map[string]any{"until": "2099-01-01"}
+	},
+	"end of a verification": func(c collabTeam) (string, string, map[string]any) {
+		c.editor.ok("PUT", "/api/v1/pages/"+c.page+"/verification", map[string]any{"until": "2099-01-01"})
+		return "DELETE", "/pages/" + c.page + "/verification", nil
 	},
 	"question for approval": func(c collabTeam) (string, string, map[string]any) {
 		return "POST", "/pages/" + c.page + "/approvals", map[string]any{"user_ids": []string{c.reader.id}}
@@ -161,19 +176,71 @@ func TestAPurgeLeavesAPageThatIsInUse(t *testing.T) {
 	}
 }
 
-// Deleted again, such a page is in the trash under its new item. The older item leaves it there.
-func TestAPageInUseUnderAnItemCanBeDeletedAgain(t *testing.T) {
+// deletedAgain deletes a page with a page below it, and deletes it again after it was in use: alone, or with the
+// page above it. It gives both trash items, and how many pages have to come back.
+func (c collabTeam) deletedAgain(withAbove bool) (older, newer string, pages int) {
+	c.e.t.Helper()
+	page := c.editor.page(c.space, c.page, "Below", "x")
+	c.editor.page(c.space, page, "Deepest", "x")
+	older = c.trashed(page)
+	c.e.sql("UPDATE pages SET status = 'published' WHERE id = $1", page)
+	again, pages := page, 2
+	if withAbove {
+		again, pages = c.page, 3
+	}
+	c.editor.want(http.StatusNoContent, "DELETE", "/api/v1/pages/"+again, nil)
+	return older, c.e.scalar("SELECT id::text FROM trash_items WHERE id <> $1", older), pages
+}
+
+// Deleted again, such a page is in the trash under its new item. When the older item goes, the pages that were
+// under it go on under the new one, and come back with it.
+func TestThePagesOfAnOlderItemStayWithTheNewerOne(t *testing.T) {
+	for _, withAbove := range []bool{false, true} {
+		for how, purge := range purgesBy {
+			t.Run(fmt.Sprintf("purge %s, with the page above: %t", how, withAbove), func(t *testing.T) {
+				c := newCollabTeam(t)
+				older, newer, pages := c.deletedAgain(withAbove)
+				if status := purge(c, c.editor, older); status != http.StatusNoContent {
+					t.Errorf("the purge of the older item ended with %d", status)
+				}
+				c.e.wantRows(pages, "SELECT count(*) FROM pages WHERE trash_item_id = $1 AND status = 'trashed'", newer)
+				c.e.wantRows(1, "SELECT count(*) FROM trash_items")
+				c.editor.want(http.StatusNoContent, "POST", "/api/v1/trash/"+newer+"/restore", nil)
+				c.e.wantRows(0, "SELECT count(*) FROM pages WHERE status = 'trashed' OR trash_item_id IS NOT NULL")
+				c.e.wantRows(2, "SELECT count(*) FROM pages WHERE title IN ('Below', 'Deepest') AND status = 'published'")
+			})
+		}
+	}
+}
+
+// The older item cannot bring its page back while that is in the trash under the newer one, and says so. After the
+// newer item it brings back its own pages.
+func TestAnOlderItemIsRestoredAfterTheNewerOne(t *testing.T) {
+	for _, withAbove := range []bool{false, true} {
+		t.Run(fmt.Sprintf("with the page above: %t", withAbove), func(t *testing.T) {
+			c := newCollabTeam(t)
+			older, newer, _ := c.deletedAgain(withAbove)
+			if out := c.editor.want(http.StatusConflict, "POST", "/api/v1/trash/"+older+"/restore", nil); !strings.Contains(out, `"deleted_again"`) {
+				t.Errorf("the restore of the older item says %s", out)
+			}
+			c.e.wantRows(0, "SELECT count(*) FROM pages WHERE title IN ('Below', 'Deepest') AND status <> 'trashed'")
+			c.editor.want(http.StatusNoContent, "POST", "/api/v1/trash/"+newer+"/restore", nil)
+			if status := purgesBy["by hand"](c, c.editor, older); status != http.StatusConflict {
+				t.Errorf("the purge of the older item ended with %d", status)
+			}
+			c.editor.want(http.StatusNoContent, "POST", "/api/v1/trash/"+older+"/restore", nil)
+			c.e.wantRows(2, "SELECT count(*) FROM pages WHERE title IN ('Below', 'Deepest') AND status = 'published' AND trash_item_id IS NULL")
+			c.e.wantRows(0, "SELECT count(*) FROM trash_items")
+		})
+	}
+}
+
+// Taken back at once, the last delete of the two is the one that is undone.
+func TestAnUndoTakesBackTheLastDelete(t *testing.T) {
 	c := newCollabTeam(t)
-	c.editor.page(c.space, c.page, "Below", "x")
-	older := c.trashed(c.page)
-	c.e.sql("UPDATE pages SET status = 'published' WHERE id = $1", c.page)
-	c.editor.want(http.StatusNoContent, "DELETE", "/api/v1/pages/"+c.page, nil)
-	if status := purgesBy["by hand"](c, c.editor, older); status != http.StatusNoContent {
-		t.Errorf("the purge of the older item ended with %d", status)
-	}
-	c.wantPageInTrash(c.page)
-	if status := purgesBy["by hand"](c, c.editor, c.e.itemOf(c.page)); status != http.StatusNoContent {
-		t.Errorf("the purge ended with %d", status)
-	}
-	c.e.wantRows(0, "SELECT count(*) FROM pages WHERE title IN ('Shared', 'Below')")
+	older, newer, _ := c.deletedAgain(false)
+	page := c.e.scalar("SELECT object_id::text FROM trash_items WHERE id = $1", newer)
+	c.editor.want(http.StatusNoContent, "POST", "/api/v1/pages/"+page+"/undo-delete", nil)
+	c.e.wantRows(1, "SELECT count(*) FROM pages WHERE id = $1 AND status = 'published'", page)
+	c.e.wantRows(1, "SELECT count(*) FROM trash_items WHERE id = $1", older)
 }
