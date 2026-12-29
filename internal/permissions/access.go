@@ -175,9 +175,9 @@ func (s *Service) WriteAccessCSV(ctx context.Context, c identity.Caller, spaceID
 type GrantPreview struct {
 	Gains []string `json:"gains"`
 	Loses []string `json:"loses"`
-	// People is how many accounts the subject stands for now: the person, the members of the group,
-	// or everyone of the kind. An account that is disabled or past its end date does not count,
-	// because no grant gives it anything.
+	// People is how many accounts the subject stands for now: the members of the group or everyone of
+	// the kind, without those that are disabled or past their end date, because no grant gives them
+	// anything. One person is always 1.
 	People int `json:"people"`
 	// LosesView asks for a confirmation, because someone loses the space.
 	LosesView bool `json:"loses_view"`
@@ -229,12 +229,16 @@ func previewAgainst(ctx context.Context, q db.Querier, sub Subject, before, perm
 }
 
 // countPeople counts the active accounts a subject stands for, by the rules of matches and activeAt.
+// One person counts as 1 unseen: a 0 would tell someone who may not see that person that the account
+// does not work.
 func countPeople(ctx context.Context, q db.Querier, sub Subject) (int, error) {
+	if sub.Type == SubjectUser {
+		return 1, nil
+	}
 	var n int
 	err := q.QueryRow(ctx, `SELECT count(*) FROM users u
 		WHERE u.status = 'active' AND (u.expires_at IS NULL OR u.expires_at > now()) AND (
-			($1 = 'user' AND u.id = $2)
-			OR ($1 = 'group' AND u.id IN (SELECT user_id FROM group_members WHERE group_id = $2))
+			($1 = 'group' AND u.id IN (SELECT user_id FROM group_members WHERE group_id = $2))
 			OR ($1 = 'all_members' AND u.type = 'member')
 			OR ($1 = 'all_guests' AND u.type = 'guest'))`, sub.Type, sub.ID).Scan(&n)
 	return n, err

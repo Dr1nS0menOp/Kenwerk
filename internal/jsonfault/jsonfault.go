@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package jsonfault says what is wrong with JSON that a type refused: which field, and what belongs
-// in it. It speaks in words of the API: never with what was sent, which may be a secret, and never
-// with the types of the program or the words of the JSON package, which are no promise to a client.
+// in it. It speaks in words of the API: never with a value that was sent, which may be a secret, and
+// never with the types of the program or the words of the JSON package, which are no promise to a
+// client. An unknown field is named only when its name has the shape of a field name.
 package jsonfault
 
 import (
@@ -122,7 +123,14 @@ func Explain(raw []byte, err error, t reflect.Type) *apperr.Error {
 }
 
 // faults collects the fields that do not fit the type they are read into.
-type faults struct{ found []apperr.FieldProblem }
+type faults struct {
+	found []apperr.FieldProblem
+	// looked counts the members and items the search went through. A sender chooses how many a body
+	// holds, so the search ends once it has enough faults, and the tests hold it to that.
+	looked int
+	// structs keeps the fields of the structs met so far: a list can hold the same one many times.
+	structs map[reflect.Type]*structFields
+}
 
 // place is where in the JSON the search is, and the type that belongs there.
 type place struct {
@@ -141,15 +149,12 @@ func (p place) member(name string, t reflect.Type) place {
 	return place{path: name, t: t, depth: p.depth + 1}
 }
 
-func (f *faults) add(found apperr.FieldProblem) {
-	if len(f.found) < maxFaults {
-		f.found = append(f.found, found)
-	}
-}
+func (f *faults) add(found apperr.FieldProblem) { f.found = append(f.found, found) }
 
-// look finds what in raw does not fit: the innermost field, not the object around it.
+// look finds what in raw does not fit: the innermost field, not the object around it. It adds at most
+// one fault itself, so the loops that call it are what stops at maxFaults.
 func (f *faults) look(at place, raw json.RawMessage) {
-	if len(f.found) == maxFaults || at.depth > maxDepth || fits(raw, at.t) {
+	if at.depth > maxDepth || fits(raw, at.t) {
 		return
 	}
 	for at.t.Kind() == reflect.Pointer {
@@ -173,15 +178,19 @@ func (f *faults) lookInObject(at place, raw json.RawMessage) {
 		f.add(WrongType(at.path, object))
 		return
 	}
+	typeOf := func(string) reflect.Type { return at.t.Elem() }
+	if at.t.Kind() == reflect.Struct {
+		typeOf = f.fieldsOf(at.t).typeOf
+	}
 	for _, name := range slices.Sorted(maps.Keys(members)) {
-		if at.t.Kind() == reflect.Map {
-			f.look(at.member(name, at.t.Elem()), members[name])
-			continue
+		if len(f.found) == maxFaults {
+			return
 		}
-		t, known := member(at.t, name)
+		f.looked++
+		t := typeOf(name)
 		if t == nil {
 			f.add(apperr.FieldProblem{Field: at.member(name, nil).path, Problem: problemUnknown,
-				Message: "is an unknown field, the known ones are: " + strings.Join(known, ", ")})
+				Message: "is an unknown field, the known ones are: " + f.fieldsOf(at.t).names})
 			continue
 		}
 		f.look(at.member(name, t), members[name])
@@ -195,6 +204,10 @@ func (f *faults) lookInList(at place, raw json.RawMessage) {
 		return
 	}
 	for i, item := range items {
+		if len(f.found) == maxFaults {
+			return
+		}
+		f.looked++
 		f.look(place{path: fmt.Sprintf("%s[%d]", at.path, i), t: at.t.Elem(), depth: at.depth + 1}, item)
 	}
 }
@@ -217,10 +230,44 @@ func readsItself(t reflect.Type) bool {
 	return p.Implements(jsonReader) || p.Implements(textReader)
 }
 
-// member finds the type of a member of a struct as encoding/json does, or lists the members there
-// are when there is none of that name.
-func member(t reflect.Type, name string) (reflect.Type, []string) {
-	known := []string{}
+// structFields are the members encoding/json reads into a struct.
+type structFields struct {
+	fields []structField
+	// names lists them all, for an answer.
+	names string
+}
+
+type structField struct {
+	name string
+	t    reflect.Type
+}
+
+// typeOf finds the type of a member as encoding/json does, whatever its case, and nil when there is
+// none of that name.
+func (s *structFields) typeOf(name string) reflect.Type {
+	for _, field := range s.fields {
+		if strings.EqualFold(field.name, name) {
+			return field.t
+		}
+	}
+	return nil
+}
+
+// fieldsOf reads the members of a struct once, however often the search meets it.
+func (f *faults) fieldsOf(t reflect.Type) *structFields {
+	if known, ok := f.structs[t]; ok {
+		return known
+	}
+	if f.structs == nil {
+		f.structs = map[reflect.Type]*structFields{}
+	}
+	f.structs[t] = readFields(t)
+	return f.structs[t]
+}
+
+func readFields(t reflect.Type) *structFields {
+	out := &structFields{}
+	names := []string{}
 	for _, field := range reflect.VisibleFields(t) {
 		tagged, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if !field.IsExported() || tagged == "-" || (field.Anonymous && tagged == "") {
@@ -229,13 +276,12 @@ func member(t reflect.Type, name string) (reflect.Type, []string) {
 		if tagged == "" {
 			tagged = field.Name
 		}
-		if strings.EqualFold(tagged, name) {
-			return field.Type, nil
-		}
-		known = append(known, tagged)
+		out.fields = append(out.fields, structField{name: tagged, t: field.Type})
+		names = append(names, tagged)
 	}
-	slices.Sort(known)
-	return nil, known
+	slices.Sort(names)
+	out.names = strings.Join(names, ", ")
+	return out
 }
 
 // Words says what a field of a type takes.

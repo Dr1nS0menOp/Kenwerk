@@ -38,11 +38,12 @@ func TestThePreviewOfAccessCountsEveryoneItReaches(t *testing.T) {
 		subject map[string]any
 		want    int
 	}{
-		"all members":      {map[string]any{"type": permissions.SubjectAllMembers, "id": everyone}, members},
-		"all guests":       {map[string]any{"type": permissions.SubjectAllGuests, "id": everyone}, 2},
-		"a group":          {map[string]any{"type": permissions.SubjectGroup, "id": group}, 2},
-		"one person":       {map[string]any{"type": permissions.SubjectUser, "id": member.id}, 1},
-		"someone who left": {map[string]any{"type": permissions.SubjectUser, "id": left.id}, 0},
+		"all members": {map[string]any{"type": permissions.SubjectAllMembers, "id": everyone}, members},
+		"all guests":  {map[string]any{"type": permissions.SubjectAllGuests, "id": everyone}, 2},
+		"a group":     {map[string]any{"type": permissions.SubjectGroup, "id": group}, 2},
+		"one person":  {map[string]any{"type": permissions.SubjectUser, "id": member.id}, 1},
+		// Whether one account works is no news for a preview: the asker may not even see the person.
+		"someone who left": {map[string]any{"type": permissions.SubjectUser, "id": left.id}, 1},
 	} {
 		grants := owner.ok("POST", "/api/v1/spaces/"+space+"/grants/preview",
 			map[string]any{"subject": test.subject, "permissions": []string{permissions.SpaceView}})

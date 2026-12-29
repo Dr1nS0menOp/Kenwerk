@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -173,10 +174,18 @@ func statedBase(base *int) int {
 // failBased is fail for a change made on a version. A change that states none clashes with every
 // version, and must not hear that someone else was there first.
 func (s *Server) failBased(w http.ResponseWriter, r *http.Request, base *int, err error) {
-	if e, ok := apperr.As(err); ok && base == nil && e.Code == "version_conflict" {
+	if e, ok := apperr.As(err); ok && base == nil && clashesWithVersion(e) {
 		err = apperr.BaseVersionMissing()
 	}
 	s.fail(w, r, err)
+}
+
+// clashesWithVersion reports whether a refusal says that the change was made on another version. A
+// publish that would leave out proposals says so beside that.
+func clashesWithVersion(e *apperr.Error) bool {
+	return e.Code == "version_conflict" || slices.ContainsFunc(e.Fields, func(f apperr.FieldProblem) bool {
+		return f.Params["version_changed"] == "true"
+	})
 }
 
 func optionalID(s string) (uuid.UUID, error) {
@@ -624,6 +633,11 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.deps.Pages.Publish(r.Context(), s.caller(r), id, publish)
+	if err != nil && in.Overwrite {
+		// It replaces whatever version is there, so it needs none, and only the proposals clash.
+		s.fail(w, r, err)
+		return
+	}
 	if err != nil {
 		s.failBased(w, r, in.BaseVersion, err)
 		return
