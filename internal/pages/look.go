@@ -4,7 +4,6 @@ package pages
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"strings"
 	"unicode"
@@ -117,13 +116,10 @@ func (s *Service) SetLook(ctx context.Context, c identity.Caller, id uuid.UUID, 
 // readable. The switch is a column of the page, so pages writes it, not comments (ARC-027).
 func (s *Service) SetCommentsClosed(ctx context.Context, c identity.Caller, id uuid.UUID, closed bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
+		if _, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit); err != nil {
 			return err
 		}
 		p, err := scanPage(tx.QueryRow(ctx, "UPDATE pages SET comments_closed = $2 WHERE id = $1 RETURNING "+pageColumns, id, closed))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.NotFound()
-		}
 		if err != nil {
 			return err
 		}
