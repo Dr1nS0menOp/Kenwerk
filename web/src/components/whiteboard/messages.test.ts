@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { boardParameters, linkAddress, loadAction, readBoardMessage, type FrameState } from './messages';
 
+// Two pictures of 20 million characters are made and read. That is seconds of work that waits for
+// nothing, so a busy machine needs more than the usual limit.
+const SLOW = { timeout: 30_000 };
 const HOME = 'https://wiki.example.com';
 const DRAWING = '<mxfile/>';
 const state = (over: Partial<FrameState> = {}): FrameState => ({
@@ -71,7 +74,7 @@ describe('an SVG of the drawing frame', () => {
     expect(read({ event: 'export', format: 'png', data }, asked)).toBeNull();
   });
 
-  it('is no file when it is larger than anyone draws', () => {
+  it('is no file when it is larger than anyone draws', SLOW, () => {
     const most = 20_000_000;
     const svgOf = (length: number) =>
       read({ event: 'export', format: 'svg', data: 'data:image/svg+xml,'.padEnd(length, 'a') }, asked);
