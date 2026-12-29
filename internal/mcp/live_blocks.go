@@ -12,22 +12,27 @@ import (
 // maxBlockText is the most Markdown get_page gives of a page that a live block shows.
 const maxBlockText = 8 << 10
 
-// liveBlocks gives what the live blocks of a page show now to the person of this session, in the
-// order of the text, or says why it cannot. It is no part of the Markdown of the page: written back
-// there, it would no longer be live.
-func liveBlocks(ctx context.Context, s *session, path string) any {
+// addLiveBlocks adds to an answer what the live blocks of a page show now to the person of this
+// session, in the order of the text, or says why it cannot. It is no part of the Markdown of the page:
+// written back there, it would no longer be live.
+func addLiveBlocks(ctx context.Context, s *session, path string, answer map[string]any) {
 	var of struct {
-		Blocks []map[string]any `json:"blocks"`
+		Blocks  []map[string]any `json:"blocks"`
+		LeftOut int              `json:"left_out"`
 	}
 	if err := s.getInto(ctx, path+"/block-answers", &of); err != nil {
-		return "What the live blocks show could not be read: " + err.Error()
+		answer["live_blocks"] = "What the live blocks show could not be read: " + err.Error()
+		return
 	}
 	for _, block := range of.Blocks {
 		if answer, ok := block["answer"].(map[string]any); ok {
 			block["answer"] = withoutDocument(answer)
 		}
 	}
-	return of.Blocks
+	answer["live_blocks"] = of.Blocks
+	if of.LeftOut > 0 {
+		answer["live_blocks_left_out"] = of.LeftOut
+	}
 }
 
 // withoutDocument gives the page that a block shows as Markdown, and leaves out empty rows.
