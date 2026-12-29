@@ -127,8 +127,7 @@ func (s *Server) handleCommentCreate(w http.ResponseWriter, r *http.Request) {
 		Anchor      *comments.Anchor `json:"anchor"`
 		EditorsOnly bool             `json:"editors_only"`
 	}
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	c, err := s.deps.Comments.Create(r.Context(), s.caller(r), id, comments.NewComment{Body: in.Body, ParentID: in.ParentID, Anchor: in.Anchor, EditorsOnly: in.EditorsOnly})
@@ -147,8 +146,7 @@ func (s *Server) handleCommentEdit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Body json.RawMessage `json:"body"`
 	}
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	c, err := s.deps.Comments.Edit(r.Context(), s.caller(r), id, in.Body)
@@ -189,8 +187,7 @@ func (s *Server) handleCommentsClosed(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Closed bool `json:"closed"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Pages.SetCommentsClosed(r.Context(), s.caller(r), id, in.Closed); err != nil {
@@ -266,8 +263,7 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
 		Message string                `json:"message"`
 		Notify  bool                  `json:"notify"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	out, err := s.deps.Sharing.Share(r.Context(), s.caller(r), id, sharing.ShareInput{People: in.People, Message: in.Message, Notify: in.Notify})
@@ -286,8 +282,7 @@ func (s *Server) handleAccessAsk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind string `json:"kind"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Sharing.Ask(r.Context(), s.caller(r), id, in.Kind); err != nil {
@@ -332,8 +327,7 @@ func (s *Server) handleAccessAnswer(allow bool) http.HandlerFunc {
 		var in struct {
 			Note string `json:"note"`
 		}
-		if decodeJSON(w, r, maxSmallBody, &in) != nil {
-			badBody(w)
+		if !body(w, r, &in) {
 			return
 		}
 		if err := s.deps.Sharing.Answer(r.Context(), s.caller(r), id, allow, in.Note); err != nil {
@@ -466,8 +460,7 @@ func (s *Server) handleTaskDone(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Done bool `json:"done"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if _, err := s.deps.Pages.SetTaskDone(r.Context(), s.caller(r), id, in.Done); err != nil {
@@ -571,8 +564,7 @@ func (s *Server) handleNotificationSettings(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) handleNotificationSettingsSet(w http.ResponseWriter, r *http.Request) {
 	var in notify.Settings
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Notify.SetSettings(r.Context(), s.caller(r).UserID, in); err != nil {

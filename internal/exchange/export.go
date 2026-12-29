@@ -176,7 +176,7 @@ func (s *Service) queueExport(ctx context.Context, c identity.Caller, in ExportR
 			return err
 		}
 		var err error
-		run.JobID, err = s.jobs.Enqueue(ctx, tx, kind, exportPayload{RunID: run.ID, PageIDs: in.PageIDs}, c.UserID)
+		run.JobID, err = s.jobs.EnqueueFor(ctx, tx, kind, exportPayload{RunID: run.ID, PageIDs: in.PageIDs}, c)
 		if err != nil {
 			return err
 		}
@@ -494,7 +494,7 @@ func (s *Service) runExport(ctx context.Context, j jobs.Job) (any, error) {
 		return nil, err
 	}
 	run.chosen = in.PageIDs
-	c := identity.Caller{UserID: run.createdBy, Meta: identity.RequestMeta{RequestID: "job-" + j.ID.String()}}
+	c := callerOf(run.createdBy, j)
 	report := &ExportReport{Drafts: []string{}, Failed: []string{}}
 	ok, err := s.buildExport(ctx, c, &run, report)
 	if err != nil || !ok {

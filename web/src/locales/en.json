@@ -2691,6 +2691,13 @@
     "auditNoneFit": "No event fits these filters.",
     "mailOffTitle": "No mail server"
   },
+  "via": {
+    "app": "through {{name}}",
+    "unnamedApp": "through a connected app",
+    "token": "through the token {{name}}",
+    "assistantToken": "through an assistant's token",
+    "unnamedToken": "through an API token"
+  },
   "site": {
     "banner": "Announcement",
     "maintenance": "Maintenance.",
@@ -2906,7 +2913,7 @@
     "inviteWaiting": "An administrator decides first. You will hear the answer.",
     "inviteLink": "Send this link: {{link}}",
     "peopleTitle": "People",
-    "auditHelp": "Rows about pages you may not see show the action and the time only.",
+    "auditHelp": "Rows about pages you may not see do not say which page it was.",
     "hiddenPage": "Hidden",
     "rolesHelp": "Each person and group here holds one or more roles, and may do what any of them allows. Open a role to see its permissions. What a role allows is set under Roles in the administration.",
     "rolesOf": "Roles of {{name}}",

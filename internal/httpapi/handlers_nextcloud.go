@@ -68,8 +68,8 @@ func (s *Server) handleToolConnections(w http.ResponseWriter, r *http.Request) {
 // confirmedToolChange reads a change with its second factor, and checks the code.
 func (s *Server) confirmedToolChange(w http.ResponseWriter, r *http.Request) (nextcloud.Change, bool) {
 	var in confirmed[nextcloud.Change]
-	if decodeConfirmed(w, r, &in) != nil {
-		badBody(w)
+	if err := decodeConfirmed(w, r, &in); err != nil {
+		badBody(w, err)
 		return nextcloud.Change{}, false
 	}
 	if !s.confirmSecondFactor(w, r, in.Code) {

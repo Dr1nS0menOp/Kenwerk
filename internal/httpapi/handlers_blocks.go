@@ -22,8 +22,7 @@ func (s *Server) handleBlock(w http.ResponseWriter, r *http.Request) {
 		PageID   *uuid.UUID     `json:"page_id"`
 		Settings map[string]any `json:"settings"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	request := blocks.Request{Kind: r.PathValue("kind"), Settings: in.Settings}

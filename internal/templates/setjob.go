@@ -29,7 +29,7 @@ func (s *Service) queueSet(ctx context.Context, c identity.Caller, id uuid.UUID,
 	var job uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		job, err = s.jobs.Enqueue(ctx, tx, jobSet, setJob{TemplateID: id, Input: in}, c.UserID)
+		job, err = s.jobs.EnqueueFor(ctx, tx, jobSet, setJob{TemplateID: id, Input: in}, c)
 		return err
 	})
 	return job, err
@@ -43,7 +43,7 @@ func (s *Service) runSetJob(ctx context.Context, j jobs.Job) (any, error) {
 	if err := json.Unmarshal(j.Payload, &in); err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: j.CreatedBy}
+	c := j.Caller()
 	out, err := s.runQueuedSet(ctx, c, in)
 	if errors.Is(err, jobs.ErrNotYet) {
 		return nil, err

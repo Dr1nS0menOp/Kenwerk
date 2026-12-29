@@ -87,7 +87,7 @@ func (s *Service) StartRun(ctx context.Context, c identity.Caller, spaceID, runI
 		if _, err := tx.Exec(ctx, `UPDATE release_runs SET status = 'queued', note = $2, silent = $3 WHERE id = $1`, runID, in.Note, in.Silent); err != nil {
 			return err
 		}
-		if _, err := s.jobs.Enqueue(ctx, tx, JobKindRun, runPayload{RunID: runID}, c.UserID); err != nil {
+		if _, err := s.jobs.EnqueueFor(ctx, tx, JobKindRun, runPayload{RunID: runID}, c); err != nil {
 			return err
 		}
 		_, err = audit.Record(ctx, tx, c.Event("release.started", "release_run", runID.String(), p.Draft.String(),
@@ -159,7 +159,7 @@ func (s *Service) runJob(ctx context.Context, j jobs.Job) (any, error) {
 		return nil, ctx.Err()
 	}
 	defer func() { <-s.slots }()
-	meta := identity.RequestMeta{RequestID: "job-" + j.ID.String()}
+	meta := j.Meta()
 	var r runRow
 	var ok bool
 	var err error
@@ -318,7 +318,7 @@ func (s *Service) carryOut(ctx context.Context, c identity.Caller, r runRow, ste
 	turn := newJobTurn(ctx, s.limits.HandOverAfter)
 	for !step.done {
 		if turn.due() {
-			return s.handOver(ctx, r, step)
+			return s.handOver(ctx, c, r, step)
 		}
 		var ended bool
 		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -335,7 +335,7 @@ func (s *Service) carryOut(ctx context.Context, c identity.Caller, r runRow, ste
 	}
 	for {
 		if turn.due() {
-			return s.handOver(ctx, r, step)
+			return s.handOver(ctx, c, r, step)
 		}
 		var more, ended bool
 		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

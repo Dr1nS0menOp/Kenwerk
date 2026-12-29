@@ -32,8 +32,7 @@ func (s *Server) handleSavedBlockCreate(w http.ResponseWriter, r *http.Request) 
 		Document json.RawMessage `json:"document"`
 		Shared   bool            `json:"shared"`
 	}
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	block, err := s.deps.SavedBlocks.Create(r.Context(), s.caller(r), in.Name, in.Document, in.Shared)
@@ -52,8 +51,7 @@ func (s *Server) handleSavedBlockShare(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Shared bool `json:"shared"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.SavedBlocks.SetShared(r.Context(), s.caller(r), id, in.Shared); err != nil {

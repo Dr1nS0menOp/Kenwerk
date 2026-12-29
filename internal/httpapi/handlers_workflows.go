@@ -214,14 +214,14 @@ func (s *Server) handleTakeTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		BaseVersion int `json:"base_version"`
+		BaseVersion *int `json:"base_version"`
 	}
 	if !body(w, r, &in) {
 		return
 	}
-	wf, err := s.deps.Pages.TakeTemplate(r.Context(), s.caller(r), id, in.BaseVersion)
+	wf, err := s.deps.Pages.TakeTemplate(r.Context(), s.caller(r), id, statedBase(in.BaseVersion))
 	if err != nil {
-		s.fail(w, r, err)
+		s.failBased(w, r, in.BaseVersion, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, wf)
@@ -260,7 +260,7 @@ func (s *Server) handleWorkflowTemplateSave(w http.ResponseWriter, r *http.Reque
 	}
 	t, err := s.deps.Pages.SaveWorkflowTemplate(r.Context(), s.caller(r), id, in.input())
 	if err != nil {
-		s.fail(w, r, err)
+		s.failBased(w, r, in.BaseVersion, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
@@ -282,11 +282,11 @@ type workflowBody struct {
 	Name        string              `json:"name"`
 	Description string              `json:"description"`
 	Definition  workflow.Definition `json:"definition"`
-	BaseVersion int                 `json:"base_version"`
+	BaseVersion *int                `json:"base_version"`
 }
 
 func (b workflowBody) input() pages.WorkflowInput {
-	return pages.WorkflowInput{Name: b.Name, Description: b.Description, Definition: b.Definition, BaseVersion: b.BaseVersion}
+	return pages.WorkflowInput{Name: b.Name, Description: b.Description, Definition: b.Definition, BaseVersion: statedBase(b.BaseVersion)}
 }
 
 func (s *Server) handleWorkflows(w http.ResponseWriter, r *http.Request) {
@@ -343,7 +343,7 @@ func (s *Server) handleWorkflowSave(w http.ResponseWriter, r *http.Request) {
 	}
 	wf, err := s.deps.Pages.SaveWorkflow(r.Context(), s.caller(r), id, in.input())
 	if err != nil {
-		s.fail(w, r, err)
+		s.failBased(w, r, in.BaseVersion, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, wf)

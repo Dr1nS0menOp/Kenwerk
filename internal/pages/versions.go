@@ -44,6 +44,8 @@ type DraftInput struct {
 	Title       string
 	Document    json.RawMessage
 	BaseVersion int
+	// NoBase says the sender stated no base version, which only a page without a version allows.
+	NoBase bool
 	// Level is the format level the browser states (spec 105, section 4.8).
 	Level int
 	// ProposalGeneration and ProposalDecisions are kept as they were when they are nil, so a browser
@@ -74,7 +76,7 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 	if err != nil {
 		return Draft{}, err
 	}
-	if err := checkDraftKind(p.Kind, doc); err != nil {
+	if err := s.checkDraftFits(ctx, p, in, doc); err != nil {
 		return Draft{}, err
 	}
 	if err := s.checkDraftProposals(ctx, c, id, in.Level, doc); err != nil {
@@ -90,6 +92,19 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 		RETURNING updated_at, proposal_generation, proposal_decisions`, id, c.UserID, title, raw, document.SchemaVersion, in.BaseVersion,
 		in.ProposalGeneration, in.ProposalDecisions).Scan(&d.UpdatedAt, &d.ProposalGeneration, &d.ProposalDecisions)
 	return d, err
+}
+
+// checkDraftFits refuses a draft of another kind than its page, and one without a base version on a
+// page that has a version: kept with base 0, it would later read as work that someone else overtook.
+func (s *Service) checkDraftFits(ctx context.Context, p Page, in DraftInput, doc document.Node) error {
+	if err := checkDraftKind(p.Kind, doc); err != nil || !in.NoBase {
+		return err
+	}
+	head, err := headVersion(ctx, s.pool, p)
+	if err != nil || head == 0 {
+		return err
+	}
+	return apperr.BaseVersionMissing()
 }
 
 // storedDraftDocument reads the text of a person's draft of a page; ok is false when there is none.

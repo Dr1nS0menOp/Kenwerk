@@ -14,6 +14,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/console"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
 
@@ -166,8 +167,7 @@ func (s *Server) handleInvitationCreate(w http.ResponseWriter, r *http.Request) 
 		Type   string      `json:"type"`
 		Groups []uuid.UUID `json:"groups"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	features, err := s.features(r)
@@ -201,8 +201,7 @@ func (s *Server) handleUsersBulk(w http.ResponseWriter, r *http.Request) {
 		Users   []uuid.UUID `json:"users"`
 		GroupID uuid.UUID   `json:"group_id"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	c := s.caller(r)
@@ -254,8 +253,7 @@ func (s *Server) handleAnonymise(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	// In this order: a refused request must leave the profile alone.
@@ -308,8 +306,7 @@ func (s *Server) handleExpiry(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ExpiresAt *time.Time `json:"expires_at"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Identity.SetExpiry(r.Context(), s.caller(r), id, in.ExpiresAt); err != nil {
@@ -323,8 +320,7 @@ func (s *Server) handleServiceAccount(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name string `json:"name"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	u, err := s.deps.Identity.CreateServiceAccount(r.Context(), s.caller(r), in.Name)
@@ -341,8 +337,7 @@ func (s *Server) handleServiceToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in tokenBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	t, secret, err := s.deps.Identity.CreateServiceToken(r.Context(), s.caller(r), id, in.token())
@@ -383,8 +378,7 @@ func (s *Server) handleGroupOwners(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Owners []uuid.UUID `json:"owners"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Identity.SetGroupOwners(r.Context(), s.caller(r), id, in.Owners); err != nil {
@@ -402,8 +396,7 @@ func (s *Server) handleSpaceHandover(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		To uuid.UUID `json:"to"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Spaces.Handover(r.Context(), s.caller(r), id, in.To); err != nil {
@@ -442,8 +435,7 @@ func (s *Server) handlePermissionSetSave(w http.ResponseWriter, r *http.Request)
 		Name        string   `json:"name"`
 		Permissions []string `json:"permissions"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Permissions.SavePermissionSet(r.Context(), s.caller(r), in.Name, in.Permissions); err != nil {
@@ -472,8 +464,7 @@ func (s *Server) handleCategoryAdd(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name string `json:"name"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	c, err := s.deps.Spaces.AddCategory(r.Context(), s.caller(r), in.Name)
@@ -538,8 +529,11 @@ func (s *Server) handleSectionSetConfirmed(w http.ResponseWriter, r *http.Reques
 		Code     string          `json:"code"`
 		Reason   string          `json:"reason"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil || len(in.Settings) == 0 {
-		badBody(w)
+	if !body(w, r, &in) {
+		return
+	}
+	if len(in.Settings) == 0 {
+		badBody(w, jsonfault.Missing("settings"))
 		return
 	}
 	if section == settings.SectionLogin {
@@ -674,8 +668,7 @@ func (s *Server) handleUnusedRemove(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
 	var in settings.Maintenance
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Settings.SetMaintenance(r.Context(), s.caller(r), in); err != nil {

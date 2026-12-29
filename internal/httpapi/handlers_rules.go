@@ -96,8 +96,7 @@ func (s *Server) writeRules(w http.ResponseWriter, r *http.Request, spaceID *uui
 
 func (s *Server) createRule(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
 	var in automation.Request
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	rule, err := s.deps.Automation.CreateFrom(r.Context(), s.caller(r), spaceID, in)
@@ -126,8 +125,7 @@ func (s *Server) checkRule(w http.ResponseWriter, r *http.Request, spaceID *uuid
 	var in struct {
 		Definition automation.Definition `json:"definition"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	out, err := s.deps.Automation.Check(r.Context(), s.caller(r), spaceID, in.Definition)
@@ -196,8 +194,7 @@ func (s *Server) handleRuleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in automation.Input
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	rule, err := s.deps.Automation.Update(r.Context(), s.caller(r), id, in)
@@ -231,8 +228,7 @@ func (s *Server) handleRuleTest(w http.ResponseWriter, r *http.Request) {
 		// PLT-173): the answer names the job whose result is what the test would do.
 		Scope bool `json:"scope"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if in.Scope {
@@ -265,8 +261,7 @@ func (s *Server) handleRuleHook(w http.ResponseWriter, r *http.Request) {
 		Signed     bool `json:"signed"`
 		NewAddress bool `json:"new_address"`
 	}
-	if r.ContentLength != 0 && decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if r.ContentLength != 0 && !body(w, r, &in) {
 		return
 	}
 	if in.Signed {
@@ -323,8 +318,7 @@ func (s *Server) handleRuleRun(w http.ResponseWriter, r *http.Request) {
 		// Press is the browser's id of the press: a request sent twice starts one run (spec 121, D202).
 		Press uuid.UUID `json:"press"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	run, err := s.deps.Automation.RunByHand(r.Context(), s.caller(r), automation.Press{RuleID: id, PageID: in.PageID, ID: in.Press})
@@ -415,8 +409,7 @@ func (s *Server) handleAutomationLimitSet(w http.ResponseWriter, r *http.Request
 	var in struct {
 		RunsPerHour int `json:"runs_per_hour"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Automation.SetRunsPerHour(r.Context(), s.caller(r), in.RunsPerHour); err != nil {
@@ -445,8 +438,7 @@ func (s *Server) writeWebhooks(w http.ResponseWriter, r *http.Request, spaceID *
 
 func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
 	var in webhooks.Input
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	endpoint, secret, err := s.deps.Webhooks.Create(r.Context(), s.caller(r), spaceID, in)
@@ -496,8 +488,7 @@ func (s *Server) handleWebhookUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in webhooks.Input
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	endpoint, err := s.deps.Webhooks.Update(r.Context(), s.caller(r), id, in)

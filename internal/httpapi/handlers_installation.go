@@ -89,8 +89,7 @@ func (s *Server) readArea(reader func() func(context.Context) (any, error)) http
 
 func (s *Server) handleLogLevelSet(w http.ResponseWriter, r *http.Request) {
 	var in settings.LogRequest
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	o, err := s.deps.Settings.SetLogOverride(r.Context(), s.caller(r), in, s.deps.Config.LogLevel)
@@ -109,8 +108,7 @@ func (s *Server) handleLogLevelConfirmed(w http.ResponseWriter, r *http.Request)
 		settings.LogRequest
 		Code string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if !slices.Contains(settings.LogLevels, in.Level) || !slices.Contains(settings.LogHours, in.Hours) {

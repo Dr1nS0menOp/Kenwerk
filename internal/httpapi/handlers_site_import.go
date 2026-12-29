@@ -29,8 +29,7 @@ func (s *Server) handleSiteScopes(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleSiteConnect(w http.ResponseWriter, r *http.Request) {
 	var in exchange.SiteRequest
-	if err := decodeJSON(w, r, maxExchangeBody, &in); err != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	// The list of hosts is set in a browser only, as the route of the list says (it is session-only). A
@@ -80,8 +79,7 @@ func (s *Server) handleSiteImportStart(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SpaceID string `json:"space_id"`
 	}
-	if err := decodeJSON(w, r, maxExchangeBody, &in); err != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	run, err := s.deps.Exchange.StartSiteImport(r.Context(), s.caller(r), id, in.SpaceID)

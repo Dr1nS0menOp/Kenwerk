@@ -26,6 +26,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 	"github.com/kenwerk/kenwerk/internal/outbox"
 )
 
@@ -407,10 +408,16 @@ func DecodeSection(name string, body io.Reader) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(body)
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return nil, fmt.Errorf("read a section: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return nil, apperr.Invalid("The settings are not valid.")
+		refusal := jsonfault.Explain(raw, err, reflect.TypeOf(v).Elem())
+		refusal.Code = "invalid_input"
+		return nil, refusal
 	}
 	if err := v.validate(); err != nil {
 		return nil, err

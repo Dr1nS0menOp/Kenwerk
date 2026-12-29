@@ -872,7 +872,7 @@ func (w *confluenceWriter) handOver(ctx context.Context) error {
 		if _, err := lockRun(ctx, tx, w.run.ID, forWrite); err != nil {
 			return err
 		}
-		next, err := w.s.jobs.Enqueue(ctx, tx, JobKindImport, importPayload{RunID: w.run.ID}, w.c.UserID)
+		next, err := w.s.jobs.EnqueueFor(ctx, tx, JobKindImport, importPayload{RunID: w.run.ID}, w.c)
 		if err != nil {
 			return err
 		}

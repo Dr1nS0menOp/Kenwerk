@@ -68,7 +68,7 @@ func (t *jobTurn) due() bool {
 
 // handOver queues a fresh job for the rest of a run, in one transaction with a heartbeat that
 // stays fresh for HandOverLife, and tells it how far the twin step came.
-func (s *Service) handOver(ctx context.Context, r runRow, step twinStep) error {
+func (s *Service) handOver(ctx context.Context, c identity.Caller, r runRow, step twinStep) error {
 	lead := max(s.limits.HandOverLife-s.limits.StaleAfter, 0)
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var handedAt, handedOver time.Time
@@ -80,8 +80,9 @@ func (s *Service) handOver(ctx context.Context, r runRow, step twinStep) error {
 		if err != nil {
 			return err
 		}
-		_, err = s.jobs.Enqueue(ctx, tx, JobKindRun, runPayload{RunID: r.id, Continues: true,
-			TwinsAfter: step.after, TwinsDone: step.done, HandedAt: &handedAt, HandedOver: &handedOver}, r.jobOwner())
+		_, err = s.jobs.EnqueueFor(ctx, tx, JobKindRun, runPayload{RunID: r.id, Continues: true,
+			TwinsAfter: step.after, TwinsDone: step.done, HandedAt: &handedAt, HandedOver: &handedOver},
+			identity.Caller{UserID: r.jobOwner(), Meta: c.Meta})
 		return err
 	})
 }

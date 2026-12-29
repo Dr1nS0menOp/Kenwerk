@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -135,8 +136,7 @@ func (s *Server) handleLoginTOTP(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"mfa_token"`
 		Code  string `json:"code"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	meta := metaFrom(r)
@@ -162,8 +162,7 @@ func (s *Server) handleLoginPasskeyBegin(w http.ResponseWriter, r *http.Request)
 	var in struct {
 		Token string `json:"mfa_token"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.loginByIP.allow(addressKey(metaFrom(r).IP)) {
@@ -188,8 +187,7 @@ func (s *Server) handleLoginPasskeyFinish(w http.ResponseWriter, r *http.Request
 		Token    string          `json:"token"`
 		Response json.RawMessage `json:"response"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	meta := metaFrom(r)
@@ -315,8 +313,7 @@ type passkeyFinish struct {
 
 func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	var in passkeyFinish
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	token, p, err := s.deps.Identity.FinishPasskeyLogin(r.Context(), in.Token, in.Response, metaFrom(r))
@@ -337,8 +334,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		Current string `json:"current_password"`
 		New     string `json:"new_password"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	p := PrincipalFrom(r.Context())
@@ -390,8 +386,7 @@ type passwordBody struct {
 
 func (s *Server) handleTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	var in passwordBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	p := PrincipalFrom(r.Context())
@@ -411,8 +406,7 @@ func (s *Server) handleTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Code string `json:"code"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	codes, err := s.deps.Identity.ConfirmTOTP(r.Context(), s.caller(r), in.Code)
@@ -425,8 +419,7 @@ func (s *Server) handleTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	var in passwordBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	// The same count as every other route that checks the password, so a stolen session cannot guess it here (SEC-113).
@@ -461,8 +454,7 @@ func (s *Server) handlePasskeyBegin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	var in passkeyFinish
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Identity.FinishPasskey(r.Context(), s.caller(r), in.Token, in.Name, in.Response); err != nil {
@@ -494,17 +486,17 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	group, err := optionalID(q.Get("group_id"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "group_id")
 		return
 	}
 	space, err := optionalID(q.Get("space_id"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "space_id")
 		return
 	}
 	role := q.Get("role")
 	if role != "" && !slices.Contains(identity.FilterRoles, role) {
-		badBody(w)
+		badQuery(w, "role", "one of "+strings.Join(identity.FilterRoles, ", "))
 		return
 	}
 	order, err := parseListSort(q.Get("sort"), identity.UserSorts...)
@@ -531,8 +523,7 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 		Password          string   `json:"password"`
 		GlobalPermissions []string `json:"global_permissions"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	u, err := s.deps.Identity.CreateUserAdmin(r.Context(), s.caller(r), identity.NewUser{Email: in.Email, DisplayName: in.DisplayName,
@@ -566,8 +557,7 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 		DisplayName string `json:"display_name"`
 		Type        string `json:"type"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	u, err := s.deps.Identity.UpdateUserDetails(r.Context(), s.caller(r), id, identity.UpdateUser{DisplayName: in.DisplayName, Type: in.Type})
@@ -627,8 +617,7 @@ func (s *Server) setGlobalPermissions(w http.ResponseWriter, r *http.Request, su
 	var in struct {
 		Permissions []string `json:"permissions"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Identity.SetGlobalPermissions(r.Context(), s.caller(r), subjectType, id, in.Permissions); err != nil {
@@ -662,8 +651,7 @@ type groupBody struct {
 
 func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	var in groupBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	g, err := s.deps.Identity.CreateGroup(r.Context(), s.caller(r), identity.NewGroup{Name: in.Name, Description: in.Description})
@@ -680,8 +668,7 @@ func (s *Server) handleGroupUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in groupBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	g, err := s.deps.Identity.UpdateGroup(r.Context(), s.caller(r), id, identity.NewGroup{Name: in.Name, Description: in.Description})
@@ -756,8 +743,7 @@ func (s *Server) handleScimTokenCreate(w http.ResponseWriter, r *http.Request) {
 		Name      string    `json:"name"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	t, secret, err := s.deps.SCIM.CreateToken(r.Context(), s.caller(r), in.Name, in.ExpiresAt)

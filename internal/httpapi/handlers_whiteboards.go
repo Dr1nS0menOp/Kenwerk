@@ -91,11 +91,7 @@ func (s *Server) whiteboardCall(w http.ResponseWriter, r *http.Request, most int
 		s.fail(w, r, err)
 		return id, false
 	}
-	if err := decodeJSON(w, r, most, in); err != nil {
-		badOrLargeBody(w, err)
-		return id, false
-	}
-	return id, true
+	return id, readJSON(w, r, most, in)
 }
 
 // answer writes the result of a change, or why it was refused.

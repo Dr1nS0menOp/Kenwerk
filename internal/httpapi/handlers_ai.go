@@ -65,8 +65,8 @@ func (s *Server) handleAIConnection(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAIConnectionSave(w http.ResponseWriter, r *http.Request) {
 	var in confirmed[ai.Change]
-	if decodeConfirmed(w, r, &in) != nil {
-		badBody(w)
+	if err := decodeConfirmed(w, r, &in); err != nil {
+		badBody(w, err)
 		return
 	}
 	if !s.confirmSecondFactor(w, r, in.Code) {
