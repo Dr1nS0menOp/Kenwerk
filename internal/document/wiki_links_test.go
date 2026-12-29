@@ -8,14 +8,14 @@ func TestWikiLinksAreReadWhereTheyAreMeant(t *testing.T) {
 	links := Links{Title: func(title string) (string, bool) { return "/pages/" + title, title == "Gamma" }}
 	const linked = `{"type":"link","attrs":{"href":"/pages/Gamma"}}`
 	for source, want := range map[string]string{
-		"[[Gamma]]":            `[{"type":"text","text":"Gamma","marks":[` + linked + `]}]`,
-		"[[ Gamma | that ]]":   `[{"type":"text","text":"that","marks":[` + linked + `]}]`,
+		"[[Gamma]]":            `[{"type":"text","marks":[` + linked + `],"text":"Gamma"}]`,
+		"[[ Gamma | that ]]":   `[{"type":"text","marks":[` + linked + `],"text":"that"}]`,
 		"see [[Nope]]":         `[{"type":"text","text":"see Nope"}]`,
-		"![[Gamma]]":           `[{"type":"text","text":"!"},{"type":"text","text":"Gamma","marks":[` + linked + `]}]`,
+		"![[Gamma]]":           `[{"type":"text","text":"!"},{"type":"text","marks":[` + linked + `],"text":"Gamma"}]`,
 		`\[\[Gamma\]\]`:        `[{"type":"text","text":"[[Gamma]]"}]`,
 		`\[[Gamma]]`:           `[{"type":"text","text":"[[Gamma]]"}]`,
-		"`[[Gamma]]`":          `[{"type":"text","text":"[[Gamma]]","marks":[{"type":"code"}]}]`,
-		"[[1]](https://a.com)": `[{"type":"text","text":"[1]","marks":[{"type":"link","attrs":{"href":"https://a.com"}}]}]`,
+		"`[[Gamma]]`":          `[{"type":"text","marks":[{"type":"code"}],"text":"[[Gamma]]"}]`,
+		"[[1]](https://a.com)": `[{"type":"text","marks":[{"type":"link","attrs":{"href":"https://a.com"}}],"text":"[1]"}]`,
 	} {
 		n, _ := FromMarkdownLinked([]byte(source), nil, links)
 		if got := asJSON(t, Node{Type: TypeParagraph, Content: n.Content[0].Content}); got != `{"type":"paragraph","content":`+want+`}` {

@@ -60,7 +60,6 @@ func FromMarkdown(source []byte, attachments AttachmentResolver) (Node, []string
 	return FromMarkdownLinked(source, attachments, Links{})
 }
 
-
 // FromMarkdownLinked is FromMarkdown for a set of files, whose links lead to each other.
 func FromMarkdownLinked(source []byte, attachments AttachmentResolver, links Links) (Node, []string) {
 	return convert(&converter{src: source, attachments: attachments, links: links})
