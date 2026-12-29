@@ -100,3 +100,21 @@ func TestACommentKeepsTheTextOfALiveBlockAsCode(t *testing.T) {
 		t.Fatalf("stored %s", doc)
 	}
 }
+
+func TestBlocksWithoutAnAnswerAreCounted(t *testing.T) {
+	got := toolAnswer(t, aLivePage(200, `{"blocks":[{"kind":"toc","no_answer":"drawn_in_the_browser"}],"left_out":30}`), "get_page", map[string]any{"page_id": pageID1})
+	if got["live_blocks_left_out"] != float64(30) {
+		t.Errorf("got %v", got)
+	}
+}
+
+// Many small cells are a short text and a large document. Refused after the page is made, they would
+// leave an empty page behind.
+func TestAPageThatWouldBeTooLargeIsNotMade(t *testing.T) {
+	markdown := strings.Repeat("a|", 999) + "a\n" + strings.Repeat("-|", 999) + "-\n" + strings.Repeat(strings.Repeat("a|", 999)+"a\n", 90)
+	api := &fakeAPI{answer: aPage}
+	text, failed := callTool(t, connect(t, api, everyScope), "create_page", map[string]any{"space_id": pageID1, "title": "New", "markdown": markdown})
+	if !failed || !strings.Contains(text, "5 MB") || len(api.requests()) != 0 {
+		t.Errorf("%d requests: %.300s", len(api.requests()), text)
+	}
+}

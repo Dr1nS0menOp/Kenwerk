@@ -872,7 +872,8 @@ func (w *mdWriter) listItem(item Node, prefix, marker string) {
 	inner := w.nested()
 	inner.blocks(item.Content, "")
 	lines := strings.Split(strings.TrimRight(inner.b.String(), "\n"), "\n")
-	pad := strings.Repeat(" ", len(marker))
+	// What follows stands below the sign of the list. The check box of a task is part of its text.
+	pad := strings.Repeat(" ", strings.Index(marker, " ")+1)
 	for i, l := range lines {
 		switch {
 		case i == 0:

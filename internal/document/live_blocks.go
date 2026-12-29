@@ -5,6 +5,7 @@ package document
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -39,6 +40,9 @@ func liveAsCode(n Node, inCell bool) Node {
 	case n.Type == TypeCodeBlock && n.Attrs["language"] == LiveBlockLanguage:
 		// Code a person wrote in this language stays code.
 		return Node{Type: TypeCodeBlock, Content: n.Content}
+	case inCell && looksLive(n):
+		n.Text = liveBlockInCell + n.Text[len(LiveBlockLanguage):]
+		return n
 	case len(n.Content) == 0:
 		return n
 	}
@@ -105,18 +109,33 @@ func (r *liveReader) read(n Node) Node {
 
 // cellLines takes the live blocks out of the lines of a cell, which reads as one paragraph.
 func (r *liveReader) cellLines(paragraph Node) []Node {
-	if !slices.ContainsFunc(paragraph.Content, isLiveCode) {
-		return []Node{paragraph}
-	}
-	line := make([]Node, len(paragraph.Content))
+	line, holdsLive := make([]Node, len(paragraph.Content)), false
 	for i, n := range paragraph.Content {
-		line[i] = n
-		if isLiveCode(n) {
-			line[i] = r.block(strings.TrimPrefix(n.Text, liveBlockInCell), n)
+		switch {
+		case isLiveCode(n):
+			n, holdsLive = r.block(strings.TrimPrefix(n.Text, liveBlockInCell), n), true
+		case looksLive(n):
+			n.Text = LiveBlockLanguage + n.Text[len(liveBlockInCell):]
 		}
+		line[i] = n
+	}
+	if !holdsLive {
+		paragraph.Content = line
+		return []Node{paragraph}
 	}
 	return blocksOfLines(line)
 }
+
+// typedLive is code that reads as a live block of a cell, or would with a space less.
+var typedLive = regexp.MustCompile(`^` + LiveBlockLanguage + ` +\{`)
+
+// looksLive says whether a person typed code that a cell would take for a live block. It is written
+// with one more space, and loses that when it is read back.
+func looksLive(n Node) bool {
+	_, code := hasMark(n, MarkCode)
+	return code && typedLive.MatchString(n.Text)
+}
+
 func isLiveCode(n Node) bool {
 	_, code := hasMark(n, MarkCode)
 	return code && strings.HasPrefix(n.Text, liveBlockInCell+"{")

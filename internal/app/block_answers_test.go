@@ -144,3 +144,72 @@ func TestBlockAnswersAreBounded(t *testing.T) {
 		t.Errorf("an answer of many pages is not bounded: %.600s", got)
 	}
 }
+
+// largeText is a paragraph for each 100,000 bytes, behind a part with a name and the words "kept words".
+func largeText(paragraphs int) []any {
+	words := map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": "kept words"}}}
+	content := []any{map[string]any{"type": "excerpt", "attrs": map[string]any{"name": "intro"}, "content": []any{words}}}
+	for range paragraphs {
+		content = append(content, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": strings.Repeat("x", 100_000)}}})
+	}
+	return content
+}
+
+// One request reads the texts of included pages up to a total, also where it shows little of them, and
+// what is too much says nothing about a page its reader may not see.
+func TestTheTextsOfIncludedPagesAreBoundedTogether(t *testing.T) {
+	const tooMuch = "hold more text than one answer reads"
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	reader := e.user("reader@example.com", identity.PermUseProduct)
+	space, home := owner.space("ENG")
+	owner.grant(space, "user", reader.id, permissions.TemplateViewer)
+	large, hidden := owner.pageOfBlocks(space, home, "Large", largeText(8)...), owner.pageOfBlocks(space, home, "Hidden", largeText(8)...)
+	owner.restrict(hidden, "view", owner.id)
+	part := func(page string) any { return liveBlock("show_excerpt", map[string]any{"page": page, "name": "intro"}) }
+
+	holder := owner.pageOfBlocks(space, home, "Holder", part(large), part(large), part(large), part(large), part(hidden))
+	page := owner.pageOfBlocks(space, home, "Report", liveBlock("embedded_page", map[string]any{"page": holder}), part(hidden))
+	got := reader.want(200, "GET", "/api/v1/pages/"+page+"/block-answers", nil)
+	if strings.Count(got, "kept words") != 2 || strings.Count(got, tooMuch) != 2 {
+		t.Errorf("not two texts and two messages: %.900s", got)
+	}
+	if list := blockAnswers(t, got); len(list) != 2 || list[1].Answer == nil || list[1].Answer.Document != nil {
+		t.Errorf("a hidden page is told apart: %.900s", got)
+	}
+
+	// An answer that is refused for its size was read all the same.
+	whole := liveBlock("embedded_page", map[string]any{"page": large})
+	page = owner.pageOfBlocks(space, home, "Whole", whole, whole, part(large))
+	got = owner.want(200, "GET", "/api/v1/pages/"+page+"/block-answers", nil)
+	if list := blockAnswers(t, got); len(list) != 3 || list[0].NoAnswer != blocks.NoAnswerLimit || strings.Contains(got, "kept words") || !strings.Contains(got, tooMuch) {
+		t.Errorf("texts that were refused are not counted: %.900s", got)
+	}
+}
+
+// A page can hold more blocks than an answer names, and more people than it looks up.
+func TestBlockAnswersNameTheFirstBlocksAndPeople(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, home := owner.space("ENG")
+	var many []any
+	for range 230 {
+		many = append(many, liveBlock("toc", nil))
+	}
+	page := owner.pageOfBlocks(space, home, "Many", many...)
+	got := owner.want(200, "GET", "/api/v1/pages/"+page+"/block-answers", nil)
+	if list := blockAnswers(t, got); len(list) != 200 || !strings.Contains(got, `"left_out":30`) {
+		t.Errorf("%d blocks: %.300s", len(list), got)
+	}
+
+	var people []any
+	for range 45 {
+		people = append(people, "owner@example.com")
+	}
+	page = owner.pageOfBlocks(space, home, "Team", liveBlock("people_list", map[string]any{"people": people}), liveBlock("breadcrumbs", nil))
+	got = owner.want(200, "GET", "/api/v1/pages/"+page+"/block-answers", nil)
+	list := blockAnswers(t, got)
+	if len(list) != 2 || list[0].Answer == nil || len(list[0].Answer.People) != 20 || !list[0].More || list[1].Answer == nil {
+		t.Errorf("a long list of people: %.600s", got)
+	}
+}
