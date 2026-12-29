@@ -220,10 +220,10 @@ func TestARollbackDoesNotUndoAWithdrawalOfThatMoment(t *testing.T) {
 		}()
 		waits = s.endsOrWaits(withdrawn)
 	})
-	if waits {
-		if err := <-withdrawn; err != nil {
-			t.Fatal(err)
-		}
+	if !waits {
+		t.Error("the withdrawal did not wait for the rollback")
+	} else if err := <-withdrawn; err != nil {
+		t.Fatal(err)
 	}
 	if !strings.Contains(s.live("index.html"), "withdrawn") {
 		t.Fatalf("the address does not say that the site was withdrawn: %q", s.live("index.html"))

@@ -124,6 +124,29 @@ func VersionsForRelease(ctx context.Context, q db.Querier, list []VersionKey) (m
 	return out, rows.Err()
 }
 
+// StoredVersion is the document of a version as it is stored.
+type StoredVersion struct {
+	PageID   uuid.UUID
+	Document string
+}
+
+// StoredVersions reads the documents of versions. A version that is not there has no entry. It
+// checks no access.
+func StoredVersions(ctx context.Context, q db.Querier, list []VersionKey) ([]StoredVersion, error) {
+	pageIDs := make([]uuid.UUID, 0, len(list))
+	numbers := make([]int, 0, len(list))
+	for _, k := range list {
+		pageIDs, numbers = append(pageIDs, k.PageID), append(numbers, k.Number)
+	}
+	rows, err := q.Query(ctx, `SELECT v.page_id, v.document::text
+		FROM unnest($1::uuid[], $2::int[]) AS w(page_id, number) JOIN page_versions v ON v.page_id = w.page_id AND v.number = w.number`,
+		pageIDs, numbers)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[StoredVersion])
+}
+
 // TwinHashes reads the content hash of versions of twins, as VersionForRelease gives it, in one
 // statement. A version that is not there has no entry.
 func TwinHashes(ctx context.Context, q db.Querier, list []VersionKey) (map[VersionKey]string, error) {

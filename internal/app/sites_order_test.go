@@ -100,6 +100,10 @@ func TestASiteThatAPersonWithdrewIsNotBuiltAgain(t *testing.T) {
 	s.publish()
 	s.sql(`UPDATE public_sites SET build_requested = now() WHERE id = $1`, s.site)
 	s.owner.want(http.StatusNoContent, "POST", "/api/v1/sites/"+s.site+"/withdraw", map[string]any{})
+	// A node of the previous release builds whatever has a request.
+	if n := s.count(`SELECT count(*) FROM public_sites WHERE build_requested IS NOT NULL`); n != 0 {
+		t.Error("the withdrawn site still has a request for a build")
+	}
 	s.runTask("build-sites")
 	if !strings.Contains(s.live("index.html"), "withdrawn") {
 		t.Fatal("the site is back")

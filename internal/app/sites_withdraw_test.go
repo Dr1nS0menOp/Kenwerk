@@ -13,7 +13,7 @@ import (
 
 // fileAt reads a file below a folder. An empty answer means it is not there.
 func fileAt(path ...string) string {
-	data, err := os.ReadFile(filepath.Join(path...))
+	data, err := os.ReadFile(filepath.Join(path...)) //nolint:gosec // G304: a file in the folder of the test
 	if err != nil {
 		return ""
 	}

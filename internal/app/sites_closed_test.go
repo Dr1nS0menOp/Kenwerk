@@ -62,6 +62,8 @@ func TestTheFolderOfASiteThatIsMadeOrBuiltStays(t *testing.T) {
 	}
 	s.sql(`INSERT INTO public_site_builds (site_id, number, state) VALUES ($1, 1, 'building')`, s.site)
 	noSites := []string{"certificates", "backup-20260101"}
+	// A site that was made here has an id that ends like the second name.
+	s.sql(`INSERT INTO public_folders (mark) VALUES ('20260101')`)
 	for _, name := range noSites {
 		if err := os.MkdirAll(filepath.Join(s.dir, name), 0o750); err != nil {
 			t.Fatal(err)
@@ -275,6 +277,10 @@ func TestALiveBuildThatIsNotOnRecordDoesNotStay(t *testing.T) {
 	s.deliver()
 	if strings.Contains(s.live("welcome.html"), "welcome words") {
 		t.Fatal("a build without a record counts as fit")
+	}
+	// The files of a build that counts as fit go as strays, and then nothing answers.
+	if s.live("index.html") == "" {
+		t.Fatal("the address shows nothing at all")
 	}
 }
 
