@@ -5,7 +5,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { api, ApiError, type SiteConnection, type SiteRequest, type SiteSpace } from '../api';
+import {
+  type ConfluenceMapping,
+  api,
+  ApiError,
+  type SiteConnection,
+  type SiteImportItem,
+  type SiteRequest,
+  type SiteSpace,
+} from '../api';
 import { ErrorNote, Field, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
 
@@ -199,6 +207,123 @@ function ChooseSpace({
 }
 
 /**
+ * Starts or goes on with the import of a space that was read (spec 125, D50). The token of the read
+ * was wiped, so it is given again, goes to the server once and is not kept here.
+ */
+export function SiteWrite({
+  importId,
+  goesOn,
+  mayChooseVersions,
+  onStarted,
+}: {
+  importId: string;
+  /** The import stopped and goes on where it was. */
+  goesOn: boolean;
+  /** No page is written yet, so the older versions of files can still be chosen. */
+  mayChooseVersions: boolean;
+  onStarted: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState('');
+  const [token, setToken] = useState('');
+  const [pace, setPace] = useState(0);
+  // What was chosen before stays chosen: the box starts from it, and is sent only once it shows it.
+  const stored = useQuery({
+    queryKey: ['import-mapping', importId, 'older-files'],
+    queryFn: () => api.get<ConfluenceMapping>(`/imports/${importId}/mapping`),
+    enabled: mayChooseVersions,
+    gcTime: 0,
+  });
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const olderFiles = chosen ?? stored.data?.older_file_versions ?? false;
+  const start = useMutation({
+    mutationFn: async () => {
+      if (mayChooseVersions) {
+        await api.put(`/imports/${importId}/mapping`, { older_file_versions: olderFiles });
+      }
+      await api.put(`/admin/confluence-connections/${importId}`, { email, token, calls_per_minute: pace });
+      await api.post(`/imports/${importId}/run`);
+    },
+    // A run that is refused keeps the token in its field, to start again with.
+    onSuccess: async () => {
+      setToken('');
+      await onStarted();
+    },
+  });
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        start.mutate();
+      }}
+    >
+      <p className="muted">{t(goesOn ? 'exchange.siteTokenGoOn' : 'exchange.siteTokenAgain')}</p>
+      <Field label={t('exchange.siteEmail')} help={t('exchange.siteEmailHelp')}>
+        <input value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
+      </Field>
+      <Field label={t('exchange.siteToken')}>
+        <input type="password" value={token} autoComplete="off" onChange={(e) => setToken(e.target.value)} />
+      </Field>
+      <Field label={t('exchange.sitePace')} help={t('exchange.sitePaceHelp')}>
+        <input
+          type="number"
+          min={60}
+          max={1200}
+          value={pace || ''}
+          onChange={(e) => setPace(Number(e.target.value))}
+        />
+      </Field>
+      {mayChooseVersions && (
+        <label className="check">
+          <input type="checkbox" checked={olderFiles} onChange={(e) => setChosen(e.target.checked)} />{' '}
+          {t('exchange.siteOlderFiles')}
+        </label>
+      )}
+      <ErrorNote error={start.error ?? stored.error} />
+      <p>
+        <button
+          type="submit"
+          className="primary"
+          disabled={start.isPending || token === '' || (mayChooseVersions && !stored.data)}
+        >
+          {goesOn ? t('exchange.goOn') : t('exchange.runImport')}
+        </button>
+      </p>
+    </form>
+  );
+}
+
+/** The reads of a site that wait to be imported or to go on, so they are found again. */
+function UnfinishedImports({ onOpen }: { onOpen: (importId: string) => void }) {
+  const { t } = useTranslation();
+  const unfinished = useQuery({
+    queryKey: ['confluence-site-imports'],
+    queryFn: () => api.get<{ imports: SiteImportItem[] }>('/admin/confluence-imports'),
+  });
+  const imports = unfinished.data?.imports ?? [];
+  return (
+    <>
+      <ErrorNote error={unfinished.error} />
+      {imports.length > 0 && (
+        <>
+          <h3>{t('exchange.siteUnfinished')}</h3>
+          <ul>
+            {imports.map((run) => (
+              <li key={run.id}>
+                <button type="button" className="ghost" onClick={() => onOpen(run.id)}>
+                  {run.name}
+                </button>{' '}
+                <span className="muted">{t(`exchange.siteState_${run.state}`)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
  * The import from a site. The steps of a run are the same as for a backup, so the page passes them
  * in.
  */
@@ -226,7 +351,10 @@ export function SiteImport({ steps }: { steps: (importId: string) => ReactNode }
       ) : connection ? (
         <ChooseSpace connection={connection} onStarted={setStarted} onRemoved={reset} />
       ) : (
-        <ConnectForm onConnected={setConnection} />
+        <>
+          <UnfinishedImports onOpen={setStarted} />
+          <ConnectForm onConnected={setConnection} />
+        </>
       )}
     </section>
   );

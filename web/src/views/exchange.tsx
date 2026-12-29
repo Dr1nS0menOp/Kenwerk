@@ -29,7 +29,7 @@ import { changesSince, differs, SaveReset } from '../components/save-reset';
 import { pageTitle } from '../page-name';
 import { uploadFailureKind } from '../upload-failure';
 import { ConfluenceChoices } from './confluence-choices';
-import { SiteImport } from './confluence-site';
+import { SiteImport, SiteWrite } from './confluence-site';
 
 const POLL_MS = 1500;
 const ENDED = ['done', 'failed', 'expired'];
@@ -565,10 +565,11 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
   const confluence = data.kind === 'confluence';
   // An import from Confluence that failed goes on where it stopped; one that made no space yet
   // may still change its key (spec 119, D8).
-  // A space read from a site is reported and not written yet (spec 125, wave CI2a).
+  // A space read from a site needs its token again to be written (spec 125, D50). One whose read
+  // failed has no report and cannot go on.
   const fromSite = data.source === 'site';
-  const mayGoOn = confluence && !fromSite && data.state === 'failed';
-  const mayChooseKey = confluence && !fromSite && (data.state === 'ready' || (mayGoOn && !data.space_id));
+  const mayGoOn = confluence && data.state === 'failed' && (!fromSite || !!data.report.confluence);
+  const mayChooseKey = confluence && (data.state === 'ready' || (mayGoOn && !data.space_id));
   return (
     <div>
       <ErrorNote error={run.error ?? undo.error} />
@@ -598,10 +599,8 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
       <ReportTree run={data} />
       {data.kind === 'bundle' && data.state === 'ready' && <PeopleTable run={data} onDone={refresh} />}
       {mayChooseKey && <ConfluenceChoices run={data} onDone={refresh} />}
-      {fromSite && data.state === 'ready' && (
-        <p role="status" className="note">
-          {t('exchange.siteWriteLater')}
-        </p>
+      {fromSite && (data.state === 'ready' || mayGoOn) && (
+        <SiteWrite importId={id} goesOn={mayGoOn} mayChooseVersions={!data.space_id} onStarted={refresh} />
       )}
       {!fromSite && (data.state === 'ready' || mayGoOn) && (
         <p>

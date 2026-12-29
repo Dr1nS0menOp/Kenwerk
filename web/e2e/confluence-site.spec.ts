@@ -82,11 +82,27 @@ async function routeInventedSite(page: Page) {
   return asked;
 }
 
-test('a space of a site is read after the administrator allows its host, and is only reported', async ({
-  page,
-}) => {
+test('a space of a site is read, and imported once the token is given again', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   const asked = await routeInventedSite(page);
+  const sent: { url: string; body: unknown }[] = [];
+  const keep = (url: string, body: unknown) => sent.push({ url, body });
+  await page.route(`**/api/v1/imports/${CONNECTION}/mapping`, async (route) => {
+    if (route.request().method() === 'PUT') {
+      keep('mapping', route.request().postDataJSON());
+      await route.fulfill({ json: run });
+      return;
+    }
+    await route.fulfill({ json: { space_key: 'INV' } });
+  });
+  await page.route(`**/api/v1/admin/confluence-connections/${CONNECTION}`, async (route) => {
+    keep('token', route.request().postDataJSON());
+    await route.fulfill({ json: { id: CONNECTION, account: 'Invented Reader', host: 'invented.example' } });
+  });
+  await page.route(`**/api/v1/imports/${CONNECTION}/run`, async (route) => {
+    keep('run', null);
+    await route.fulfill({ status: 202, json: run });
+  });
   await page.goto('/admin/import-space');
   await expect(page.getByRole('heading', { name: 'From a Confluence Cloud site' })).toBeVisible();
   // Every scope is a read scope, and they are listed for whoever makes the token.
@@ -112,11 +128,16 @@ test('a space of a site is read after the administrator allows its host, and is 
   await expect(page.getByText('Space INV: Invented space')).toBeVisible();
   await expect(page.getByText('Invented guide')).toBeVisible();
   await expect(page.getByText('1 items could not be read with this token, and stay out.')).toBeVisible();
-  await expect(page.getByText(/Writing it into a new space follows in a later release/)).toBeVisible();
-  // Nothing here writes a space yet, so there is nothing to run and nothing to choose.
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
-  await expect(page.getByLabel('New key for the space')).toHaveCount(0);
+  // Nothing is written without the token, which the read wiped.
+  const go = page.getByRole('button', { name: 'Import', exact: true });
+  await expect(go).toBeDisabled();
   await checkAccessibility(page);
+  await page.getByLabel('Also bring older versions of files').check();
+  await page.getByLabel('Token', { exact: true }).fill(FAKE_TOKEN);
+  await go.click();
+  await expect.poll(() => sent.map((s) => s.url)).toEqual(['mapping', 'token', 'run']);
+  expect(sent[0]?.body).toEqual({ older_file_versions: true });
+  expect(await page.content()).not.toContain(FAKE_TOKEN);
 });
 
 test('a connection to a site can be removed before a space is read', async ({ page }) => {

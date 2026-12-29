@@ -1879,6 +1879,13 @@ export interface SiteSpace {
   type: string;
 }
 
+/** A read of a site that can still go on, as the list of them names it (spec 125). */
+export interface SiteImportItem {
+  id: string;
+  name: string;
+  state: string;
+}
+
 export interface ImportRun {
   id: string;
   kind: string;
@@ -1969,6 +1976,8 @@ export interface ConfluenceMapping {
   jira_sites?: Record<string, string>;
   /** The group here that holds each confirmed group of the backup, by its name in small letters. */
   groups?: Record<string, string>;
+  /** Of a space read from a site: bring older versions of files too. */
+  older_file_versions?: boolean;
 }
 
 export interface PublicLink {
