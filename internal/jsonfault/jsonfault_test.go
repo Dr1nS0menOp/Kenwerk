@@ -5,6 +5,7 @@ package jsonfault
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -87,7 +88,8 @@ func TestAnUnknownFieldComesWithTheKnownOnes(t *testing.T) {
 	}
 }
 
-// What was sent may be a secret, also when it stands where a name belongs.
+// What was sent may be a secret, also when it stands where a name belongs. Only an unknown name with
+// the shape of a field name is repeated, because it is most likely a field spelled wrong.
 func TestAFaultRepeatsNothingThatWasSent(t *testing.T) {
 	const secret = "hunter2 is my password"
 	for _, raw := range []string{
@@ -102,6 +104,59 @@ func TestAFaultRepeatsNothingThatWasSent(t *testing.T) {
 		if text := got.Message + mustJSON(t, got.Fields); strings.Contains(text, "hunter2") {
 			t.Errorf("%s: the answer repeats it: %s", raw, text)
 		}
+	}
+}
+
+// A token has the shape of a field name, so only the place where it stands keeps it out of the
+// answer: a value is never repeated.
+func TestAFaultNeverRepeatsAValueThatLooksLikeAToken(t *testing.T) {
+	const token = "kenwerk_aaaabbbbccccdddd"
+	for _, raw := range []string{
+		`{"owner":"` + token + `"}`,
+		`{"at":"` + token + `"}`,
+		`{"ratio":"` + token + `"}`,
+		`{"picture":"` + token + `"}`,
+		`{"items":"` + token + `"}`,
+		`{"items":[{"deep":"` + token + `"}]}`,
+		`{"labels":{"a":["` + token + `"]}}`,
+		`{"secret":"` + token + `"}`,
+		`{"name":"` + token + `",}`,
+	} {
+		got := refusalOf(t, raw)
+		if text := got.Message + mustJSON(t, got.Fields); strings.Contains(text, token) {
+			t.Errorf("%s: the answer repeats it: %s", raw, text)
+		}
+	}
+}
+
+// The sender chooses how much a body holds, also on a route without a login, so what comes after the
+// last fault an answer names costs no search.
+func TestTheSearchEndsAtTheLastFaultItNames(t *testing.T) {
+	const many = 50 * maxFaults
+	unknown := make([]string, many)
+	for i := range unknown {
+		unknown[i] = fmt.Sprintf(`"k%d":1`, i)
+	}
+	for name, raw := range map[string]string{
+		"unknown members": `{` + strings.Join(unknown, ",") + `}`,
+		"wrong items":     `[` + strings.TrimSuffix(strings.Repeat(`"x",`, many), ",") + `]`,
+	} {
+		at := place{t: reflect.TypeFor[outer]()}
+		if raw[0] == '[' {
+			at.t = reflect.TypeFor[[]int]()
+		}
+		var f faults
+		f.look(at, json.RawMessage(raw))
+		if len(f.found) != maxFaults || f.looked != maxFaults {
+			t.Errorf("%s: %d faults after looking at %d, want %d of both", name, len(f.found), f.looked, maxFaults)
+		}
+	}
+}
+
+func TestTheFieldsOfAStructAreReadOnce(t *testing.T) {
+	var f faults
+	if first := f.fieldsOf(reflect.TypeFor[outer]()); first != f.fieldsOf(reflect.TypeFor[outer]()) {
+		t.Error("the fields are read again for the same struct")
 	}
 }
 

@@ -44,6 +44,27 @@ func TestAChangeWithoutBaseVersionIsToldThatItIsMissing(t *testing.T) {
 	}
 }
 
+// A text with proposals is held against the shared ones first, and that answer says that the version
+// changed too. Without a base version nobody knows whether it did.
+func TestAPublishWithProposalsWithoutBaseVersionIsToldThatItIsMissing(t *testing.T) {
+	p := newTurns(t)
+	p.share(p.anna, sharing(1, 0, proposing(added(proposalID(1), p.anna.id))))
+	publish := "/api/v1/pages/" + p.page + "/publish"
+	body := sharing(1, 0, proposing(added(proposalID(2), p.bruno.id)))
+	delete(body, "base_version")
+	if out := p.bruno.want(http.StatusBadRequest, "POST", publish, body); errorCode(t, out) != baseVersionMissing {
+		t.Errorf("without base_version: %s", out)
+	}
+	// Who replaces whatever version is there needs none, and still hears of the proposals.
+	body["overwrite"] = true
+	p.refused(p.bruno, body, "proposals_conflict")
+	// So does who says on which older version the text was made.
+	if told := p.refused(p.bruno, sharing(0, 0, body["document"].(map[string]any)), "proposals_conflict"); told.param("proposals", "version_changed") != "true" {
+		t.Errorf("on an older version: %+v", told)
+	}
+	p.wantState(proposalID(1), "open")
+}
+
 // A page without a version has nothing to build on, so its first text needs no base_version, and
 // neither does a publish that says it replaces whatever is there.
 func TestAChangeThatReplacesNothingNeedsNoBaseVersion(t *testing.T) {
