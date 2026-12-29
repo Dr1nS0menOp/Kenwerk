@@ -611,11 +611,11 @@ func handOver(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error {
 }
 
 // isUnder says whether the page of an item is in the trash under that item, and refuses an item whose page is in
-// use while others are in the trash under it. Only a restore of the item takes its pages from under it, and the
-// purge holds the item.
+// use while others are in the trash under it. The caller knows that there is no newer item, and every page in the
+// trash is there under an item. Only a restore of the item takes its pages from under it, and the purge holds it.
 func isUnder(ctx context.Context, tx pgx.Tx, it trash.Item) (bool, error) {
 	var under, inUse bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND trash_item_id = $2 AND status = 'trashed'),
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pages WHERE id = $1 AND status = 'trashed'),
 		EXISTS (SELECT 1 FROM pages WHERE id = $1 AND status <> 'trashed') AND EXISTS (SELECT 1 FROM pages WHERE trash_item_id = $2)`,
 		it.ObjectID, it.ID).Scan(&under, &inUse)
 	if err == nil && inUse {
