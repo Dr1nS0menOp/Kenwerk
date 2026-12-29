@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/audit"
 	"github.com/kenwerk/kenwerk/internal/collab"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -69,9 +70,10 @@ func (s *Service) Schedule(ctx context.Context, c identity.Caller, id uuid.UUID,
 		if err := s.refuseStaleSchedule(ctx, tx, c, p, text); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO scheduled_publications (page_id, user_id, publish_at, silent) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (page_id) DO UPDATE SET user_id = EXCLUDED.user_id, publish_at = EXCLUDED.publish_at, silent = EXCLUDED.silent`,
-			id, c.UserID, at, silent); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO scheduled_publications (page_id, user_id, publish_at, silent, via) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (page_id) DO UPDATE SET user_id = EXCLUDED.user_id, publish_at = EXCLUDED.publish_at, silent = EXCLUDED.silent,
+				via = EXCLUDED.via`,
+			id, c.UserID, at, silent, c.Meta.Via); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "page.scheduled", p, map[string]any{"at": at})
@@ -138,6 +140,13 @@ type duePublication struct {
 	page   uuid.UUID
 	user   uuid.UUID
 	silent bool
+	// via is the app or token the schedule was made with; nil when it was made in the browser.
+	via *audit.Via
+}
+
+// caller is the person who asked for the schedule, with the app or token they asked with.
+func (due duePublication) caller() identity.Caller {
+	return identity.Caller{UserID: due.user, Meta: identity.RequestMeta{Via: due.via}}
 }
 
 // SharedDrafts is the side of editing together that a scheduled publish and a live document need
@@ -244,12 +253,12 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 	if err == nil {
 		// Under the rights of this moment, as the person who asked for it, and never over a
 		// version made since (spec 106, D7).
-		made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page, PublishInput{Title: text.title, Document: text.doc,
+		made, err = s.Publish(ctx, due.caller(), due.page, PublishInput{Title: text.title, Document: text.doc,
 			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals, SharedDraft: text.shared, Snapshot: text.snapshot})
 	}
 	if err == nil {
 		if text.shared {
-			return s.sharedDrafts.Published(ctx, identity.Caller{UserID: due.user}, due.page, made.CurrentVersion)
+			return s.sharedDrafts.Published(ctx, due.caller(), due.page, made.CurrentVersion)
 		}
 		return nil
 	}
@@ -291,14 +300,14 @@ func endSchedule(ctx context.Context, tx pgx.Tx, c identity.Caller, pageID uuid.
 // PublishDue publishes what was scheduled for now. Each page stands on its own, so
 // one failure does not stop the rest.
 func (s *Service) PublishDue(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT page_id, user_id, silent FROM scheduled_publications
+	rows, err := s.pool.Query(ctx, `SELECT page_id, user_id, silent, via FROM scheduled_publications
 		WHERE publish_at <= now() ORDER BY publish_at LIMIT $1`, maxDuePerRun)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (duePublication, error) {
 		var d duePublication
-		err := r.Scan(&d.page, &d.user, &d.silent)
+		err := r.Scan(&d.page, &d.user, &d.silent, &d.via)
 		return d, err
 	})
 	if err != nil {

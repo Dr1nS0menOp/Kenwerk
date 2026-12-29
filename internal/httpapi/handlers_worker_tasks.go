@@ -58,8 +58,7 @@ func (s *Server) handleWorkerTasks(w http.ResponseWriter, r *http.Request) {
 // administration, a login at most ten minutes old, and for the third tier a second factor now.
 func (s *Server) handleWorkerTaskRequest(w http.ResponseWriter, r *http.Request) {
 	var in workerTaskAsk
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	tier, err := s.deps.WorkerTasks.Judge(in.Kind, in.Params)
@@ -185,8 +184,7 @@ func (s *Server) handleWorkerTaskCode(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Code string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.WorkerTasks.EnterCode(r.Context(), s.caller(r), id, in.Code); err != nil {

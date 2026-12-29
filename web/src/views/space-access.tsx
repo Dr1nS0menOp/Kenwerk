@@ -3,10 +3,11 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Holder, type Space } from '../api';
+import { api, type Holder, type Space, type Via } from '../api';
 import { useDates } from '../dates';
 import { Frame, spaceByKeyQuery } from '../components/frame';
 import { PersonName } from '../components/person';
+import { ViaNote } from '../components/via-note';
 import { ErrorNote, Loading } from '../components/ui';
 import { SpacePeople } from './space-people';
 import { TEMPLATES } from './space-grants';
@@ -231,6 +232,8 @@ interface SpaceEvent {
   object_type: string;
   object_id: string;
   result: string;
+  via: Via | null;
+  via_name: string;
 }
 
 function SpaceAuditTable({ space }: { space: Space }) {
@@ -264,7 +267,8 @@ function SpaceAuditTable({ space }: { space: Space }) {
                     <PersonName id={e.actor_id} name={e.actor_id.slice(0, AUDIT_ID_LENGTH)} />
                   ) : (
                     ''
-                  )}
+                  )}{' '}
+                  <ViaNote via={e.via} name={e.via_name} />
                 </td>
                 <td>{e.action}</td>
                 <td>{e.object_type || t('access.hiddenPage')}</td>

@@ -63,6 +63,15 @@ func InvalidFields(code string, problems []FieldProblem) *Error {
 	return &Error{Kind: KindInvalid, Code: code, Message: message, Fields: problems}
 }
 
+// BaseVersionMissing means a change did not say which version it was made on, so nobody can tell
+// whether it would undo the work of someone else.
+func BaseVersionMissing() *Error {
+	const field = "base_version"
+	return &Error{Kind: KindInvalid, Code: field + "_missing",
+		Message: "base_version is missing: send the number of the version you made this change on, as you read it.",
+		Fields:  []FieldProblem{{Field: field, Problem: "missing", Message: "Send the version you made this change on."}}}
+}
+
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
 // Invalid means the input was wrong.

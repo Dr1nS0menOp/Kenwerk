@@ -20,7 +20,7 @@ import (
 func (s *Server) mcpScopesHeld(w http.ResponseWriter, r *http.Request, p *identity.Principal, c *mcp.Catalogue) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxMCPMessage+1))
 	if err != nil {
-		badBody(w)
+		badBody(w, err)
 		return false
 	}
 	// A message over the limit is the server's to refuse, with all of it back in place.

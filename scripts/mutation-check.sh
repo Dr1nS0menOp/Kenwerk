@@ -571,7 +571,7 @@ mutate "a restore drops a restriction" internal/pages/archive.go \
 mutate "publishing ignores required approval" internal/pages/control.go \
   's.replace("\treturn s.requireApproved(ctx, tx, p, title, text)\n", "\treturn nil\n")' $app -run TestASpaceCanRequireApprovalOfTheExactText
 mutate "a scheduled publish ignores lost rights" internal/pages/schedule.go \
-  's.replace("made, err = s.Publish(ctx, identity.Caller{UserID: due.user}, due.page,", "var author uuid.UUID\n\t\t_ = s.pool.QueryRow(ctx, \"SELECT created_by FROM pages WHERE id = $1\", due.page).Scan(&author)\n\t\tmade, err = s.Publish(ctx, identity.Caller{UserID: author}, due.page,")' $app -run TestScheduledPublishingStopsWhenTheRightsAreGone
+  's.replace("made, err = s.Publish(ctx, due.caller(), due.page,", "var author uuid.UUID\n\t\t_ = s.pool.QueryRow(ctx, \"SELECT created_by FROM pages WHERE id = $1\", due.page).Scan(&author)\n\t\tmade, err = s.Publish(ctx, identity.Caller{UserID: author}, due.page,")' $app -run TestScheduledPublishingStopsWhenTheRightsAreGone
 # Wave DV2 (spec 106, D7 to D12): a scheduled publish, and who a version names.
 mutate "a publish replaces a newer version unasked" internal/pages/versions.go \
   's.replace("if !w.isBehind(head) {\n\t\treturn nil\n\t}\n\tvar err error", "if true {\n\t\treturn nil\n\t}\n\tvar err error")' $app -run '^(TestVersionsConflictRestoreCompare|TestAVersionMadeAnotherWayIsNeverPublishedOverUnasked|TestAScheduledPublishNeverReplacesAVersionMadeSince)$'
@@ -8312,7 +8312,7 @@ mutate "a failed start leaves its snapshot" internal/exchange/confluence_connect
 mutate "a client that goes away cuts the start of a read short" internal/exchange/confluence_connect.go \
   's.replace("context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)", "context.WithTimeout(ctx, finishTimeout)")' $app -run '^TestAStartWhoseClientWentAwayLeavesNoSnapshotWithoutARun$'
 mutate "a site read is a job of the kind of a file" internal/exchange/confluence_connect.go \
-  's.replace("s.jobs.Enqueue(ctx, tx, JobKindSiteRead,", "s.jobs.Enqueue(ctx, tx, JobKindImportRead,")' $app -run '^TestAReadOfASiteAndItsCountAreJobsOfAKindOfTheirOwn$'
+  's.replace("s.jobs.EnqueueFor(ctx, tx, JobKindSiteRead,", "s.jobs.EnqueueFor(ctx, tx, JobKindImportRead,")' $app -run '^TestAReadOfASiteAndItsCountAreJobsOfAKindOfTheirOwn$'
 mutate "a count of a site read is a job of the kind of a file" internal/exchange/confluence_recount.go \
   's.replace("return JobKindSiteRead", "return JobKindImportRead")' $app -run '^TestAReadOfASiteAndItsCountAreJobsOfAKindOfTheirOwn$'
 mutate "the clean-up takes a site read whose job waits" internal/exchange/import.go \
@@ -8324,7 +8324,7 @@ mutate "a report is made from a snapshot that is not done" internal/exchange/con
 mutate "a job that lost the run of a site calls it again" internal/exchange/confluence_site_read.go \
   's.replace("if !owns {\n\t\treturn errNotOwned", "if !owns \x26\x26 false {\n\t\treturn errNotOwned")' $app -run '^TestAJobThatLostTheRunOfASiteSendsNoFurtherCall$'
 mutate "the rest of a site read is handed to a job of the kind of a file" internal/exchange/confluence_site_read.go \
-  's.replace("r.s.jobs.Enqueue(ctx, tx, JobKindSiteRead,", "r.s.jobs.Enqueue(ctx, tx, JobKindImportRead,")' $app -run '^TestAHandOverOfASiteReadQueuesAJobOfTheKindOfASite$'
+  's.replace("r.s.jobs.EnqueueFor(ctx, tx, JobKindSiteRead,", "r.s.jobs.EnqueueFor(ctx, tx, JobKindImportRead,")' $app -run '^TestAHandOverOfASiteReadQueuesAJobOfTheKindOfASite$'
 mutate "a site read that goes on after a stop is a job of the kind of a file" internal/exchange/confluence_connect.go \
   's.replace("s.jobs.EnqueueIn(ctx, tx, JobKindSiteRead,", "s.jobs.EnqueueIn(ctx, tx, JobKindImportRead,")' $app -run '^TestARunOfASiteNamesTheJobThatReadsIt$'
 mutate "a hand-over after the end of a list reads the list again" internal/exchange/confluence_site_read.go \
@@ -9014,7 +9014,7 @@ mutate "the clean-up wipes no token when it cannot end a read" internal/exchange
 mutate "the clean-up does not say that it could not end a read" internal/exchange/confluence_connect.go \
   's.replace("return errors.Join(overdueErr, err)", "_ = overdueErr; return err")' $app -run '^TestTheCleanUpGoesOnWhenItCannotEndOneRead$'
 mutate "a read that a stopped worker left is taken up again at once" internal/exchange/confluence_connect.go \
-  's.replace("importPayload{RunID: runID}, createdBy, resumeRest)", "importPayload{RunID: runID}, createdBy, 0)")' $app -run '^TestAReadThatAStoppedWorkerLeftIsTakenUpAgainAfterAWhile$'
+  's.replace("importPayload{RunID: runID}, c, resumeRest)", "importPayload{RunID: runID}, c, 0)")' $app -run '^TestAReadThatAStoppedWorkerLeftIsTakenUpAgainAfterAWhile$'
 mutate "a site that asks for pauses uses up the tries of a stopped worker" internal/exchange/confluence_connect.go \
   's.replace("return result, jobs.NotYetFor(siteRest)", "return result, err")' $app -run '^(TestASiteThatKeepsAskingForPausesIsGivenItsRestAndTheReadEndsAfterAFewRests|TestTheRestsOfASiteDoNotUseUpTheTriesOfAStoppedWorker)$'
 mutate "the rests of a site are not counted" internal/exchange/confluence_site_read.go \
@@ -10666,6 +10666,50 @@ mutate "a text put over the shared one does not name whose accepted words it hol
   's.replace("slices.Concat(h.Decisions.Accept, slices.Collect(maps.Keys(h.mine)))", "h.Decisions.Accept")' $app -run '^TestATextPutOverAcceptedWordsNamesOnlyWhoseWordsItHolds$'
 mutate "a later version names people whose accepted words are gone" internal/pages/share_proposals.go \
   's.replace("return collab.NameAuthors(ctx, tx, h.pageID, version, people)", "return collab.NameAuthors(ctx, tx, h.pageID, version, people[1:])")' $app -run '^TestAcceptedWordsThatAreGoneAreNamedOnNoLaterVersion$'
+# Wave FX57: what an action came through, and answers that say what is wrong.
+mutate "the log of a space tells the name of another person's token" internal/identity/via_names.go \
+  's.replace("via != nil \x26\x26 via.Kind != audit.ViaGrant \x26\x26", "false \x26\x26")' $app -run '^TestTheLogOfASpaceKeepsTheNameOfAnotherPersonsToken$'
+mutate "the log of a space hides what a change came through" internal/pages/lists.go \
+  's.replace("Via: spaceEventVia(e.Via), ViaName", "ViaName")' $app -run '^Test(BothLogsNameTheAppAChangeCameThrough|TheLogOfASpaceSaysHowAChangeOfAHiddenPageCame)$'
+mutate "the log of the installation leaves the name of an app out" internal/httpapi/handlers.go \
+  's.replace(", ViaName: names.ForAdministrator(e.Via)}", "}")' $app -run '^TestBothLogsNameTheAppAChangeCameThrough$'
+mutate "the export of the log leaves out what a change came through" internal/audit/audit.go \
+  's.replace("e.UserAgent, e.RequestID, details, via}", "e.UserAgent, e.RequestID, details, via[:0]}")' $app -run '^TestTheExportOfTheLogSaysHowAChangeCame$'
+mutate "a job forgets what asked for it" internal/jobs/jobs.go \
+  's.replace("id, kind, body, c.UserID, c.Meta.Via)", "id, kind, body, c.UserID, nil)")' ./internal/jobs/ -run '^TestAJobKeepsWhoAskedForItAndThroughWhat$'
+mutate "the settlement of a left job is not told what it came through" internal/jobs/jobs.go \
+  's.replace("created_by, created_at, via`, left.namedArgs(id))", "created_by, created_at, NULL::jsonb`, left.namedArgs(id))")' ./internal/jobs/ -run '^TestTheSettlementOfALeftJobKnowsWhatItCameThrough$'
+mutate "an action on many pages is audited as done by hand" internal/pages/content.go \
+  's.replace("s.jobs.EnqueueFor(ctx, tx, jobContent, contentJob{SpaceID: spaceID, Action: a}, c)", "s.jobs.Enqueue(ctx, tx, jobContent, contentJob{SpaceID: spaceID, Action: a}, c.UserID)")' $app -run '^TestWorkInTheBackgroundStaysWithTheTokenThatAskedForIt$'
+mutate "a scheduled publish is audited as planned by hand" internal/pages/schedule.go \
+  's.replace("Meta: identity.RequestMeta{Via: due.via}}", "}")' $app -run '^TestAScheduledPublishStaysWithTheTokenThatPlannedIt$'
+mutate "a schedule made anew by hand still counts as the token's" internal/pages/schedule.go \
+  's.replace(",\n\t\t\t\tvia = EXCLUDED.via`", "`")' $app -run '^TestAScheduledPublishStaysWithTheTokenThatPlannedIt$'
+mutate "a change without a base version hears that someone else was first" internal/httpapi/handlers_content.go \
+  's.replace("base == nil \x26\x26 e.Code == \"version_conflict\"", "false \x26\x26 base == nil")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
+mutate "a change on an old version hears that its base version is missing" internal/httpapi/handlers_content.go \
+  's.replace("base == nil \x26\x26 e.Code == \"version_conflict\"", "e.Code == \"version_conflict\"")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
+mutate "a draft without a base version is kept" internal/pages/versions.go \
+  's.replace("err != nil || !in.NoBase {", "err != nil || !in.NoBase || true {")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
+mutate "a new comment comes without what its writer may do" internal/comments/comments.go \
+  's.replace("if listed, err = s.asListed(ctx, tx, c, out); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn record(ctx, tx, c, \"comment.created\"", "listed = out.Comment\n\t\treturn record(ctx, tx, c, \"comment.created\"")' $app -run '^TestOneCommentIsAnsweredAsTheListAnswersIt$'
+mutate "an edited comment comes without what its writer may do" internal/comments/comments.go \
+  's.replace("if listed, err = s.asListed(ctx, tx, c, out); err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn record(ctx, tx, c, \"comment.edited\"", "listed = out.Comment\n\t\treturn record(ctx, tx, c, \"comment.edited\"")' $app -run '^TestOneCommentIsAnsweredAsTheListAnswersIt$'
+mutate "a preview counts all members as nobody" internal/permissions/access.go \
+  's.replace("$1 = \x27all_members\x27 AND", "false AND")' $app -run '^TestThePreviewOfAccessCountsEveryoneItReaches$'
+mutate "a preview counts disabled accounts" internal/permissions/access.go \
+  's.replace("WHERE u.status = \x27active\x27 AND (u.expires_at", "WHERE (u.expires_at")' $app -run '^TestThePreviewOfAccessCountsEveryoneItReaches$'
+mutate "a preview counts accounts past their end date" internal/permissions/access.go \
+  's.replace("(u.expires_at IS NULL OR u.expires_at > now()) AND (\n", "(\n")' $app -run '^TestThePreviewOfAccessCountsEveryoneItReaches$'
+mutate "an answer repeats a name that is no field name" internal/jsonfault/jsonfault.go \
+  's.replace("if !fieldName.MatchString(name) {", "if false {")' ./internal/jsonfault/ -run '^TestAFaultRepeatsNothingThatWasSent$'
+mutate "an answer names any number of fields" internal/jsonfault/jsonfault.go \
+  's.replace("if len(f.found) < maxFaults {", "if true {").replace("if len(f.found) == maxFaults || at.depth", "if at.depth")' ./internal/jsonfault/ -run '^TestARefusalNamesAtMostTenFields$'
+mutate "a body that is not valid names no field" internal/httpapi/json.go \
+  's.replace("return jsonfault.Explain(seen.kept.Bytes(), err, reflect.TypeOf(dst).Elem())", "_ = reflect.TypeOf(dst)\n\t\treturn jsonfault.Unreadable()")' $app -run '^TestABodyThatCannotBeReadNamesTheFieldAndWhatWasExpected$'
+mutate_web "the log shows a token whose name is hidden as nothing" src/components/via-note.tsx \
+  's.replace("if (!via) return null;", "if (!via || !name) return null;")' src/components/via-note.test.tsx
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -783,7 +783,7 @@ func (r *siteReader) handOver(ctx context.Context) error {
 		if locked, err := lockRun(ctx, tx, r.run.ID, forWrite); err != nil || !locked {
 			return err
 		}
-		next, err := r.s.jobs.Enqueue(ctx, tx, JobKindSiteRead, importPayload{RunID: r.run.ID}, r.run.createdBy)
+		next, err := r.s.jobs.EnqueueFor(ctx, tx, JobKindSiteRead, importPayload{RunID: r.run.ID}, callerOf(r.run.createdBy, r.job))
 		if err != nil {
 			return err
 		}

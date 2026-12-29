@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 	"github.com/kenwerk/kenwerk/internal/webui"
 )
 
@@ -80,12 +81,12 @@ func (s *Server) handleCSPReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		badBody(w)
+		badBody(w, err)
 		return
 	}
 	violations, ok := parseCSPReports(body)
 	if !ok {
-		badBody(w)
+		badBody(w, jsonfault.Unreadable())
 		return
 	}
 	for _, v := range violations {

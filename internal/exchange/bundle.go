@@ -249,7 +249,7 @@ func (s *Service) runBundle(ctx context.Context, j jobs.Job) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: run.createdBy, Meta: identity.RequestMeta{RequestID: "job-" + j.ID.String()}}
+	c := callerOf(run.createdBy, j)
 	report := &ExportReport{Drafts: []string{}, Failed: []string{}}
 	if err := s.buildBundle(ctx, c, &run, report); err != nil {
 		s.failExport(ctx, c, run, report, err)

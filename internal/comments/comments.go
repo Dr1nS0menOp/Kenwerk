@@ -340,13 +340,13 @@ func (s *Service) threadRoot(ctx context.Context, q db.Querier, c identity.Calle
 	return load(ctx, q, *root.ParentID)
 }
 
-// Create posts a comment or a reply.
+// Create posts a comment or a reply, and gives it as List does.
 func (s *Service) Create(ctx context.Context, c identity.Caller, pageID uuid.UUID, in NewComment) (Comment, error) {
 	body, raw, err := normalizeBody(in.Body)
 	if err != nil {
 		return Comment{}, err
 	}
-	var out row
+	var listed Comment
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		spaceID, err := s.checkMayComment(ctx, tx, c, pageID, body)
 		if err != nil {
@@ -362,11 +362,15 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, pageID uuid.UUI
 				return err
 			}
 		}
-		if out, err = s.insert(ctx, tx, newRow{spaceID: spaceID, pageID: pageID, parent: place.parent, author: c.UserID,
-			body: raw, anchor: place.anchor, editorsOnly: editorsOnly}); err != nil {
+		out, err := s.insert(ctx, tx, newRow{spaceID: spaceID, pageID: pageID, parent: place.parent, author: c.UserID,
+			body: raw, anchor: place.anchor, editorsOnly: editorsOnly})
+		if err != nil {
 			return err
 		}
 		if err := markSeen(ctx, tx, c.UserID, pageID); err != nil {
+			return err
+		}
+		if listed, err = s.asListed(ctx, tx, c, out); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "comment.created", out, map[string]any{"parent_id": place.parent, "editors_only": editorsOnly,
@@ -375,7 +379,7 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, pageID uuid.UUI
 	if err != nil {
 		return Comment{}, err
 	}
-	return out.Comment, nil
+	return listed, nil
 }
 
 // normalizeBody cleans the body of a comment, and gives it as a node and as JSON.
@@ -473,13 +477,14 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, n newRow) (row, error) 
 }
 
 // Edit changes a comment. Only its author or a space administrator may. A mention that
-// is new in this edit is told, and one that was already there is not.
+// is new in this edit is told, and one that was already there is not. The answer is the comment
+// as List gives it.
 func (s *Service) Edit(ctx context.Context, c identity.Caller, id uuid.UUID, rawBody json.RawMessage) (Comment, error) {
 	body, raw, err := normalizeBody(rawBody)
 	if err != nil {
 		return Comment{}, err
 	}
-	var out row
+	var listed Comment
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		v, err := s.editable(ctx, tx, c, id, body)
 		if err != nil {
@@ -492,7 +497,11 @@ func (s *Service) Edit(ctx context.Context, c identity.Caller, id uuid.UUID, raw
 		if _, err := tx.Exec(ctx, "UPDATE comments SET body = $2, edited_at = now(), edited_by = $3 WHERE id = $1", id, raw, c.UserID); err != nil {
 			return err
 		}
-		if out, err = load(ctx, tx, id); err != nil {
+		out, err := load(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if listed, err = s.asListed(ctx, tx, c, out); err != nil {
 			return err
 		}
 		return record(ctx, tx, c, "comment.edited", out, map[string]any{"mentions": added, "editors_only": v.EditorsOnly})
@@ -500,7 +509,7 @@ func (s *Service) Edit(ctx context.Context, c identity.Caller, id uuid.UUID, raw
 	if err != nil {
 		return Comment{}, err
 	}
-	return out.Comment, nil
+	return listed, nil
 }
 
 // editable loads a comment the caller may change to body: one they can see and that is not

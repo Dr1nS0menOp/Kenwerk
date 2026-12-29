@@ -171,8 +171,7 @@ func (s *Server) handleMyTemplateCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in templates.Input
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	t, err := s.deps.Templates.CreateDraft(r.Context(), s.caller(r), id, in)

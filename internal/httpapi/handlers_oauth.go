@@ -108,8 +108,7 @@ type consentDecisionBody struct {
 // handleConsentDecision carries out Connect or Cancel and answers where the browser goes.
 func (s *Server) handleConsentDecision(w http.ResponseWriter, r *http.Request) {
 	var in consentDecisionBody
-	if err := decodeJSON(w, r, maxConsentBody, &in); err != nil {
-		badBody(w)
+	if !readJSON(w, r, maxConsentBody, &in) {
 		return
 	}
 	who, err := s.consentPerson(r)
@@ -164,8 +163,7 @@ type assistantClientBody struct {
 
 func (s *Server) handleAddAssistantClient(w http.ResponseWriter, r *http.Request) {
 	var in assistantClientBody
-	if err := decodeJSON(w, r, maxClientBody, &in); err != nil {
-		badBody(w)
+	if !readJSON(w, r, maxClientBody, &in) {
 		return
 	}
 	c, err := s.deps.Assistants.RegisterClient(r.Context(), s.caller(r),

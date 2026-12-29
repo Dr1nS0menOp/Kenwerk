@@ -68,8 +68,7 @@ func (s *Server) handleRoleCreate(w http.ResponseWriter, r *http.Request) {
 		Scope string `json:"scope"`
 		permissions.RoleInput
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	role, err := s.deps.Permissions.CreateRole(r.Context(), s.caller(r), in.Scope, in.RoleInput)
@@ -89,8 +88,7 @@ func (s *Server) handleRoleUpdate(w http.ResponseWriter, r *http.Request) {
 		permissions.RoleInput
 		Confirm bool `json:"confirm"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	role, err := s.deps.Permissions.UpdateRole(r.Context(), s.caller(r), id, in.RoleInput, in.Confirm)
@@ -109,8 +107,7 @@ func (s *Server) handleRolePreview(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Permissions []string `json:"permissions"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	impact, err := s.deps.Permissions.PreviewRole(r.Context(), s.caller(r), id, in.Permissions)
@@ -159,8 +156,7 @@ func (s *Server) handleInstanceAssignments(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleInstanceAssign(w http.ResponseWriter, r *http.Request) {
 	var in assignmentBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Permissions.SetInstanceRoles(r.Context(), s.caller(r), in.Subject, in.Roles); err != nil {
@@ -193,8 +189,7 @@ func (s *Server) handleSpaceAssign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in assignmentBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Permissions.SetSpaceRoles(r.Context(), s.caller(r), id, in.Subject, in.Roles); err != nil {
@@ -210,8 +205,7 @@ func (s *Server) handleSpaceAssignPreview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var in assignmentBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	preview, err := s.deps.Permissions.PreviewSpaceRoles(r.Context(), s.caller(r), id, in.Subject, in.Roles)

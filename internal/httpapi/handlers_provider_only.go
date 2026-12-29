@@ -11,6 +11,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 	"github.com/kenwerk/kenwerk/internal/settings"
 	"github.com/kenwerk/kenwerk/internal/sso"
 )
@@ -104,12 +105,12 @@ func (s *Server) handleBackchannelLogout(w http.ResponseWriter, r *http.Request)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutTokenBytes)
 	if err := r.ParseForm(); err != nil {
-		badBody(w)
+		badBody(w, err)
 		return
 	}
 	raw := r.PostForm.Get(logoutTokenField)
 	if raw == "" {
-		badBody(w)
+		badBody(w, jsonfault.Missing(logoutTokenField))
 		return
 	}
 	_, err := p.Logout(r.Context(), raw, meta)

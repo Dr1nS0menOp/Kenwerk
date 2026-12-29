@@ -228,7 +228,7 @@ func (s *Service) StartContent(ctx context.Context, c identity.Caller, spaceID u
 			return err
 		}
 		var err error
-		if job, err = s.jobs.Enqueue(ctx, tx, jobContent, contentJob{SpaceID: spaceID, Action: a}, c.UserID); err != nil {
+		if job, err = s.jobs.EnqueueFor(ctx, tx, jobContent, contentJob{SpaceID: spaceID, Action: a}, c); err != nil {
 			return err
 		}
 		return recordSpace(ctx, tx, c, spaceID, "space.content_action", map[string]any{"action": a.Action, "pages": len(a.PageIDs)})
@@ -272,7 +272,7 @@ func (s *Service) runContentJob(ctx context.Context, j jobs.Job) (any, error) {
 	if err := json.Unmarshal(j.Payload, &in); err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: j.CreatedBy}
+	c := j.Caller()
 	out := ContentResult{Failed: []BulkFailure{}}
 	for _, id := range in.Action.PageIDs {
 		if err := s.applyContent(ctx, c, id, in.Action); err != nil {
@@ -308,7 +308,7 @@ func (s *Service) StartCopy(ctx context.Context, c identity.Caller, id uuid.UUID
 	var job uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		job, err = s.jobs.Enqueue(ctx, tx, jobCopy, copyJob{PageID: id, Input: in}, c.UserID)
+		job, err = s.jobs.EnqueueFor(ctx, tx, jobCopy, copyJob{PageID: id, Input: in}, c)
 		return err
 	})
 	return job, err
@@ -329,7 +329,7 @@ func (s *Service) runCopyJob(ctx context.Context, j jobs.Job) (any, error) {
 	if err := json.Unmarshal(j.Payload, &in); err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: j.CreatedBy}
+	c := j.Caller()
 	top := in.Input
 	top.IncludeChildren = false
 	p, err := s.Copy(ctx, c, in.PageID, top)

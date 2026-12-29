@@ -185,7 +185,7 @@ func (s *Service) Reactions(ctx context.Context, c identity.Caller, kind string,
 	if !enabled {
 		return []ReactionCount{}, nil
 	}
-	got, err := s.counts(ctx, c.UserID, kind, []uuid.UUID{id})
+	got, err := counts(ctx, s.pool, c.UserID, kind, []uuid.UUID{id})
 	if err != nil {
 		return nil, err
 	}
@@ -195,8 +195,8 @@ func (s *Service) Reactions(ctx context.Context, c identity.Caller, kind string,
 	return []ReactionCount{}, nil
 }
 
-func (s *Service) counts(ctx context.Context, user uuid.UUID, kind string, targets []uuid.UUID) (map[uuid.UUID][]ReactionCount, error) {
-	rows, err := s.pool.Query(ctx, `SELECT target_id, emoji, count(*), bool_or(user_id = $3)
+func counts(ctx context.Context, q db.Querier, user uuid.UUID, kind string, targets []uuid.UUID) (map[uuid.UUID][]ReactionCount, error) {
+	rows, err := q.Query(ctx, `SELECT target_id, emoji, count(*), bool_or(user_id = $3)
 		FROM reactions WHERE target_type = $1 AND target_id = ANY($2)
 		GROUP BY target_id, emoji ORDER BY target_id, min(created_at)`, kind, targets, user)
 	if err != nil {
@@ -216,25 +216,25 @@ func (s *Service) counts(ctx context.Context, user uuid.UUID, kind string, targe
 }
 
 // addReactions fills in the counters of a whole page of comments at once.
-func (s *Service) addReactions(ctx context.Context, c identity.Caller, p *Page) error {
+func (s *Service) addReactions(ctx context.Context, q db.Querier, c identity.Caller, p *Page) error {
 	pageID, targets := reactionTargets(p.Threads, p.Inline)
 	if len(targets) == 0 {
 		return nil
 	}
-	spaceID, err := s.spaceOf(ctx, s.pool, pageID)
+	spaceID, err := s.spaceOf(ctx, q, pageID)
 	if err != nil {
 		return err
 	}
-	enabled, err := s.reactionsOn(ctx, s.pool, spaceID)
+	enabled, err := s.reactionsOn(ctx, q, spaceID)
 	if err != nil || !enabled {
 		return err
 	}
-	counts, err := s.counts(ctx, c.UserID, TargetComment, targets)
+	found, err := counts(ctx, q, c.UserID, TargetComment, targets)
 	if err != nil {
 		return err
 	}
-	fillReactions(p.Threads, counts)
-	fillReactions(p.Inline, counts)
+	fillReactions(p.Threads, found)
+	fillReactions(p.Inline, found)
 	return nil
 }
 

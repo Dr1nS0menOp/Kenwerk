@@ -184,7 +184,7 @@ func (s *Service) Resume(ctx context.Context, c identity.Caller, spaceID, runID 
 			actor_type = $3, heartbeat_at = NULL WHERE id = $1`, runID, c.UserID, actorUser); err != nil {
 			return err
 		}
-		if _, err := s.jobs.Enqueue(ctx, tx, JobKindRun, runPayload{RunID: runID}, c.UserID); err != nil {
+		if _, err := s.jobs.EnqueueFor(ctx, tx, JobKindRun, runPayload{RunID: runID}, c); err != nil {
 			return err
 		}
 		_, err = audit.Record(ctx, tx, c.Event("release.resumed", "release_run", runID.String(), p.Draft.String(), map[string]any{"pair_id": p.ID}))

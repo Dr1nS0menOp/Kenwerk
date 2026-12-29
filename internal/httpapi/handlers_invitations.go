@@ -17,8 +17,7 @@ func (s *Server) handleInvitationAsk(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 		Note  string `json:"note"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	request, err := s.deps.Sharing.AskInvitation(r.Context(), s.caller(r), id, sharing.InvitationAsk{Email: in.Email, Note: in.Note})
@@ -75,8 +74,7 @@ func answerReason(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return "", false
 	}
 	return in.Reason, true

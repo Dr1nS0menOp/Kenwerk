@@ -45,8 +45,7 @@ func (s *Server) handleMailServerSet(w http.ResponseWriter, r *http.Request) {
 		mail.ServerChange
 		Code string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Mail.Changeable(); err != nil {

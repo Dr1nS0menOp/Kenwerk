@@ -391,6 +391,8 @@ type auditEventJSON struct {
 	Seq    int64 `json:"seq"`
 	Sealed bool  `json:"sealed"`
 	audit.Event
+	// ViaName is the name of the app or API token the event came through, if it has one.
+	ViaName string `json:"via_name,omitempty"`
 }
 
 func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
@@ -412,9 +414,14 @@ func (s *Server) handleAuditList(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	names, err := identity.ViaNamesOf(r.Context(), s.deps.Pool, events)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	out := make([]auditEventJSON, 0, len(events))
 	for _, e := range events {
-		out = append(out, auditEventJSON{Seq: e.Seq, Sealed: e.Sealed, Event: e.Event})
+		out = append(out, auditEventJSON{Seq: e.Seq, Sealed: e.Sealed, Event: e.Event, ViaName: names.ForAdministrator(e.Via)})
 	}
 	// The next page starts below the last event of this one. A full page that ends on a
 	// waiting event has no position yet; it is sealed within seconds, so asking again then

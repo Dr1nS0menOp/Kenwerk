@@ -288,7 +288,7 @@ func (s *Service) Start(ctx context.Context, c identity.Caller, spaceID uuid.UUI
 		if _, _, err := s.startable(ctx, tx, spaceID); err != nil {
 			return err
 		}
-		id, err := s.jobs.Enqueue(ctx, tx, JobKindStart, startPayload{SpaceID: spaceID, Key: in.Key, Name: in.Name}, c.UserID)
+		id, err := s.jobs.EnqueueFor(ctx, tx, JobKindStart, startPayload{SpaceID: spaceID, Key: in.Key, Name: in.Name}, c)
 		if err != nil {
 			return err
 		}
@@ -306,7 +306,7 @@ func (s *Service) startJob(ctx context.Context, j jobs.Job) (any, error) {
 	if err := json.Unmarshal(j.Payload, &in); err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: j.CreatedBy, Meta: identity.RequestMeta{RequestID: "job-" + j.ID.String()}}
+	c := j.Caller()
 	var out StartResult
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error

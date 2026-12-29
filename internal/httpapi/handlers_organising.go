@@ -94,11 +94,7 @@ func (s *Server) registerOrganisingRoutes() {
 
 // body reads a small JSON body into v, and answers for itself when it is bad.
 func body[T any](w http.ResponseWriter, r *http.Request, v *T) bool {
-	if decodeJSON(w, r, maxSmallBody, v) != nil {
-		badBody(w)
-		return false
-	}
-	return true
+	return readJSON(w, r, maxSmallBody, v)
 }
 
 func optionalUUID(w http.ResponseWriter, value string) (*uuid.UUID, bool) {
@@ -571,8 +567,7 @@ func (s *Server) handleMarkdownDocument(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		Markdown string `json:"markdown"`
 	}
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	if len(in.Markdown) > maxPastedMarkdown {

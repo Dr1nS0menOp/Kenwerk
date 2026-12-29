@@ -7,9 +7,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 )
 
 type errorBody struct {
@@ -48,28 +50,35 @@ func writeExpected(w http.ResponseWriter, status int, e *apperr.Error) {
 	writeJSON(w, status, b)
 }
 
-var (
-	errBadJSON = errors.New("invalid JSON body")
-	// errBodyTooLarge is a body past the limit of its route, which a client may answer by sending less.
-	errBodyTooLarge = errors.New("JSON body too large")
-)
+// errBodyTooLarge is a body past the limit of its route, which a client may answer by sending less.
+var errBodyTooLarge = errors.New("JSON body too large")
 
-// decodeJSON reads exactly one JSON object with known fields only.
-func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) error {
+// requireJSON refuses a body that does not say it is JSON.
+func requireJSON(r *http.Request) error {
 	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-		return errBadJSON
+		return jsonfault.Refuse("Send the body as JSON, with the header Content-Type: application/json.")
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	return nil
+}
+
+// decodeJSON reads exactly one JSON object with known fields only. Its error is errBodyTooLarge, or
+// says what is wrong with the body in words for the client; badBody answers either.
+func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) error {
+	if err := requireJSON(r); err != nil {
+		return err
+	}
+	var seen firstBytes
+	dec := json.NewDecoder(io.TeeReader(http.MaxBytesReader(w, r.Body, maxBytes), &seen))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return errBodyTooLarge
 		}
-		return errBadJSON
+		return jsonfault.Explain(seen.kept.Bytes(), err, reflect.TypeOf(dst).Elem())
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return errBadJSON
+		return jsonfault.MoreThanOne()
 	}
 	return nil
 }
