@@ -58,11 +58,12 @@ func (s *Service) CheckOpensWith(ctx context.Context, raw, document string) erro
 func (s *Service) CheckOpen(ctx context.Context, document string) error {
 	id, version := document, 0
 	if name, number, older := strings.Cut(document, "-v"); older {
-		parsed, err := strconv.Atoi(number)
+		// The database counts versions in 32 bits, so there is none with a larger number.
+		parsed, err := strconv.ParseInt(number, 10, 32)
 		if err != nil {
 			return ErrNotOpen
 		}
-		id, version = name, parsed
+		id, version = name, int(parsed)
 	}
 	fileID, err := uuid.Parse(id)
 	if err != nil {
