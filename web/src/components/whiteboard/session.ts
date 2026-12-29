@@ -106,6 +106,8 @@ export interface BoardState {
 
 export interface BoardListener {
   onState: (state: BoardState) => void;
+  /** The server stored exactly this drawing. A newer one may already be there. */
+  onStored: (drawing: string) => void;
   /** Everything the frame showed is stored, so its Exit need not ask. */
   onAllStored: () => void;
   /** Nobody drew for a while and the session is about to end: the editor may still hold words. */
@@ -395,13 +397,15 @@ export class BoardSession {
     const token = this.token;
     // Never the same number for two drawings, also when nobody knows what became of the first.
     const number = ++this.number;
+    const drawing = this.drawing;
     this.unsentSince = null;
     this.show({ saving: { kind: 'saving' } });
     try {
-      const save = { token, number, diagram: this.drawing };
+      const save = { token, number, diagram: drawing };
       const answer = await withinLimit((limit) => this.server.save(save, limit));
       // An answer to the lock before this one tells nothing of the board as it is now.
       if (token === this.token) this.savedAt = answer.saved_at;
+      this.listener.onStored(drawing);
       this.markStored(revision, answer.pictures);
       return 'settled';
     } catch (error) {

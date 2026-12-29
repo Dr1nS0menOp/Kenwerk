@@ -2146,6 +2146,14 @@ mutate_web "a save between the time and the drawing goes unseen" src/components/
   's.replace("const info = await", "const drawing = await api.text(`/whiteboards/${id}/diagram`);\n  const info = await").replace("drawing: await api.text(`/whiteboards/${id}/diagram`)", "drawing")' src/components/whiteboard/board-reading.test.tsx
 mutate_web "a drawing screen left open keeps a login alive" src/components/whiteboard/board-server.ts \
   's.replace(", { background: true }", "")' src/components/whiteboard/board-server.test.ts
+mutate_web "a call about a board goes out for the next person" src/components/whiteboard/board-server.ts \
+  's.replace("if (requestPerson() !== person) throw otherPerson();", "")' src/components/whiteboard/board-server.test.ts
+mutate_web "a call about a board that waited fails as a lost connection" src/components/whiteboard/board-server.ts \
+  's.replace("throw requestPerson() === person ? error : otherPerson();", "throw error;")' src/components/whiteboard/board-server.test.ts
+mutate_web "a board is let go before its last save is answered" src/components/whiteboard/board-server.ts \
+  's.replace("release: (token) => inTurn(person, id, ", "release: (token) => asPerson(person, ")' src/components/whiteboard/board-server.test.ts
+mutate_web "a newer drawing than the one sent is told as stored" src/components/whiteboard/session.ts \
+  's.replace("this.listener.onStored(drawing);", "this.listener.onStored(this.drawing);")' src/components/whiteboard/session.test.ts
 mutate_web "the unsaved drawing of someone else is offered" src/components/whiteboard/board-copy.ts \
   's.replace("unsavedKey(person, ", "unsavedKey(\x27\x27, ")' src/components/whiteboard/board-copy.test.ts
 mutate "a page's answer carries the whole drawing of a whiteboard" internal/httpapi/handlers_content.go \
