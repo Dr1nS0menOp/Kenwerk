@@ -140,7 +140,8 @@ CREATE OR REPLACE FUNCTION search_excerpt(t text, words tsquery, finder text) RE
               FROM (SELECT ts_headline('simple', t, words,
                 'StartSel=[[[, StopSel=]]], MaxFragments=2, MaxWords=25, MinWords=8, FragmentDelimiter=" … "') AS marked) h) f);
 
--- In the order in which a save writes the three tables, so the two cannot wait for each other.
+-- In the order in which a save writes the three tables, so those two cannot wait for each other. A search
+-- reads them in another order: when PostgreSQL ends the migration for it, that runs again.
 ALTER TABLE search_pages ADD COLUMN IF NOT EXISTS other_words tsvector;
 ALTER TABLE search_documents ADD COLUMN IF NOT EXISTS other_words tsvector;
 ALTER TABLE search_working ADD COLUMN IF NOT EXISTS other_words tsvector;
