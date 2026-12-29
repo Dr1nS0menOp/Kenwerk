@@ -103,3 +103,21 @@ func TestAPageResourceSaysWhatItsMarkdownLeavesOut(t *testing.T) {
 		t.Fatalf("%v %+v", err, got)
 	}
 }
+
+// aListInACell is a page whose table holds a list, which Markdown cannot show in a cell.
+func aListInACell(Request) Response {
+	return jsonAnswer(200, `{"id":"`+pageID1+`","title":"Home","current_version":3,"document":{"type":"doc","content":[{"type":"table","content":[
+		{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"bulletList","content":[{"type":"listItem","content":[
+			{"type":"paragraph","content":[{"type":"text","text":"one"}]}]}]}]}]}]}]}}`)
+}
+
+func TestAListInACellIsNamedWhenItIsReadAndWhenItIsLost(t *testing.T) {
+	read := toolAnswer(t, &fakeAPI{answer: aListInACell}, "get_page", map[string]any{"page_id": pageID1})
+	if left := listOf(read["not_in_markdown"]); !strings.Contains(left, "in table cells: 1") {
+		t.Errorf("left out: %s", left)
+	}
+	written := toolAnswer(t, &fakeAPI{answer: aListInACell}, "update_page", map[string]any{"page_id": pageID1, "base_version": 3, "markdown": read["markdown"]})
+	if lost := listOf(written["warnings"]); !strings.Contains(lost, "in table cells: 1 before, 0 now") {
+		t.Errorf("warnings: %s", lost)
+	}
+}

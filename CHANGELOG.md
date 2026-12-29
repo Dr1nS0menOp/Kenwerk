@@ -7,8 +7,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ### Fixed: Markdown keeps values in their column and says what it cannot hold (wave FX56)
 - In a table with merged cells, an assistant and an export saw values under the wrong column. Each value now stays in its own place. An export leaves the other places of a merged cell empty; an assistant sees `{merged left}` or `{merged up}` there, and the cells stay merged when it writes the page back
 - A footnote of one word or one address lost its text when Markdown was read. The text of every footnote is now kept, as a paragraph after its mark
-- An assistant is told what a page holds that Markdown cannot show, and what a change of the page took away. A pasted text and a comment say what could not be kept
+- An assistant is told what a page holds that Markdown cannot show, and what a change of the page took away, also a list or a heading inside a table cell. `POST /api/v1/markdown/document`, which turns pasted text into blocks, answers what it could not keep as `warnings`; the editor does not show them yet
 - A line break, a list or code in a table cell no longer breaks the row, and backslashes and `&amp;` in Markdown no longer end up in the text
+- An image or a file in a table cell keeps its place when an assistant reads and writes the page, and brackets typed as `[[so]]` stay text after an export and an import
+- Markdown with more than 100,000 table cells, or more than 100 levels of lists and quotes inside each other, is kept as plain text, with a warning
 - Upgrade impact: none. Files exported before are read as before
 
 ### Public sites and links are checked again when they are stored (wave FX47)

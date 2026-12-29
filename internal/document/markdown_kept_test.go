@@ -60,13 +60,13 @@ func TestAFootnoteKeepsItsText(t *testing.T) {
 // What a character means in Markdown is taken away with a backslash or an entity. Both belong to
 // the notation and not to the text, or each time a page is read and written adds one more.
 func TestEscapedTextComesBackAsItWas(t *testing.T) {
-	for _, words := range []string{"a_b * [c] <d> `e` ~f~", `C:\temp\new`, "Fish & chips &amp; &lt;b&gt; &#38;", `\`, "1 < 2 && 3 > 2", "[^1]: note", "&nosuch;"} {
+	for _, words := range []string{"a_b * [c] <d> `e` ~f~", `C:\temp\new`, "Fish & chips &amp; &lt;b&gt; &#38;", `\`, "1 < 2 && 3 > 2", "[^1]: note", "&nosuch;", "&copyright;"} {
 		first := normalized(t, `{"type":"paragraph","content":[{"type":"text","text":`+quoted(t, words)+`}]}`)
 		if markdown, again, _ := readBack(t, first); BlockText(again) != words {
 			t.Errorf("%q came back as %q through %q", words, BlockText(again), markdown)
 		}
 	}
-	for source, want := range map[string]string{`a\_b`: "a_b", "Fish &amp; chips": "Fish & chips", `\&amp;`: "&amp;", `C:\temp`: `C:\temp`, "&copy;": "\u00a9", "`a\\_b &amp;`": `a\_b &amp;`} {
+	for source, want := range map[string]string{`a\_b`: "a_b", "Fish &amp; chips": "Fish & chips", `\&amp;`: "&amp;", `C:\temp`: `C:\temp`, "&copy;": "\u00a9", "&copyright;": "&copyright;", "&semi;&#59;": ";;", "`a\\_b &amp;`": `a\_b &amp;`} {
 		if n, _ := FromMarkdown([]byte(source), nil); BlockText(n) != want {
 			t.Errorf("%q was read as %q, want %q", source, BlockText(n), want)
 		}
@@ -85,6 +85,16 @@ func TestAParagraphStaysAParagraph(t *testing.T) {
 	plain := normalized(t, `{"type":"paragraph","content":[{"type":"text","text":"#1 is -5 (1.5) + 2 > 3"}]}`)
 	if got := ToMarkdown(plain, nil); got != "#1 is -5 (1.5) + 2 > 3\n" {
 		t.Errorf("words that start nothing were changed: %q", got)
+	}
+}
+
+// A line break after a backslash is a line break, and lines that look like the start of a table are text.
+func TestLinesOfAParagraphStayItsLines(t *testing.T) {
+	for _, lines := range [][2]string{{`C:\`, "next"}, {"a | b", "--- | ---"}, {"| a |", "| :-: |"}, {"a", ":--"}, {"a|b", "-|-"}} {
+		first := normalized(t, `{"type":"paragraph","content":[{"type":"text","text":`+quoted(t, lines[0])+`},{"type":"hardBreak"},{"type":"text","text":`+quoted(t, lines[1])+`}]}`)
+		if markdown, again, _ := readBack(t, first); asJSON(t, again) != asJSON(t, first) {
+			t.Errorf("%q was written as %q and became %s", lines, markdown, asJSON(t, again))
+		}
 	}
 }
 
@@ -112,6 +122,7 @@ func TestWhatIsLeftOutOfMarkdownIsReported(t *testing.T) {
 		"columns that line up":         {"| A |\n| ---: |\n| 1 |\n", "line up"},
 		"words after the language":     {"```go title=\"main.go\"\nx\n```\n", "after the language"},
 		"a definition that is used":    {"See [plan].\n\n[plan]: https://example.com\n", ""},
+		"a definition given twice":     {"See [plan].\n\n[plan]: https://example.com\n[plan]: https://example.org\n", "more than once"},
 		"a definition with other case": {"See [the plan][PLAN].\n\n[Plan]: https://example.com\n", ""},
 	} {
 		_, warnings := FromMarkdown([]byte(test.source), nil)

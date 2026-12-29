@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -516,66 +515,22 @@ func (m *importer) pageLink(folder, dest string) (string, bool) {
 	return href, true
 }
 
-var wikiLink = regexp.MustCompile(`\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]`)
-
-// wikiLinks turns [[Page]] and [[Page|text]] into links, by title within the import.
-func (m *importer) wikiLinks(n *document.Node) {
-	var out []document.Node
-	for _, c := range n.Content {
-		if c.Type != document.TypeText || !strings.Contains(c.Text, "[[") {
-			m.wikiLinks(&c)
-			out = append(out, c)
-			continue
-		}
-		out = append(out, m.splitWiki(c)...)
-	}
-	n.Content = out
-}
-
-func (m *importer) splitWiki(c document.Node) []document.Node {
-	var out []document.Node
-	rest := c.Text
-	for {
-		loc := wikiLink.FindStringSubmatchIndex(rest)
-		if loc == nil {
-			break
-		}
-		title := strings.TrimSpace(rest[loc[2]:loc[3]])
-		words := title
-		if loc[4] >= 0 {
-			words = strings.TrimSpace(rest[loc[4]:loc[5]])
-		}
-		id, ok := m.byTitle[strings.ToLower(title)]
-		if !ok {
-			m.pending = true
-		}
-		if before := rest[:loc[0]]; before != "" {
-			out = append(out, document.Node{Type: document.TypeText, Text: before, Marks: c.Marks})
-		}
-		link := document.Node{Type: document.TypeText, Text: words, Marks: c.Marks}
-		if ok {
-			link.Marks = append(append([]document.Mark{}, c.Marks...), document.Mark{Type: document.MarkLink,
-				Attrs: map[string]any{"href": "/pages/" + id.String()}})
-		}
-		out = append(out, link)
-		rest = rest[loc[1]:]
-	}
-	if rest != "" {
-		out = append(out, document.Node{Type: document.TypeText, Text: rest, Marks: c.Marks})
-	}
-	return out
-}
-
 func convertMarkdown(ctx context.Context, m *importer, pageID uuid.UUID, key string, data []byte) (converted, error) {
 	folder := path.Dir(key)
 	front, body, warnings := splitFrontMatter(data)
 	resolve := func(dest string) (uuid.UUID, bool) { return m.attachment(ctx, pageID, folder, dest) }
 	links := func(dest string) (string, bool) { return m.pageLink(folder, dest) }
-	doc, more := document.FromMarkdownLinked(body, resolve, links)
+	unknown := false
+	titles := func(title string) (string, bool) {
+		id, ok := m.byTitle[strings.ToLower(title)]
+		unknown = unknown || !ok
+		return "/pages/" + id.String(), ok
+	}
+	doc, more := document.FromMarkdownLinked(body, resolve, document.Links{Page: links, Title: titles})
 	if m.pending {
 		more = nil // the second pass says what is true
 	}
-	m.wikiLinks(&doc)
+	m.pending = m.pending || unknown // that title may be of a page that comes later
 	return converted{doc: doc, title: front.title, labels: front.labels, stage: front.status, warnings: append(warnings, more...)}, nil
 }
 
