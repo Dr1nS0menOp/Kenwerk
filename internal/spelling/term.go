@@ -48,7 +48,7 @@ type Ask struct {
 	more bool
 }
 
-// Term writes a word for to_tsquery against the words of search_vector (migration 0146). Letters,
+// Term writes a word for to_tsquery against the words of search_vector (migration 0151). Letters,
 // digits and marks are all that a word holds, so nothing typed can act as query syntax.
 func Term(word string, ask Ask) string { return strings.Join(parts(word, ask), followedBy) }
 
