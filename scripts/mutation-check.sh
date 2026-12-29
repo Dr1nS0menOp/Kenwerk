@@ -1393,7 +1393,7 @@ mutate "a token needs an administration scope to run any import" internal/httpap
 mutate "a token runs a backup whatever it holds" internal/httpapi/handlers_exchange.go \
   's.replace("if !p.ViaToken || p.Holds(scopeAdminContentWrite) {", "if true {")' $app -run TestATokenWithoutAnAdministrationScopeNeitherSetsNorRunsTheChoicesOfAConfluenceImport
 mutate "a body past the limit is answered as invalid" internal/httpapi/json.go \
-  's.replace("return errBodyTooLarge", "return errBadJSON")' $app -run TestAMappingPastTheBodyLimitIsTooLargeNotInvalid
+  's.replace("return errBodyTooLarge", "return jsonfault.Unreadable()")' $app -run TestAMappingPastTheBodyLimitIsTooLargeNotInvalid
 # Wave CI1c (spec 119, D40 to D45): the lists never reach beyond their space or show more than the
 # macro asked for, and counting a report again costs the import nothing.
 mutate "a list of labels reaches beyond its space" internal/exchange/confluence_reports.go \
