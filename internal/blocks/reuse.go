@@ -207,7 +207,8 @@ func (r reader) expand(ctx context.Context, in document.Include, seen map[uuid.U
 		return messageBlock(why), &Row{ID: in.Page}, nil
 	}
 	if !r.left.takePage() {
-		return messageBlock("More pages are shown here than one answer holds."), &Row{ID: in.Page}, nil
+		words, err := r.left.leaveOut("More pages are shown here than one answer holds.")
+		return words, &Row{ID: in.Page}, err
 	}
 	if ok, err := r.visible(ctx, in.Page); !ok {
 		return nil, nil, err
@@ -240,8 +241,8 @@ func (r reader) textOf(ctx context.Context, in document.Include) ([]document.Nod
 		return nil, nil, err
 	}
 	if raw == nil {
-		r.left.past = true
-		return messageBlock("The pages shown here hold more text than one answer reads."), source, nil
+		words, err := r.left.leaveOut("The pages shown here hold more text than one answer reads.")
+		return words, source, err
 	}
 	r.left.takeDocument(len(raw))
 	doc, err := document.Parse(raw)

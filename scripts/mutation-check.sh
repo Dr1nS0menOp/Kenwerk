@@ -1899,7 +1899,9 @@ mutate "update_page does not say what the page lost" internal/mcp/markdown.go \
 mutate "get_page does not say what its Markdown leaves out" internal/mcp/catalogue_pages.go \
   's.replace("withList(answer, notInMarkdown, leftOut)", "withList(answer, notInMarkdown, leftOut[:0])")' ./internal/mcp -run '^TestAPageSaysWhatItsMarkdownLeavesOut$'
 mutate "code in the language of a live block becomes one" internal/document/live_blocks.go \
-  's.replace("return Node{Type: TypeCodeBlock, Content: n.Content}", "return n")' ./internal/document -run '^TestCodeAPersonWroteDoesNotBecomeALiveBlock$'
+  's.replace("if n.Attrs[\"language\"] == LiveBlockLanguage {", "if false {")' ./internal/document -run '^TestCodeAPersonWroteDoesNotBecomeALiveBlock$'
+mutate "a code block in a cell becomes a live block" internal/document/live_blocks.go \
+  's.replace("if !inCell || len(n.Content) == 0 {", "if !inCell || len(n.Content) >= 0 {")' ./internal/document -run '^TestACodeBlockInACellDoesNotBecomeALiveBlock$'
 mutate "an assistant adds a button that starts a rule" internal/document/live_blocks.go \
   's.replace("!slices.Contains(r.rules, ruleOf(block)) {", "!slices.Contains(r.rules, ruleOf(block)) \x26\x26 false {")' ./internal/document -run '^TestOnlyAButtonThePageHadComesBack$'
 mutate "a live block of a page answers without its scope" internal/blocks/on_page.go \
@@ -1931,7 +1933,7 @@ mutate "the texts of included pages have no limit together" internal/blocks/budg
 mutate "an included page of any size is read" internal/blocks/reuse.go \
   's.replace("octet_length(v.document::text) <= $2::bigint", "octet_length(v.document::text) <= abs($2::bigint) * 1000000")' $app -run '^TestTheTextsOfIncludedPagesAreBoundedTogether$'
 mutate "a block asked for by itself has no limit" internal/blocks/blocks.go \
-  's.replace("if err == nil \x26\x26 in.left.past {", "if false {")' $app -run '^TestABlockThatShowsTooMuchOfOtherPagesIsRefused$'
+  's.replace("memory: requestMemory, whole: true}", "memory: requestMemory}")' $app -run '^TestABlockThatShowsTooMuchOfOtherPagesIsRefused$'
 mutate "every live block of a page is named" internal/blocks/on_page.go \
   's.replace("found[:min(len(found), pageBlocks)]", "found")' $app -run '^TestBlockAnswersNameTheFirstBlocksAndPeople$'
 mutate "a long list of people is looked up whole" internal/blocks/on_page.go \
