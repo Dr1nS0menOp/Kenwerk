@@ -104,6 +104,8 @@ Each search stays within its query budget of 20 (`TestTheMainScreensStayWithinTh
 
 Measured on the real-data dump (60,385 pages, a tenth under control), each the median of seven through the whole application, for a reader of the largest space; the numbers are in the report of this wave (`docs/reports/2026-11-15-wave-sr1.md`). `TestSearchOnRealData` holds each search under 100 ms there: run it with `REALDATA_PACKAGE=./internal/app/ REALDATA_RUN=SearchOnRealData bash scripts/stress/real-data.sh <dump>`.
 
+Wave FX55 adds no statement to a search that fills its page from the words as typed, and at most one to one that does not. `TestSearchCostOnGeneratedPages` lays the previous release and this one side by side on generated pages; the numbers and how it was measured are in the [report](../reports/2026-12-28-wave-fx55.md). Three things cost more than before, and a change to them is measured first: a name or text with accents takes about 0.1 ms per name and 3 ms per page to write; a list that no index helps (the users of the administration, the filter of the page tree) folds every name; and a search that marks another spelling reads the text of the shown pages once more.
+
 ## Decided on the product owner's behalf on 2026-11-15, may be overruled
 
 - **D1. The scope of SR1:** the rebuilt results screen and box as NAV-156, NAV-175 and NAV-177 describe them, the two search lines that were partly built (ORG-015, ORG-017), and the leak paths above. Where the box stands in the top bar (NAV-090, NAV-093) is the frame's wave, SC1; the box stays one component it can place.
