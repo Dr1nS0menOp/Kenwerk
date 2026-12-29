@@ -16,7 +16,7 @@ func markdownArg(about string) arg {
 
 const (
 	aboutLive    = "A live block, such as a report or a list of pages, stands in the text as a kenwerk-block code block with its kind and settings: leave it as it is to keep the block. "
-	aboutShown   = "live_blocks, with the first part, gives what each of them shows you now, in the order of the text, or why it does not; that is no part of the text, so do not write it into the page. "
+	aboutShown   = "live_blocks, with the first part, gives what each of them shows you now, in the order of the text, or why it does not; live_blocks_left_out counts those after the first 200. That is no part of the text, so do not write it into the page. "
 	aboutMerged  = "In a table, {merged left} and {merged up} stand in the places a merged cell covers: its value is in the first cell without such a mark to the left or above. "
 	aboutLeftOut = "When not_in_markdown is there, it counts what the page holds and the Markdown does not; writing the text back would remove that."
 )
@@ -122,7 +122,7 @@ func runGetPage(ctx context.Context, s *session, a args) (any, error) {
 	}
 	answer := map[string]any{"page": page, "part": part, "parts": len(all), "markdown": all[part-1]}
 	if live && part == 1 {
-		answer["live_blocks"] = liveBlocks(ctx, s, "/api/v1/pages/"+url.PathEscape(page.ID))
+		addLiveBlocks(ctx, s, "/api/v1/pages/"+url.PathEscape(page.ID), answer)
 	}
 	return withList(answer, notInMarkdown, leftOut), nil
 }
@@ -182,19 +182,20 @@ func runReadWhiteboard(ctx context.Context, s *session, a args) (any, error) {
 	return map[string]any{"text": words, "diagram": string(file.Body)}, nil
 }
 
-// publish stores Markdown as the next version of a page, and answers what the page lost by it.
-func publish(ctx context.Context, s *session, before pageFacts, body map[string]any, markdown string) (any, error) {
-	doc, warnings, err := pageDocumentOf(markdown, before)
+// pageText is the text of the next version of a page, with what was lost in reading it.
+type pageText struct {
+	document json.RawMessage
+	warnings []string
+}
+
+// publish stores the next version of a page, and answers what the page lost by it.
+func (t pageText) publish(ctx context.Context, s *session, id string, body map[string]any) (any, error) {
+	body["document"] = t.document
+	page, err := s.send(ctx, "POST", "/api/v1/pages/"+url.PathEscape(id)+"/publish", body)
 	if err != nil {
 		return nil, err
 	}
-	body["document"] = doc
-	id := url.PathEscape(before.ID)
-	page, err := s.send(ctx, "POST", "/api/v1/pages/"+id+"/publish", body)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"page": page, "warnings": warnings}, nil
+	return map[string]any{"page": page, "warnings": t.warnings}, nil
 }
 
 // The kinds of item create_page makes (spec 127, D6). The server publishes a folder, a link entry
@@ -265,7 +266,9 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	if err := checkCreateArgs(kind, a); err != nil {
 		return nil, err
 	}
-	if err := checkPageMarkdown(a.text("markdown")); err != nil {
+	// Read before the page is made: a text it cannot hold would leave an empty page behind.
+	text, err := newPageText(a.text("markdown"))
+	if err != nil {
 		return nil, err
 	}
 	created, err := s.send(ctx, "POST", "/api/v1/pages", newItem(kind, a))
@@ -292,7 +295,7 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	if kind == kindLive {
 		base = 1
 	}
-	return publish(ctx, s, pageFacts{ID: id}, map[string]any{"title": a.text("title"), "base_version": base}, a.text("markdown"))
+	return text.publish(ctx, s, id, map[string]any{"title": a.text("title"), "base_version": base})
 }
 
 func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
@@ -303,9 +306,13 @@ func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	text, err := pageTextOf(a.text("markdown"), page)
+	if err != nil {
+		return nil, err
+	}
 	title := cmpOr(a.text("title"), page.Title)
 	body := map[string]any{"title": title, "base_version": a.number("base_version"), "summary": a.text("summary")}
-	return publish(ctx, s, page, body, a.text("markdown"))
+	return text.publish(ctx, s, page.ID, body)
 }
 
 func runListComments(ctx context.Context, s *session, a args) (any, error) {

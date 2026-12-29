@@ -42,7 +42,7 @@ func markdownOf(raw json.RawMessage) (string, error) {
 }
 
 // markdownAndRest is markdownOf with a list of what the document holds and its Markdown does not.
-// A live block stands in the text as code that names it, which pageDocumentOf turns back.
+// A live block stands in the text as code that names it, which pageTextOf turns back.
 func markdownAndRest(raw json.RawMessage) (markdown string, leftOut []string, err error) {
 	doc, err := parseStored(raw)
 	if err != nil || doc.Type == "" {
@@ -90,16 +90,27 @@ func documentOf(markdown string) (json.RawMessage, []string, error) {
 	return raw, warnings, err
 }
 
-// pageDocumentOf is readMarkdown for the next version of a page: live blocks come back, and the
+// errPageTooLarge refuses a text that reads well and makes a larger document than a page may hold.
+var errPageTooLarge = fmt.Errorf("nothing was stored, because the page would be larger than the %d MB a page may hold; split it over several pages", document.MaxBytes>>20)
+
+// newPageText is pageTextOf for a page that is still to be made.
+func newPageText(markdown string) (pageText, error) {
+	if err := checkPageMarkdown(markdown); err != nil {
+		return pageText{}, err
+	}
+	return pageTextOf(markdown, pageFacts{})
+}
+
+// pageTextOf is readMarkdown for the next version of a page: live blocks come back, and the
 // warnings also say what the version before held and the new text holds fewer of.
-func pageDocumentOf(markdown string, before pageFacts) (json.RawMessage, []string, error) {
+func pageTextOf(markdown string, before pageFacts) (pageText, error) {
 	doc, warnings, err := readMarkdown(markdown)
 	if err != nil {
-		return nil, nil, err
+		return pageText{}, err
 	}
 	was, err := parseStored(before.Document)
 	if err != nil {
-		return nil, nil, err
+		return pageText{}, err
 	}
 	doc, untaken := document.LiveBlocksFromCode(doc, was)
 	warnings = append(warnings, untaken...)
@@ -108,7 +119,10 @@ func pageDocumentOf(markdown string, before pageFacts) (json.RawMessage, []strin
 			loss.What, loss.Before, loss.After, before.CurrentVersion))
 	}
 	raw, err := document.Marshal(doc)
-	return raw, warnings, err
+	if len(raw) > document.MaxBytes {
+		err = errPageTooLarge
+	}
+	return pageText{raw, warnings}, err
 }
 
 // parts splits Markdown into parts of at most maxPart bytes, at the end of a line where one

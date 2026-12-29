@@ -1915,15 +1915,31 @@ mutate "the block answers move to the spaces" internal/httpapi/scopes.go \
 mutate "the value of a setting asks for no scope" internal/blocks/on_page.go \
   's.replace("out = append(out, s.scope)", "_ = s.scope")' $app -run '^TestBlockAnswersStayInsideTheCredential$'
 mutate "the live blocks of a page have no limit together" internal/blocks/on_page.go \
-  's.replace("left.cost < 0 {", "false {")' $app -run '^TestBlockAnswersAreBounded$'
-mutate "the pages that blocks show are not counted" internal/blocks/reuse.go \
-  's.replace("return *r.includes >= 0", "return true")' $app -run '^TestBlockAnswersAreBounded$'
+  's.replace("if left.cost < 1+people {", "if false {")' $app -run '^TestBlockAnswersAreBounded$'
+mutate "the pages that blocks show are not counted" internal/blocks/budget.go \
+  's.replace("if b.cost <= 0 {", "if false {")' $app -run '^TestBlockAnswersAreBounded$'
 mutate "a live block gives every row it has" internal/blocks/on_page.go \
   's.replace("if len(answer.Rows) > pageRows {", "if false {")' $app -run '^TestBlockAnswersAreBounded$'
 mutate "update_page puts a text past a limit over the page" internal/mcp/catalogue_pages.go \
   's.replace("if err := checkPageMarkdown(a.text(\"markdown\")); err != nil {\n\t\treturn nil, err\n\t}\n\tpage, err := readPage(ctx, s, a)", "page, err := readPage(ctx, s, a)")' ./internal/mcp -run '^TestAPageTextPastALimitIsRefusedBeforeAnythingIsSent$'
-mutate "create_page makes a page for a text past a limit" internal/mcp/catalogue_pages.go \
-  's.replace("if err := checkPageMarkdown(a.text(\"markdown\")); err != nil {\n\t\treturn nil, err\n\t}\n\tcreated, err", "created, err")' ./internal/mcp -run '^TestAPageTextPastALimitIsRefusedBeforeAnythingIsSent$'
+mutate "create_page makes a page for a text past a limit" internal/mcp/markdown.go \
+  's.replace("if err := checkPageMarkdown(markdown); err != nil {\n\t\treturn pageText{}, err\n\t}\n\treturn pageTextOf", "return pageTextOf")' ./internal/mcp -run '^TestAPageTextPastALimitIsRefusedBeforeAnythingIsSent$'
+mutate "create_page makes a page for a text it cannot hold" internal/mcp/markdown.go \
+  's.replace("if len(raw) > document.MaxBytes {", "if false {")' ./internal/mcp -run '^TestAPageThatWouldBeTooLargeIsNotMade$'
+mutate "the texts of included pages have no limit together" internal/blocks/budget.go \
+  's.replace("b.memory -= size * memoryPerByte", "b.memory += 0")' $app -run '^TestTheTextsOfIncludedPagesAreBoundedTogether$'
+mutate "an included page of any size is read" internal/blocks/reuse.go \
+  's.replace("octet_length(v.document::text) <= $2::bigint", "true")' $app -run '^TestTheTextsOfIncludedPagesAreBoundedTogether$'
+mutate "every live block of a page is named" internal/blocks/on_page.go \
+  's.replace("found[:min(len(found), pageBlocks)]", "found")' $app -run '^TestBlockAnswersNameTheFirstBlocksAndPeople$'
+mutate "a long list of people is looked up whole" internal/blocks/on_page.go \
+  's.replace("if len(people) <= pageRows {", "if true {")' $app -run '^TestBlockAnswersNameTheFirstBlocksAndPeople$'
+mutate "blocks without an answer go without a word" internal/mcp/live_blocks.go \
+  's.replace("if of.LeftOut > 0 {", "if false {")' ./internal/mcp -run '^TestBlocksWithoutAnAnswerAreCounted$'
+mutate "a live block in a task is lost" internal/document/markdown.go \
+  's.replace("strings.Index(marker, \" \")+1", "len(marker)")' ./internal/document -run '^TestALiveBlockComesBackAsItWas$'
+mutate "code typed in a cell becomes a live block" internal/document/live_blocks.go \
+  's.replace("case inCell \x26\x26 looksLive(n):", "case false:")' ./internal/document -run '^TestCodeAPersonTypedInACellDoesNotBecomeALiveBlock$'
 mutate "a page written by an assistant loses its live blocks" internal/mcp/markdown.go \
   's.replace("doc, untaken := document.LiveBlocksFromCode(doc, was)", "var untaken []string")' ./internal/mcp -run '^TestAPageWrittenBackKeepsItsLiveBlocks$'
 mutate "a fault in the live blocks goes without a word" internal/mcp/live_blocks.go \
