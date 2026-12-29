@@ -131,11 +131,42 @@ func (s *Service) removeStrayBuilds(ctx context.Context, id uuid.UUID) error {
 // forgetBuilds takes builds off the record that nobody can go back to: all but the last few, and
 // each that holds a page or a version that was deleted for good. Their files are strays then.
 func forgetBuilds(ctx context.Context, tx pgx.Tx, v Site) error {
-	_, err := tx.Exec(ctx, `DELETE FROM public_site_builds b WHERE b.site_id = $1
+	purged, err := purgedBuilds(ctx, tx, v)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM public_site_builds b WHERE b.site_id = $1
 		AND (b.state = 'old' OR b.state = 'live' AND $2 > 0 AND b.number <> $2)
 		AND (b.number IN (SELECT number FROM public_site_builds WHERE site_id = $1 AND state = 'old' ORDER BY number DESC OFFSET $3)
-			OR EXISTS (SELECT 1 FROM jsonb_each_text(b.report -> 'versions') AS shown (page_id, number)
-				WHERE NOT EXISTS (SELECT 1 FROM page_versions p WHERE p.page_id = shown.page_id::uuid AND p.number = shown.number::int)))`,
-		v.ID, v.LiveBuild, keptBuilds-1)
+			OR b.number = ANY($4))`, v.ID, v.LiveBuild, keptBuilds-1, purged)
 	return err
+}
+
+// purgedBuilds names the builds of a site, apart from the live one, that hold a page or a version
+// that was deleted for good.
+func purgedBuilds(ctx context.Context, tx pgx.Tx, v Site) ([]int, error) {
+	rows, err := tx.Query(ctx, `SELECT number, report -> 'versions' FROM public_site_builds
+		WHERE site_id = $1 AND state IN ('live', 'old') AND number <> $2`, v.ID, v.LiveBuild)
+	if err != nil {
+		return nil, err
+	}
+	type earlierBuild struct {
+		Number   int
+		Versions map[uuid.UUID]int
+	}
+	builds, err := pgx.CollectRows(rows, pgx.RowToStructByPos[earlierBuild])
+	if err != nil {
+		return nil, err
+	}
+	purged := []int{}
+	for _, b := range builds {
+		gone, err := versionsGone(ctx, tx, b.Versions)
+		if err != nil {
+			return nil, err
+		}
+		if gone {
+			purged = append(purged, b.Number)
+		}
+	}
+	return purged, nil
 }

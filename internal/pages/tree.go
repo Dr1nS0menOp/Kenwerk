@@ -45,6 +45,12 @@ func viewRestricted(ctx context.Context, q db.Querier, id uuid.UUID) ([]uuid.UUI
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
+// ViewRestricted says whether a page, or a page above it, carries a view restriction.
+func ViewRestricted(ctx context.Context, q db.Querier, id uuid.UUID) (bool, error) {
+	closed, err := viewRestricted(ctx, q, id)
+	return len(closed) > 0, err
+}
+
 // MoveInput says where a page goes: under ParentID (nil = top level), before
 // sibling BeforeID (nil = at the end), and to another space when SpaceID is set.
 type MoveInput struct {

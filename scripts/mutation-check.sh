@@ -5857,7 +5857,7 @@ mutate "the clean-up of sites takes a folder that is no site" internal/sites/tid
 mutate "the clean-up of builds takes one that is being written" internal/sites/tidy.go \
   's.replace("OR state = \x27building\x27 AND number > $2 AND", "OR state = \x27building\x27 AND number > $2 AND false AND")' $app -run '^TestTheFolderOfASiteThatIsMadeOrBuiltStays$'
 mutate "an earlier build keeps a purged page" internal/sites/tidy.go \
-  's.replace("OR EXISTS (SELECT 1 FROM jsonb_each_text", "OR false AND EXISTS (SELECT 1 FROM jsonb_each_text")' $app -run '^TestAnEarlierBuildOfAPurgedPageIsNotKept$'
+  's.replace("\t\tif gone {\n\t\t\tpurged", "\t\tif gone \x26\x26 false {\n\t\t\tpurged")' $app -run '^TestAnEarlierBuildOfAPurgedPageIsNotKept$'
 mutate "the clean-up of sites takes one that was not made here" internal/sites/tidy.go \
   's.replace("WHERE EXISTS (SELECT 1 FROM public_folders f WHERE f.mark = right(folder.name, $2))", "WHERE $2 > 0")' $app -run '^TestSitesAndLinksOfAnotherInstallationAreLeftAloneAndReported$'
 mutate "the clean-up of links takes one that was not made here" internal/sites/links.go \
@@ -5867,7 +5867,7 @@ mutate "the clean-up of sites takes one that is live" internal/sites/tidy.go \
 mutate "a folder that cannot be opened keeps a deleted site" internal/sites/tidy.go \
   's.replace("\tfor _, name := range gone {\n", "\tfor _, name := range folders {\n\t\tif _, err := s.isSite(name); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tfor _, name := range gone {\n")' $app -run '^TestAFolderThatCannotBeOpenedIsReportedAndDoesNotKeepADeletedSite$'
 mutate "a folder that cannot be opened is not reported" internal/sites/marks.go \
-  's.replace("return err == nil \x26\x26 !site", "return !site")' $app -run '^TestAFolderThatCannotBeOpenedIsReportedAndDoesNotKeepADeletedSite$'
+  's.replace("return err == nil \x26\x26 !site", "return (err == nil || err != nil) \x26\x26 !site")' $app -run '^TestAFolderThatCannotBeOpenedIsReportedAndDoesNotKeepADeletedSite$'
 mutate "the log holds the address of a link" internal/sites/marks.go \
   's.replace("\"hash\", link.Hash", "\"hash\", link.Hash, \"dir\", link.Dir").replace("Hash    string", "Hash, Dir string").replace("Hash: markOfLink(address)[:shownHash]", "Hash: markOfLink(address)[:shownHash], Dir: address")' $app -run '^TestTheLogTellsWhichLinkIsLeftAloneWithoutItsAddress$'
 mutate "a site is not known as made here" internal/sites/marks.go \
@@ -5897,7 +5897,7 @@ mutate "another build is judged than the one that is shown" internal/sites/goliv
 mutate "a live build without a record counts as fit" internal/sites/golive.go \
   's.replace("if !onRecord {", "if !onRecord \x26\x26 false {")' $app -run '^TestALiveBuildThatIsNotOnRecordDoesNotStay$'
 mutate "a file that went stays on a site" internal/sites/rule.go \
-  's.replace("gone, err = filesGone(ctx, q, shown.files, list)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
+  's.replace("gone, err = attachments.FilesGone(ctx, q, shown.files, list)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a file that went stays under a link" internal/sites/rule.go \
   's.replace("gone, err = filesTaken(ctx, q, shown)", "gone, err = false, nil")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a clean-up that fails keeps a closed page public" internal/sites/golive.go \
@@ -5914,7 +5914,7 @@ mutate "a site that the rule took down counts as withdrawn by a person" internal
   's.replace("SET rule_withdrawn_at = withdrawn_at, ", "SET ")' $app -run '^TestABuildThatAPersonAskedForGoesOnWhenTheRuleTookTheSiteDownMeanwhile$'
 mutate "a page that a review withdraws by time stays public" internal/sites/rule.go \
   's.replace("\"page.review_ended\", ", "")' $app -run '^TestAPageThatAReviewWithdrawsByTimeLeavesTheSiteAndItsLink$'
-mutate "a file deleted for good stays under a link of the previous release" internal/sites/rule.go \
+mutate "a file deleted for good stays under a link of the previous release" internal/attachments/shown.go \
   's.replace("AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named", "AND false AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named")' $app -run '^TestAFileThatMayNotBeShownLeavesTheSiteAndTheLink$'
 mutate "a public link keeps no list of its files" internal/sites/links.go \
   's.replace("hashOfToken(token), c.UserID, l.files)", "hashOfToken(token), c.UserID, map[uuid.UUID]int{})")' $app -run '^TestTheNextCheckFindsAFileThatWasDeletedForGood$'

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/outbox"
@@ -126,62 +127,27 @@ func (s *Service) mayStayPublic(ctx context.Context, q db.Querier, space uuid.UU
 	if shown.files == nil {
 		gone, err = filesTaken(ctx, q, shown)
 	} else {
-		gone, err = filesGone(ctx, q, shown.files, list)
+		gone, err = attachments.FilesGone(ctx, q, shown.files, list)
 	}
 	return !gone, err
 }
 
-// filesGone says whether a file was deleted, also for good, moved to a page that is not shown, or
-// rejected by the virus scanner, or whether the version that was copied was removed.
-func filesGone(ctx context.Context, q db.Querier, files map[uuid.UUID]int, shownPages []uuid.UUID) (bool, error) {
-	if len(files) == 0 {
-		return false, nil
-	}
-	list := make([]uuid.UUID, 0, len(files))
-	numbers := make([]int, 0, len(files))
-	for file, number := range files {
-		list = append(list, file)
-		numbers = append(numbers, number)
-	}
-	var gone bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM unnest($1::uuid[], $2::int[]) AS s (id, number)
-		WHERE NOT EXISTS (SELECT 1 FROM attachments a JOIN attachment_versions v ON v.attachment_id = a.id AND v.number = s.number
-			WHERE a.id = s.id AND a.status = 'active' AND a.page_id = ANY($3)
-			AND NOT EXISTS (SELECT 1 FROM file_quarantine q WHERE q.object_key = v.object_key AND q.state = 'rejected')))`,
-		list, numbers, shownPages).Scan(&gone)
-	return gone, err
-}
-
-// filesTaken is filesGone for a public link and a build made before the list of files was kept. It
-// looks for a file that a page shows and that went since then. A version went when the one before
-// the first newer version is missing. A file that was deleted for good has no moment any more, so
-// one that the page still names counts as gone since then.
+// filesTaken is attachments.FilesGone for a public link and a build made before the list of files
+// was kept.
 func filesTaken(ctx context.Context, q db.Querier, shown contents) (bool, error) {
-	pages := make([]uuid.UUID, 0, len(shown.versions))
-	numbers := make([]int, 0, len(shown.versions))
+	list := make([]pages.VersionKey, 0, len(shown.versions))
 	for page, number := range shown.versions {
-		pages = append(pages, page)
-		numbers = append(numbers, number)
+		list = append(list, pages.VersionKey{PageID: page, Number: number})
 	}
-	var taken bool
-	err := q.QueryRow(ctx, `WITH went AS (
-			SELECT page_id, attachment_id FROM attachment_events
-				WHERE page_id = ANY($1) AND created_at > $3 AND action IN ('removed', 'moved_away')
-			UNION SELECT a.page_id, a.id FROM attachments a JOIN file_quarantine f ON f.attachment_id = a.id AND f.state = 'rejected'
-				JOIN attachment_versions v ON v.object_key = f.object_key AND v.created_at <= $4
-				WHERE a.page_id = ANY($1) AND f.scanned_at > $3
-			UNION SELECT a.page_id, a.id FROM attachments a
-				JOIN LATERAL (SELECT min(v.number) AS number FROM attachment_versions v WHERE v.attachment_id = a.id AND v.created_at > $3) newer ON newer.number > 1
-				WHERE a.page_id = ANY($1)
-				AND NOT EXISTS (SELECT 1 FROM attachment_versions v WHERE v.attachment_id = a.id AND v.number = newer.number - 1)),
-		shown AS (SELECT v.page_id, v.document FROM unnest($1::uuid[], $2::int[]) AS s (page_id, number)
-			JOIN page_versions v ON v.page_id = s.page_id AND v.number = s.number)
-		SELECT EXISTS (SELECT 1 FROM shown JOIN went ON went.page_id = shown.page_id
-				WHERE position(went.attachment_id::text IN shown.document::text) > 0)
-			OR EXISTS (SELECT 1 FROM shown, jsonb_path_query(shown.document, '$.**.attachment_id') AS named (id)
-				WHERE named.id #>> '{}' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-				AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.id = (named.id #>> '{}')::uuid))`, pages, numbers, shown.began.Add(-clockSlack), shown.began).Scan(&taken)
-	return taken, err
+	stored, err := pages.StoredVersions(ctx, q, list)
+	if err != nil {
+		return false, err
+	}
+	seen := make([]attachments.ShownPage, 0, len(stored))
+	for _, version := range stored {
+		seen = append(seen, attachments.ShownPage(version))
+	}
+	return attachments.FilesTaken(ctx, q, seen, attachments.Copied{Since: shown.began.Add(-clockSlack), Made: shown.began})
 }
 
 // Handle reacts to events. A page that may no longer be public leaves at once, and
@@ -227,9 +193,7 @@ func (s *Service) enforceReleased(ctx context.Context, m outbox.Message) error {
 	if err := json.Unmarshal(m.Payload, &p); err != nil {
 		return fmt.Errorf("sites: read %s: %w", m.Type, err)
 	}
-	var restricted bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM page_tree t JOIN page_restrictions r ON r.page_id = t.ancestor_id AND r.kind = 'view'
-		WHERE t.descendant_id = $1)`, p.PageID).Scan(&restricted); err != nil || !restricted {
+	if restricted, err := pages.ViewRestricted(ctx, s.pool, p.PageID); err != nil || !restricted {
 		return err
 	}
 	return s.Enforce(ctx)
