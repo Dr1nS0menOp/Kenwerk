@@ -23,6 +23,7 @@ Paths are relative to `/api/v1`.
 | `GET /office/items/{id}/text` | `page:read` | `content:read` | object:page.view |
 | `GET /office/items/{id}/versions` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}` | `page:read` | `content:read` | object:page.view |
+| `GET /pages/{id}/block-answers` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/collab` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/compare` | `page:read` | `content:read` | object:page.view |
 | `GET /pages/{id}/copy-impact` | `page:read` | `content:read` | object:page.view |

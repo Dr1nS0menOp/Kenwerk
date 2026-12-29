@@ -784,11 +784,25 @@ An assistant reads and writes pages as Markdown, and Markdown has no notation fo
 
 Only the tools of an assistant write and read these marks. The export to files and the text that goes to an AI provider leave the other places of a merged cell empty, so their values stand right as well. An import, a paste and an answer of an AI provider take the words of a mark for text. Search reads the document and not its Markdown.
 
+### Live blocks for an assistant
+
+A live block, such as a report, a list of pages or a table of contents, shows each reader their own answer. Its Markdown was only the name of its kind.
+
+- **In the text** a live block is a code block with the language `kenwerk-block`. It holds the kind, the settings and the width as JSON, and never a result. `create_page` and `update_page` turn it back into the same live block, so a page written back keeps it. In a table cell it is a piece of code that starts with `kenwerk-block`.
+- **Beside the text,** `get_page` gives `live_blocks` with the first part of a page: for each block, in the order of the text, its kind and what it shows now to the person of the connection, or `no_answer` with the reason. The text of an included page comes as Markdown, at most 8 kB of it. `get_page_version` and the page resource give the settings alone: an old version has no answers of its own.
+- **`GET /api/v1/pages/{id}/block-answers`** (`page:read`, `page.view`) gives these answers. It reads the published text of the page as `GET /pages/{id}` does, and answers each block as `POST /blocks/{kind}` does for the same reader, inside the spaces of the credential.
+- **Reasons for no answer:** `drawn_in_the_browser` (a table of contents, a search box, a button), `scope` with the scope that is lacking (spec 129, D82), `limit`, and `not_available` when the block itself refuses.
+- **Limits of one request:** 20 rows of a block (`more` says that there are more); 40 in total for blocks, people looked up by name and included pages; 256 kB; and 5 seconds. A block outside the limit says so, and its settings are still in the text.
+
+Load: a page without live blocks costs nothing extra. One with them costs one more request of the token's limits, with the queries the page itself runs when a person opens it, one after the other.
+
 ### Decided on the product owner's behalf on 2026-12-28, may be overruled
 
 - **D75. A merged cell is marked in words of our own, not with an HTML table.** A table in HTML keeps the merges too, but an assistant that changes one cell would have to rewrite HTML, and our reader takes no HTML tables. The marks keep the table a Markdown table, line by line. Text in a cell that is the same as a mark is written with a backslash, so it stays text. The marks are for whoever writes the text back; a person who opens an export has no use for them.
 - **D76. A write that loses something is not refused, it is reported.** An assistant may mean to remove a chart. The version before stays in the history, and the warning names it.
 - **D77. A document writes at most 50,000 merge marks.** A few cells can each claim a thousand columns and rows. A table that goes over the limit is written without marks, with a line above it that says so. That line is not read back, and `not_in_markdown` names the merged cells.
+- **D78. The result of a live block stays outside the text, and only the tools that write a page turn its code back.** Inside the text a result would become fixed text at the next write. An answer of an AI provider, a paste, an import and a comment keep the code as code, so none of them can make a live block. A button that starts a rule comes back only on a page that had a button for the same rule: adding one stays with the editor.
+- **D79. What the live blocks of a page may cost is counted over the whole page.** A page can hold hundreds of blocks, and an included page can include others. The browser asks for each block by itself; an assistant asks for all at once.
 
 ## Decided on the product owner's behalf on 2026-11-22, may be overruled (study)
 

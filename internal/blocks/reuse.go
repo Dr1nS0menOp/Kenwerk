@@ -188,14 +188,35 @@ func messageBlock(text string) []document.Node {
 	return []document.Node{{Type: document.TypeParagraph, Content: []document.Node{{Type: document.TypeText, Text: text}}}}
 }
 
+// mayInclude counts one more included page, and says whether the request may still read it.
+func (r reader) mayInclude() bool {
+	if r.includes == nil {
+		return true
+	}
+	*r.includes--
+	return *r.includes >= 0
+}
+
+// noDeeper says why the text of a page is not shown inside the pages around it, or nothing when it
+// may be.
+func noDeeper(page uuid.UUID, around map[uuid.UUID]bool, depth int) string {
+	switch {
+	case around[page]:
+		return "This page shows itself here, so it stops."
+	case depth > maxDepth:
+		return "Text is shown at most five levels deep."
+	}
+	return ""
+}
+
 // expand returns the blocks of one include. No rights at a level means nothing at all
 // from that level, not even a message.
 func (r reader) expand(ctx context.Context, in document.Include, seen map[uuid.UUID]bool, depth int) ([]document.Node, *Row, error) {
-	if seen[in.Page] {
-		return messageBlock("This page shows itself here, so it stops."), &Row{ID: in.Page}, nil
+	if why := noDeeper(in.Page, seen, depth); why != "" {
+		return messageBlock(why), &Row{ID: in.Page}, nil
 	}
-	if depth > maxDepth {
-		return messageBlock("Text is shown at most five levels deep."), &Row{ID: in.Page}, nil
+	if !r.mayInclude() {
+		return messageBlock("More pages are shown here than one answer holds."), &Row{ID: in.Page}, nil
 	}
 	if ok, err := r.visible(ctx, in.Page); !ok {
 		return nil, nil, err

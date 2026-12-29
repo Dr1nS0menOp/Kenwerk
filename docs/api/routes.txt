@@ -221,6 +221,7 @@ GET /api/v1/pages/{id}/access-requests                         object:restrictio
 GET /api/v1/pages/{id}/approvals                               object:page.view scope:workflow:read classic:content:read
 GET /api/v1/pages/{id}/attachments                             object:page.view scope:attachment:read classic:content:read
 GET /api/v1/pages/{id}/attachments.zip                         object:page.view scope:attachment:read classic:content:read
+GET /api/v1/pages/{id}/block-answers                           object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/collab                                  object:page.view scope:page:read classic:content:read
 GET /api/v1/pages/{id}/comments                                object:page.view scope:comment:read classic:content:read
 GET /api/v1/pages/{id}/compare                                 object:page.view scope:page:read classic:content:read

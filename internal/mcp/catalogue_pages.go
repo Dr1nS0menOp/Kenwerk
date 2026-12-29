@@ -15,6 +15,8 @@ func markdownArg(about string) arg {
 }
 
 const (
+	aboutLive    = "A live block, such as a report or a list of pages, stands in the text as a kenwerk-block code block with its kind and settings: leave it as it is to keep the block. "
+	aboutShown   = "live_blocks, with the first part, gives what each of them shows you now, in the order of the text, or why it does not; that is no part of the text, so do not write it into the page. "
 	aboutMerged  = "In a table, {merged left} and {merged up} stand in the places a merged cell covers: its value is in the first cell without such a mark to the left or above. "
 	aboutLeftOut = "When not_in_markdown is there, it counts what the page holds and the Markdown does not; writing the text back would remove that."
 )
@@ -22,10 +24,10 @@ const (
 // pageTools read and write pages and comments as Markdown, which is more than one request or
 // turns a document into Markdown and back. It is data.
 var pageTools = []toolSpec{
-	{name: "get_page", description: "Read a page as Markdown, with its title, space, version and who changed it last. A long page comes in parts of 200 kB; ask for the next part with part. " + aboutMerged + aboutLeftOut,
-		routes: []string{"GET /api/v1/pages/{id}"}, run: runGetPage, args: []arg{pageID(),
+	{name: "get_page", description: "Read a page as Markdown, with its title, space, version and who changed it last. A long page comes in parts of 200 kB; ask for the next part with part. " + aboutLive + aboutShown + aboutMerged + aboutLeftOut,
+		routes: []string{"GET /api/v1/pages/{id}", "GET /api/v1/pages/{id}/block-answers"}, run: runGetPage, args: []arg{pageID(),
 			{name: "part", kind: argNumber, place: inTool, about: "Which part of a long page, from 1."}}},
-	{name: "get_page_version", description: "Read one published version of a page as Markdown. " + aboutMerged + aboutLeftOut,
+	{name: "get_page_version", description: "Read one published version of a page as Markdown. " + aboutLive + aboutMerged + aboutLeftOut,
 		routes: []string{"GET /api/v1/pages/{id}/versions/{number}"}, run: runGetVersion,
 		args: []arg{pageID(), version()}},
 	{name: "create_page", description: "Make a new page from Markdown and publish it. With kind, make a live document (published by itself while people write in it; markdown is optional), a folder, a link entry (with the address it opens), a smart link (a card of an address), a database or a whiteboard instead; a database needs the experimental part Databases to be on, a whiteboard the part Whiteboards, and a live document needs editing together to be installed.",
@@ -46,7 +48,7 @@ var pageTools = []toolSpec{
 		routes: []string{"POST /api/v1/whiteboards/{id}/elements"},
 		args: []arg{{name: "page_id", kind: argID, place: inPath, field: "id", required: true, about: aboutPage},
 			{name: "elements", kind: argObjects, place: inBody, required: true, about: "Each has kind (note, text, shape, container or connector) and may have text, colour (yellow, green, blue, pink, orange, purple or white), x, y, width and height; a shape may have shape (rectangle, ellipse or diamond). A connector has from and to: the ids of two shapes that are on the board, as an earlier call gave them."}}},
-	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again. Keep the marks of merged table cells as you read them. The answer lists as warnings what could not be kept and what the page lost.",
+	{name: "update_page", description: "Replace the text of a page with Markdown and publish it as a new version. Give the version you read: if someone changed the page since, nothing is changed and you are told to read it again. Keep the marks of merged table cells and the kenwerk-block code blocks as you read them; a new live block is made the same way, except a button that starts a rule. The answer lists as warnings what could not be kept and what the page lost.",
 		routes: []string{"GET /api/v1/pages/{id}", "POST /api/v1/pages/{id}/publish"},
 		run:    runUpdatePage, args: []arg{pageID(),
 			{name: "base_version", kind: argNumber, place: inTool, required: true, about: "The version you read with get_page."},
@@ -109,12 +111,20 @@ func runGetPage(ctx context.Context, s *session, a args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	live, err := hasLiveBlocks(page.Document)
+	if err != nil {
+		return nil, err
+	}
 	page.Document = nil
 	all, part := parts(text), max(1, a.number("part"))
 	if part > len(all) {
 		return nil, fmt.Errorf("the page has %d parts", len(all))
 	}
-	return withList(map[string]any{"page": page, "part": part, "parts": len(all), "markdown": all[part-1]}, notInMarkdown, leftOut), nil
+	answer := map[string]any{"page": page, "part": part, "parts": len(all), "markdown": all[part-1]}
+	if live && part == 1 {
+		answer["live_blocks"] = liveBlocks(ctx, s, "/api/v1/pages/"+url.PathEscape(page.ID))
+	}
+	return withList(answer, notInMarkdown, leftOut), nil
 }
 
 // notInMarkdown is the field that lists what the Markdown of a page leaves out.
@@ -174,15 +184,10 @@ func runReadWhiteboard(ctx context.Context, s *session, a args) (any, error) {
 
 // publish stores Markdown as the next version of a page, and answers what the page lost by it.
 func publish(ctx context.Context, s *session, before pageFacts, body map[string]any, markdown string) (any, error) {
-	doc, warnings, err := documentOf(markdown)
+	doc, warnings, err := pageDocumentOf(markdown, before)
 	if err != nil {
 		return nil, err
 	}
-	lost, err := lostBy(before, doc)
-	if err != nil {
-		return nil, err
-	}
-	warnings = append(warnings, lost...)
 	body["document"] = doc
 	id := url.PathEscape(before.ID)
 	page, err := s.send(ctx, "POST", "/api/v1/pages/"+id+"/publish", body)

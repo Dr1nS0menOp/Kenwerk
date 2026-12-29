@@ -1496,9 +1496,9 @@ mutate "a block shows a hidden page" internal/blocks/lists.go \
 mutate "an include skips the check at a level" internal/blocks/reuse.go \
   's.replace("if ok, err := r.visible(ctx, in.Page); !ok {\n\t\treturn nil, nil, err\n\t}\n", "")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
 mutate "an include has no depth limit" internal/blocks/reuse.go \
-  's.replace("if depth > maxDepth {", "if false {")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
+  's.replace("case depth > maxDepth:", "case false:")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
 mutate "an include runs in a loop" internal/blocks/reuse.go \
-  's.replace("if seen[in.Page] {", "if false {")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
+  's.replace("case around[page]:", "case false:")' $app -run TestIncludesCheckEveryLevelAndStopOnALoop
 mutate "a value that holds a blank is filled again" internal/blocks/reuse.go \
   's.replace("return filled.String()", "return f.values.Replace(filled.String())")' ./internal/blocks -run '^(TestAValueThatHoldsABlankIsNotFilledAgain)$'
 mutate "filled texts have no limit together" internal/blocks/reuse.go \
@@ -1859,7 +1859,7 @@ mutate "a file in a cell also stays as words" internal/document/markdown.go \
 mutate "a file loses its name to its address" internal/document/markdown.go \
   's.replace("said != \"\" \x26\x26 strings.Contains(name, id.String())", "false")' ./internal/document -run '^TestFilesAndImagesInACellKeepTheirPlaceEveryRound$'
 mutate "a list in a cell goes without a word" internal/document/markdown_losses.go \
-  's.replace("oneIf(slices.Contains(plainInCell, block.Type))", "0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
+  's.replace("oneIf(!live \x26\x26 slices.Contains(plainInCell, block.Type))", "0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
 mutate "two paragraphs of a cell become one without a word" internal/document/markdown_losses.go \
   's.replace("lost += oneIf(text)", "lost += oneIf(text \x26\x26 false)")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
 mutate "merges over the limit are not named" internal/document/markdown_losses.go \
@@ -1892,10 +1892,36 @@ mutate "code far to the right counts as nested lists" internal/document/nesting.
   's.replace("now := min(at.columns, open+at.opened)", "now := at.columns")' ./internal/document -run '^TestCodeFarToTheRightDoesNotTurnATextIntoCode$'
 mutate "what a new text loses is not counted" internal/document/markdown_losses.go \
   's.replace("if now[i] < n {", "if false {")' ./internal/mcp -run '^TestAWriteSaysWhatThePageLost$'
-mutate "update_page does not say what the page lost" internal/mcp/catalogue_pages.go \
-  's.replace("warnings = append(warnings, lost...)", "_ = lost")' ./internal/mcp -run '^TestAWriteSaysWhatThePageLost$'
+mutate "update_page does not say what the page lost" internal/mcp/markdown.go \
+  's.replace("range document.LostBetween(was, doc) {", "range document.LostBetween(was, was) {")' ./internal/mcp -run '^TestAWriteSaysWhatThePageLost$'
 mutate "get_page does not say what its Markdown leaves out" internal/mcp/catalogue_pages.go \
-  's.replace("\"markdown\": all[part-1]}, notInMarkdown, leftOut)", "\"markdown\": all[part-1]}, notInMarkdown, leftOut[:0])")' ./internal/mcp -run '^TestAPageSaysWhatItsMarkdownLeavesOut$'
+  's.replace("withList(answer, notInMarkdown, leftOut)", "withList(answer, notInMarkdown, leftOut[:0])")' ./internal/mcp -run '^TestAPageSaysWhatItsMarkdownLeavesOut$'
+mutate "code in the language of a live block becomes one" internal/document/live_blocks.go \
+  's.replace("return Node{Type: TypeCodeBlock, Content: n.Content}", "return n")' ./internal/document -run '^TestCodeAPersonWroteDoesNotBecomeALiveBlock$'
+mutate "an assistant adds a button that starts a rule" internal/document/live_blocks.go \
+  's.replace("if given.Kind == KindRuleButton \x26\x26 !slices.Contains(r.rules, ruleOf(block)) {", "if false {")' ./internal/document -run '^TestOnlyAButtonThePageHadComesBack$'
+mutate "a live block of a page answers without its scope" internal/blocks/on_page.go \
+  's.replace("if !holds(scope) {", "if false {")' $app -run '^TestBlockAnswersStayInsideTheCredential$'
+mutate "a kind of block without a scope is answered" internal/blocks/on_page.go \
+  's.replace("if len(needed) == 0 {", "if false {")' ./internal/blocks -run '^TestAKindWithoutAScopeIsNotAnswered$'
+mutate "a new kind of block may leave its scope out" internal/blocks/on_page.go \
+  's.replace("\"decision_report\": \"page:read\", ", "")' ./internal/blocks -run '^TestEveryKindWithAnAnswerNamesItsScope$'
+mutate "a token reads every live block of a page" internal/httpapi/handlers_blocks.go \
+  's.replace("!p.ViaToken || p.Holds(scope)", "!p.ViaToken || p.Holds(scope) || true")' $app -run '^TestBlockAnswersStayInsideTheCredential$'
+mutate "the block answers move to the spaces" internal/httpapi/scopes.go \
+  's.replace(/("GET \/api\/v1\/pages\/\{id\}\/block-answers": +)"page:read"/, "$1\"space:read\"")' $app -run '^TestBlockAnswersStayInsideTheCredential$'
+mutate "the value of a setting asks for no scope" internal/blocks/on_page.go \
+  's.replace("out = append(out, s.scope)", "_ = s.scope")' $app -run '^TestBlockAnswersStayInsideTheCredential$'
+mutate "the live blocks of a page have no limit together" internal/blocks/on_page.go \
+  's.replace("left.cost < 0 {", "false {")' $app -run '^TestBlockAnswersAreBounded$'
+mutate "the pages that blocks show are not counted" internal/blocks/reuse.go \
+  's.replace("return *r.includes >= 0", "return true")' $app -run '^TestBlockAnswersAreBounded$'
+mutate "a live block gives every row it has" internal/blocks/on_page.go \
+  's.replace("if len(answer.Rows) > pageRows {", "if false {")' $app -run '^TestBlockAnswersAreBounded$'
+mutate "a page written by an assistant loses its live blocks" internal/mcp/markdown.go \
+  's.replace("doc, untaken := document.LiveBlocksFromCode(doc, was)", "var untaken []string")' ./internal/mcp -run '^TestAPageWrittenBackKeepsItsLiveBlocks$'
+mutate "a fault in the live blocks goes without a word" internal/mcp/live_blocks.go \
+  's.replace("return \"What the live blocks show could not be read: \" + err.Error()", "return nil")' ./internal/mcp -run '^TestAFaultInTheAnswersLeavesThePageReadable$'
 mutate "add_comment does not say what it could not keep" internal/mcp/catalogue_pages.go \
   's.replace("withList(comment, \"warnings\", warnings)", "withList(comment, \"warnings\", warnings[:0])")' ./internal/mcp -run '^TestACommentSaysWhatCouldNotBeKept$'
 mutate "a paste does not say what it could not keep" internal/httpapi/handlers_organising.go \
