@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -252,8 +253,8 @@ func TestAPagePurgeTakesTheTrashedCommentsOfItsPagesOutOfTheTrash(t *testing.T) 
 	c.wantGone()
 }
 
-// A page below that went to the trash before the page above it has an item of its own. Its purge holds that
-// item and then takes what is below it, so the purge above takes the items of the pages first.
+// A page below that went to the trash before the page above it has an item of its own. Its purge holds the tree
+// of the space, so the purge above waits for that.
 func TestAPagePurgeAndThePurgeOfAPageBelowBothEnd(t *testing.T) {
 	c := newCollabTeam(t)
 	below := c.editor.page(c.space, c.page, "Below", "x")
@@ -269,6 +270,35 @@ func TestAPagePurgeAndThePurgeOfAPageBelowBothEnd(t *testing.T) {
 	c.e.letGo(tx)
 	awaitStatus(t, first, "the purge of the page below", http.StatusNoContent)
 	awaitStatus(t, second, "the purge of the page above", http.StatusNoContent)
+	c.wantGone()
+}
+
+// While an upgrade rolls out, a node of the release before this one can purge the page below. It holds only the
+// item, not the tree of the space, and then takes what is below that page. The purge above waits at that item
+// with nothing of what is below it held, and goes on with the pages that are left.
+func TestAPagePurgeWaitsForThatOfAPageBelowByAnEarlierRelease(t *testing.T) {
+	c := newCollabTeam(t)
+	below := c.editor.page(c.space, c.page, "Below", "x")
+	lowest := c.editor.page(c.space, below, "Lowest", "x")
+	// The lowest page went first, so its item has the lowest id.
+	itemLowest := c.trashed(lowest)
+	itemBelow := c.trashed(below)
+	c.trashed(c.page)
+	earlier, pid := c.e.holding("SELECT 1 FROM trash_items WHERE id = $1 FOR UPDATE", itemBelow)
+	purged := c.onItem(c.e.itemOf(c.page), "purge")
+	c.e.blockedBy(pid)
+	if free := c.e.unlockedRows("SELECT id::text FROM trash_items ORDER BY id FOR UPDATE SKIP LOCKED"); !slices.Contains(free, itemLowest) {
+		t.Fatal("the purge holds the item of the lowest page while it waits for the page above that")
+	}
+	for _, purge := range []string{"DELETE FROM trash_items WHERE object_id = ANY($1)", "DELETE FROM pages WHERE id = ANY($1)"} {
+		if _, err := earlier.Exec(t.Context(), purge, []string{below, lowest}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := earlier.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitStatus(t, purged, "the purge of the page above", http.StatusNoContent)
 	c.wantGone()
 }
 

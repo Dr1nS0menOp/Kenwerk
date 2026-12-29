@@ -556,8 +556,9 @@ func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it 
 // and gives the pages that are still there. The delete alone would take the comments before the
 // proposals. tree has a page before the pages below it.
 func holdForPurge(ctx context.Context, tx pgx.Tx, tree []uuid.UUID) ([]uuid.UUID, error) {
-	// A page below can be purged on its own, which holds its item and then takes what is below it. So the
-	// items of the pages come first, from the top down.
+	// A page below can be purged on its own. A node of an earlier release that runs beside this one does that
+	// without the tree of the space: it holds the item of that page, takes what is below it, and the pages are
+	// gone when it is done. So the items of the pages come first, from the top down.
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM trash_items WHERE object_id = ANY($1) ORDER BY array_position($1, object_id) FOR UPDATE", tree); err != nil {
 		return nil, err
 	}
