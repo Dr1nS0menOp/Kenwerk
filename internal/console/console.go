@@ -111,7 +111,7 @@ const attentionSQL = `SELECT
 			(SELECT count(*) FROM (` + permissions.OrphanedPagesSQL + `) orphaned),
 			(SELECT count(*) FROM outbox_events WHERE published_at IS NULL AND created_at < now() - interval '1 day'),
 			(SELECT count(*) FROM invitation_requests WHERE status = 'waiting'),
-			(SELECT count(*) FROM helper_health WHERE NOT ok),
+			(SELECT count(*) FROM helper_health WHERE NOT ok AND (name <> 'office_editor' OR last_ok_at IS NOT NULL)),
 			(SELECT count(*) FROM tls_observations WHERE kind = 'smtp' AND version <> 'TLS 1.3'
 				AND observed_at > now() - interval '7 days'),
 			COALESCE((SELECT a.result <> 'success' FROM audit_entries a

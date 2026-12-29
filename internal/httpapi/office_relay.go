@@ -22,19 +22,23 @@ const officeGuessesPerMinute = 60
 // officeGuesses counts those per network address.
 type officeGuesses struct{ byAddress *limiter }
 
-func (g officeGuesses) Spent(r *http.Request) bool {
-	return g.byAddress.spent(addressKey(ClientIPFrom(r.Context())))
+func newOfficeGuesses() officeGuesses {
+	return officeGuesses{byAddress: newLimiter(officeGuessesPerMinute, time.Minute)}
 }
 
-func (g officeGuesses) Count(r *http.Request) {
-	g.byAddress.allow(addressKey(ClientIPFrom(r.Context())))
+func (g officeGuesses) Take(r *http.Request) bool {
+	return g.byAddress.allow(addressKey(ClientIPFrom(r.Context())))
+}
+
+func (g officeGuesses) GiveBack(r *http.Request) {
+	g.byAddress.giveBack(addressKey(ClientIPFrom(r.Context())))
 }
 
 // withOfficeRelay hands the requests to the host name of the office editor to the relay, and none
 // of them to Kenwerk. The host in force can change while the node runs.
 func (s *Server) withOfficeRelay() func(http.Handler) http.Handler {
-	relay := officerelay.New(officerelay.Options{Office: s.deps.Office, PublicOrigin: s.deps.Config.PublicOrigin(), Log: s.deps.Log,
-		Guesses: officeGuesses{byAddress: newLimiter(officeGuessesPerMinute, time.Minute)}})
+	relay := officerelay.New(officerelay.Options{Office: s.deps.Office, PublicOrigin: originAsSent(s.deps.Config.PublicURL), Log: s.deps.Log,
+		PageGuesses: newOfficeGuesses(), DownloadGuesses: newOfficeGuesses()})
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := s.deps.Connections.InForce().OfficeEditor.PublicURL
@@ -48,11 +52,19 @@ func (s *Server) withOfficeRelay() func(http.Handler) http.Handler {
 	}
 }
 
-// reaches says whether a request came in under the host of an origin.
+// originAsSent is the origin of an address as a browser writes it: in small letters and without the
+// usual port, however the operator wrote it.
+func originAsSent(u *url.URL) string {
+	return u.Scheme + "://" + config.WithoutUsualPort(u.Scheme, u.Host)
+}
+
+// reaches says whether a request came in under the host name of an origin. The port and a dot at the
+// end do not count: they are other ways to the same name, and Kenwerk must not answer there.
 func reaches(r *http.Request, origin string) bool {
-	if origin == "" {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
 		return false
 	}
-	u, err := url.Parse(origin)
-	return err == nil && strings.EqualFold(config.WithoutUsualPort(u.Scheme, r.Host), u.Host)
+	asked := url.URL{Host: r.Host}
+	return strings.EqualFold(strings.TrimSuffix(asked.Hostname(), "."), u.Hostname())
 }

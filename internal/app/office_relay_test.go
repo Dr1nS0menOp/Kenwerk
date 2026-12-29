@@ -120,6 +120,17 @@ func TestATokenOpensItsDocumentAtTheEditorOnlyWhileItStands(t *testing.T) {
 	wantShut("a token past its end", viewed.name, viewed.token)
 }
 
+// A document gets another name in the engine when its session ends; the token of the name before then
+// opens nothing, also when nothing else was said about it.
+func TestATokenOfASessionThatEndedOpensNothing(t *testing.T) {
+	w := newRelayWorld(t)
+	open := w.open(w.editor)
+	w.sql("UPDATE office_sessions SET file_id = gen_random_uuid()")
+	if status := w.postPage(open.name, open.token); status != http.StatusForbidden {
+		t.Fatalf("%d", status)
+	}
+}
+
 func TestADownloadNeedsADocumentThatIsOpen(t *testing.T) {
 	w := newRelayWorld(t)
 	open := w.open(w.editor)
@@ -129,8 +140,11 @@ func TestADownloadNeedsADocumentThatIsOpen(t *testing.T) {
 	if status := w.download(neverOpened); status != http.StatusForbidden {
 		t.Errorf("a document that nobody opened: %d", status)
 	}
-	if status := w.download(open.name + "-v1"); status != http.StatusForbidden {
-		t.Errorf("an older version that nobody opened: %d", status)
+	// The last two are the largest number the database can hold and the one after it.
+	for _, version := range []string{"-v1", "-v2147483647", "-v2147483648"} {
+		if status := w.download(open.name + version); status != http.StatusForbidden {
+			t.Errorf("the older version %s, which nobody opened: %d", version, status)
+		}
 	}
 	w.sql("UPDATE office_tokens SET expires_at = now() - interval '1 second'")
 	if status := w.download(open.name); status != http.StatusForbidden {
