@@ -10672,7 +10672,7 @@ mutate "the log of a space tells the name of another person's token" internal/id
 mutate "the log of a space hides what a change came through" internal/pages/lists.go \
   's.replace("Via: spaceEventVia(e.Via), ViaName", "ViaName")' $app -run '^Test(BothLogsNameTheAppAChangeCameThrough|TheLogOfASpaceSaysHowAChangeOfAHiddenPageCame)$'
 mutate "the log of the installation leaves the name of an app out" internal/httpapi/handlers.go \
-  's.replace(", ViaName: names.ForAdministrator(e.Via)}", "}")' $app -run '^TestBothLogsNameTheAppAChangeCameThrough$'
+  's.replace("ViaName: names.ForAdministrator(e.Via)}", "ViaName: names.ForAdministrator(nil)}")' $app -run '^TestBothLogsNameTheAppAChangeCameThrough$'
 mutate "the export of the log leaves out what a change came through" internal/audit/audit.go \
   's.replace("e.UserAgent, e.RequestID, details, via}", "e.UserAgent, e.RequestID, details, via[:0]}")' $app -run '^TestTheExportOfTheLogSaysHowAChangeCame$'
 mutate "a job forgets what asked for it" internal/jobs/jobs.go \
@@ -10686,9 +10686,15 @@ mutate "a scheduled publish is audited as planned by hand" internal/pages/schedu
 mutate "a schedule made anew by hand still counts as the token's" internal/pages/schedule.go \
   's.replace(",\n\t\t\t\tvia = EXCLUDED.via`", "`")' $app -run '^TestAScheduledPublishStaysWithTheTokenThatPlannedIt$'
 mutate "a change without a base version hears that someone else was first" internal/httpapi/handlers_content.go \
-  's.replace("base == nil \x26\x26 e.Code == \"version_conflict\"", "false \x26\x26 base == nil")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
+  's.replace("base == nil \x26\x26 clashesWithVersion(e)", "base == nil \x26\x26 e.Code == \"never\"")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
 mutate "a change on an old version hears that its base version is missing" internal/httpapi/handlers_content.go \
-  's.replace("base == nil \x26\x26 e.Code == \"version_conflict\"", "e.Code == \"version_conflict\"")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
+  's.replace("base == nil \x26\x26 clashesWithVersion(e)", "clashesWithVersion(e)")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
+mutate "a publish with proposals and without a base version hears that the version changed" internal/httpapi/handlers_content.go \
+  's.replace("f.Params[\"version_changed\"] == \"true\"", "f.Params[\"version_changed\"] == \"never\"")' $app -run '^TestAPublishWithProposalsWithoutBaseVersionIsToldThatItIsMissing$'
+mutate "a publish that replaces any version is asked for its base version" internal/httpapi/handlers_content.go \
+  's.replace("if err != nil \x26\x26 in.Overwrite {", "if err != nil \x26\x26 in.Overwrite \x26\x26 false {")' $app -run '^TestAPublishWithProposalsWithoutBaseVersionIsToldThatItIsMissing$'
+mutate "a large copy is audited as done by hand" internal/pages/content.go \
+  's.replace("s.jobs.EnqueueFor(ctx, tx, jobCopy, copyJob{PageID: id, Input: in}, c)", "s.jobs.Enqueue(ctx, tx, jobCopy, copyJob{PageID: id, Input: in}, c.UserID)")' $app -run '^TestEveryKindOfWorkInTheBackgroundKeepsItsToken$/^pages.copy$'
 mutate "a draft without a base version is kept" internal/pages/versions.go \
   's.replace("err != nil || !in.NoBase {", "err != nil || !in.NoBase || true {")' $app -run '^TestAChangeWithoutBaseVersionIsToldThatItIsMissing$'
 mutate "a new comment comes without what its writer may do" internal/comments/comments.go \
@@ -10703,8 +10709,14 @@ mutate "a preview counts accounts past their end date" internal/permissions/acce
   's.replace("(u.expires_at IS NULL OR u.expires_at > now()) AND (\n", "(\n")' $app -run '^TestThePreviewOfAccessCountsEveryoneItReaches$'
 mutate "an answer repeats a name that is no field name" internal/jsonfault/jsonfault.go \
   's.replace("if !fieldName.MatchString(name) {", "if false {")' ./internal/jsonfault/ -run '^TestAFaultRepeatsNothingThatWasSent$'
-mutate "an answer names any number of fields" internal/jsonfault/jsonfault.go \
-  's.replace("if len(f.found) < maxFaults {", "if true {").replace("if len(f.found) == maxFaults || at.depth", "if at.depth")' ./internal/jsonfault/ -run '^TestARefusalNamesAtMostTenFields$'
+mutate "a preview tells whether the account of one person works" internal/permissions/access.go \
+  's.replace("if sub.Type == SubjectUser {\n\t\treturn 1, nil", "if false {\n\t\treturn 1, nil")' $app -run '^TestThePreviewOfAccessCountsEveryoneItReaches$'
+mutate "the search for faults goes through every member of an object" internal/jsonfault/jsonfault.go \
+  's.replace("if len(f.found) == maxFaults {\n\t\t\treturn\n\t\t}\n\t\tf.looked++\n\t\tt := typeOf(name)", "f.looked++\n\t\tt := typeOf(name)")' ./internal/jsonfault/ -run '^TestTheSearchEndsAtTheLastFaultItNames$'
+mutate "the search for faults goes through every item of a list" internal/jsonfault/jsonfault.go \
+  's.replace("if len(f.found) == maxFaults {\n\t\t\treturn\n\t\t}\n\t\tf.looked++\n\t\tf.look(", "f.looked++\n\t\tf.look(")' ./internal/jsonfault/ -run '^Test(TheSearchEndsAtTheLastFaultItNames|ARefusalNamesAtMostTenFields)$'
+mutate "the fields of a struct are read again for each object" internal/jsonfault/jsonfault.go \
+  's.replace("if known, ok := f.structs[t]; ok {", "if known, ok := f.structs[t]; ok \x26\x26 false {")' ./internal/jsonfault/ -run '^TestTheFieldsOfAStructAreReadOnce$'
 mutate "a body that is not valid names no field" internal/httpapi/json.go \
   's.replace("return jsonfault.Explain(seen.kept.Bytes(), err, reflect.TypeOf(dst).Elem())", "_ = reflect.TypeOf(dst)\n\t\treturn jsonfault.Unreadable()")' $app -run '^TestABodyThatCannotBeReadNamesTheFieldAndWhatWasExpected$'
 mutate_web "the log shows a token whose name is hidden as nothing" src/components/via-note.tsx \
