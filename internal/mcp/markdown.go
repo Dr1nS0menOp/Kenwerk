@@ -42,45 +42,59 @@ func markdownOf(raw json.RawMessage) (string, error) {
 }
 
 // markdownAndRest is markdownOf with a list of what the document holds and its Markdown does not.
+// A live block stands in the text as code that names it, which pageDocumentOf turns back.
 func markdownAndRest(raw json.RawMessage) (markdown string, leftOut []string, err error) {
 	doc, err := parseStored(raw)
 	if err != nil || doc.Type == "" {
 		return "", nil, err
 	}
+	doc = document.LiveBlocksAsCode(doc)
 	for _, loss := range document.NotInMarkdown(doc) {
 		leftOut = append(leftOut, fmt.Sprintf("%s: %d", loss.What, loss.Before))
 	}
 	return document.ToMarkdownWithMerges(doc, func(id uuid.UUID) string { return attachmentScheme + id.String() }), leftOut, nil
 }
 
-// lostBy says what a page held in the version before and holds fewer of in its new text.
-func lostBy(before pageFacts, now json.RawMessage) ([]string, error) {
-	was, err := parseStored(before.Document)
-	if err != nil {
-		return nil, err
-	}
-	is, err := parseStored(now)
-	if err != nil {
-		return nil, err
-	}
-	var lost []string
-	for _, loss := range document.LostBetween(was, is) {
-		lost = append(lost, fmt.Sprintf("The page has fewer %s: %d before, %d now. Version %d in its history still has them.",
-			loss.What, loss.Before, loss.After, before.CurrentVersion))
-	}
-	return lost, nil
-}
-
-// documentOf turns Markdown into a document of the editor's format, with the warnings of what
+// readMarkdown turns Markdown into a document of the editor's format, with the warnings of what
 // could not be kept as it was. The API checks the document again when it stores it.
-func documentOf(markdown string) (json.RawMessage, []string, error) {
+func readMarkdown(markdown string) (document.Node, []string, error) {
 	if len(markdown) > maxMarkdownIn {
-		return nil, nil, errMarkdownTooLong
+		return document.Node{}, nil, errMarkdownTooLong
 	}
 	doc, warnings := document.FromMarkdownWithMerges([]byte(markdown), func(destination string) (uuid.UUID, bool) {
 		id, err := uuid.Parse(strings.TrimPrefix(destination, attachmentScheme))
 		return id, err == nil && strings.HasPrefix(destination, attachmentScheme)
 	})
+	return doc, warnings, nil
+}
+
+// documentOf is readMarkdown for a comment, which holds no live blocks.
+func documentOf(markdown string) (json.RawMessage, []string, error) {
+	doc, warnings, err := readMarkdown(markdown)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := document.Marshal(doc)
+	return raw, warnings, err
+}
+
+// pageDocumentOf is readMarkdown for the next version of a page: live blocks come back, and the
+// warnings also say what the version before held and the new text holds fewer of.
+func pageDocumentOf(markdown string, before pageFacts) (json.RawMessage, []string, error) {
+	doc, warnings, err := readMarkdown(markdown)
+	if err != nil {
+		return nil, nil, err
+	}
+	was, err := parseStored(before.Document)
+	if err != nil {
+		return nil, nil, err
+	}
+	doc, untaken := document.LiveBlocksFromCode(doc, was)
+	warnings = append(warnings, untaken...)
+	for _, loss := range document.LostBetween(was, doc) {
+		warnings = append(warnings, fmt.Sprintf("The page has fewer %s: %d before, %d now. Version %d in its history still has them.",
+			loss.What, loss.Before, loss.After, before.CurrentVersion))
+	}
 	raw, err := document.Marshal(doc)
 	return raw, warnings, err
 }
@@ -90,17 +104,22 @@ func documentOf(markdown string) (json.RawMessage, []string, error) {
 func parts(markdown string) []string {
 	var out []string
 	for len(markdown) > maxPart {
-		cut := strings.LastIndexByte(markdown[:maxPart], '\n') + 1
-		if cut <= 0 {
-			cut = maxPart
-			for cut > 0 && !isRuneStart(markdown[cut]) {
-				cut--
-			}
-		}
-		out = append(out, markdown[:cut])
-		markdown = markdown[cut:]
+		part := cutAt(markdown, maxPart)
+		out = append(out, part)
+		markdown = markdown[len(part):]
 	}
 	return append(out, markdown)
+}
+
+// cutAt is the start of a text of more than limit bytes, up to the end of a line where one fits.
+func cutAt(text string, limit int) string {
+	if cut := strings.LastIndexByte(text[:limit], '\n') + 1; cut > 0 {
+		return text[:cut]
+	}
+	for limit > 0 && !isRuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
 
 // isRuneStart says whether b starts a character in UTF-8, so a cut never splits one.
