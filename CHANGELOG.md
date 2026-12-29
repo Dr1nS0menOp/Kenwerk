@@ -7,6 +7,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ### Fixed: a page or a file that someone else moves or deletes at the same moment (wave FX53)
 - A page that was deleted while someone else saved or renamed it could stay visible, although it was in the trash, and go for good when its time in the trash ended. It now stays in the trash, and the other person hears that the page is gone
 - A page in the trash no longer finishes its review
+- Turning a draft into a blog post while the draft moves could end in an error for one of the two. Both now get an answer
 - When someone moved a page to another space or a file to another page, a change that waited for the move could still count for the old place: archive, sort, copy, move, a page workflow, a page made from a placeholder, or the delete of a file. It now looks again after the wait, and asks again whether you may do it there
 - Moving such a page to another space while someone restored it or deleted it for good could end in an error for one of the two. Both now get an answer
 - Upgrade impact: none. A page that is visible although the trash still lists it is not deleted for good any more. Restore its item in the trash to put it right. Until then the server log names the item each time the server clears what is past its time
