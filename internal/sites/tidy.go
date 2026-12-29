@@ -23,12 +23,16 @@ import (
 // siteFolder is what targetFor makes.
 var siteFolder = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{8}$`)
 
-// isSite says whether a folder in the folder for sites is one that a build made. Anything else is
-// left alone, also a folder that only has a name of the same shape, such as backup-20260101.
+// siteFolders names the folders that are named like one of a site. No other name may go to the
+// database: it can be bytes that are no text, and then the database refuses all of them.
+func (s *Service) siteFolders() ([]string, error) {
+	folders, err := foldersIn(s.options.PublishDir)
+	return slices.DeleteFunc(folders, func(name string) bool { return !siteFolder.MatchString(name) }), err
+}
+
+// isSite says whether a folder that is named like one of a site is one that a build made. Anything
+// else is left alone, such as backup-20260101.
 func (s *Service) isSite(name string) (bool, error) {
-	if !siteFolder.MatchString(name) {
-		return false, nil
-	}
 	_, err := os.Stat(filepath.Join(s.options.PublishDir, name, buildsFolder))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -43,7 +47,7 @@ func (s *Service) removeOrphanSites(ctx context.Context) error {
 	if s.options.PublishDir == "" {
 		return nil
 	}
-	folders, err := foldersIn(s.options.PublishDir)
+	folders, err := s.siteFolders()
 	if err != nil || len(folders) == 0 {
 		return err
 	}

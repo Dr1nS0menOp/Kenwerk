@@ -5864,6 +5864,14 @@ mutate "the clean-up of links takes one that was not made here" internal/sites/l
   's.replace("return gone[hex.EncodeToString([]byte(hash))]", "return gone[hex.EncodeToString([]byte(hash))] || len(hash) > 0")' $app -run '^TestSitesAndLinksOfAnotherInstallationAreLeftAloneAndReported$'
 mutate "the clean-up of sites takes one that is live" internal/sites/tidy.go \
   's.replace("WHERE v.target = folder.name)", "WHERE v.target = v.name)")' $app -run '^TestTheFolderOfASiteThatIsLiveStays$'
+mutate "a folder name that is no text stops the check of every site" internal/sites/rule.go \
+  's.replace("folders, unlisted := s.siteFolders()", "folders, unlisted := foldersIn(s.options.PublishDir)")' $app -run '^TestAFolderNameThatIsNoTextDoesNotKeepAClosedPagePublic$'
+mutate "a folder name that is no text stops the clean-up of sites" internal/sites/tidy.go \
+  's.replace("folders, err := s.siteFolders()", "folders, err := foldersIn(s.options.PublishDir)")' $app -run '^TestAFolderNameThatIsNoTextDoesNotKeepADeletedSitePublic$'
+mutate "a folder name with an accent stops the report of other sites" internal/sites/marks.go \
+  's.replace("folders, err := s.siteFolders()", "folders, err := foldersIn(s.options.PublishDir)").replace("name[len(name)-siteMark:]", "name[max(0, len(name)-siteMark):]")' $app -run '^TestAFolderNameWithAnAccentDoesNotStopTheReport$'
+mutate "a folder that cannot be listed stops the check of every site" internal/sites/rule.go \
+  's.replace("\tfailed = append(failed, err)\n\ttype unfitSite", "\tif err != nil {\n\t\treturn errors.Join(append(failed, err)...)\n\t}\n\ttype unfitSite")' $app -run '^TestAClosedPageLeavesTheSiteWhenTheFolderCannotBeListed$'
 mutate "a folder that cannot be opened keeps a deleted site" internal/sites/tidy.go \
   's.replace("\tfor _, name := range gone {\n", "\tfor _, name := range folders {\n\t\tif _, err := s.isSite(name); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tfor _, name := range gone {\n")' $app -run '^TestAFolderThatCannotBeOpenedIsReportedAndDoesNotKeepADeletedSite$'
 mutate "a folder that cannot be opened is not reported" internal/sites/marks.go \
