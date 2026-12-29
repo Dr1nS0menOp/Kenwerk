@@ -13,6 +13,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - Markdown with more than 100,000 table cells, or more than 100 levels of lists and quotes inside each other, is kept as plain text, with a warning that names the limit
 - Upgrade impact: none. Files exported before are read as before
 
+
 ### Public sites and links are checked again when they are stored (wave FX47)
 - A public site changes in one step: what its build holds is checked, shown and recorded together. A page that closes while a build is made is not in it, a site that is withdrawn or deleted meanwhile stays so, and only a newer build takes the place of the one that is live
 - A site that a person withdrew comes back only when somebody publishes it after that

@@ -122,22 +122,25 @@ func textOfSigns(choices []byte) string {
 	return b.String()
 }
 
-// Each text takes a few of the signs, so that they meet often enough to stand inside each other.
+// choicesOfAFew makes a text of only two to eight of the signs, so that they meet often enough to stand
+// inside each other.
+func choicesOfAFew(random *rand.ChaCha8) []byte {
+	drawn := make([]byte, 10+maxSigns)
+	_, _ = random.Read(drawn) // it never fails
+	few, choices := drawn[2:4+drawn[0]%7], drawn[10:11+drawn[1]%maxSigns]
+	for i, c := range choices {
+		choices[i] = few[int(c)%len(few)]
+	}
+	return choices
+}
+
 func TestTheCountsOfTheLimitsAreNeverBelowWhatTheParserDoes(t *testing.T) {
 	const texts = 30_000
 	meter := newWorkMeter()
-	random := rand.New(rand.NewPCG(56, 1))
+	random := rand.NewChaCha8([32]byte{56})
 	var most readerWork
 	for range texts {
-		signs := make([]byte, 2+random.IntN(7))
-		for i := range signs {
-			signs[i] = byte(random.IntN(len(markdownSigns)))
-		}
-		choices := make([]byte, 1+random.IntN(maxSigns))
-		for i := range choices {
-			choices[i] = signs[random.IntN(len(signs))]
-		}
-		did := meter.check(t, textOfSigns(choices))
+		did := meter.check(t, textOfSigns(choicesOfAFew(random)))
 		most = readerWork{max(most.cells, did.cells), max(most.deepest, did.deepest), max(most.looked, did.looked)}
 		if t.Failed() {
 			return
@@ -149,12 +152,9 @@ func TestTheCountsOfTheLimitsAreNeverBelowWhatTheParserDoes(t *testing.T) {
 }
 
 func FuzzTheCountsOfTheLimitsAreNeverBelowWhatTheParserDoes(f *testing.F) {
-	for seed := range uint64(20) {
-		random, choices := rand.New(rand.NewPCG(56, seed)), make([]byte, maxSigns)
-		for i := range choices {
-			choices[i] = byte(random.IntN(len(markdownSigns)))
-		}
-		f.Add(choices)
+	random := rand.NewChaCha8([32]byte{57})
+	for range 20 {
+		f.Add(choicesOfAFew(random))
 	}
 	meter := newWorkMeter()
 	f.Fuzz(func(t *testing.T, choices []byte) { meter.check(t, textOfSigns(choices)) })
