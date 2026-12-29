@@ -2745,7 +2745,7 @@ mutate_web "the create menu offers a page to anyone who may not create pages" sr
 mutate_web "the create menu draws a line around a group with nothing in it" src/create-catalogue.ts \
   's.replace("groups.filter((group) => group.length > 0)", "groups")' src/create-catalogue.test.ts
 mutate_web "the create menu puts the folder and the link before the kinds" src/create-catalogue.ts \
-  's.replace("  [\x27live\x27, \x27page\x27, \x27database\x27, \x27smartLink\x27],\n  [\x27folder\x27, \x27link\x27],", "  [\x27folder\x27, \x27link\x27],\n  [\x27live\x27, \x27page\x27, \x27database\x27, \x27smartLink\x27],")' src/create-catalogue.test.ts
+  's.replace("  [\x27live\x27, \x27page\x27, \x27database\x27, \x27whiteboard\x27, \x27smartLink\x27],\n  [\x27folder\x27, \x27link\x27],", "  [\x27folder\x27, \x27link\x27],\n  [\x27live\x27, \x27page\x27, \x27database\x27, \x27whiteboard\x27, \x27smartLink\x27],")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a blog post to anyone who may not write one" src/create-catalogue.ts \
   's.replace("if (extras.blog \x26\x26 mayCreate(scope.can, \x27post\x27)) added", "if (extras.blog) added")' src/create-catalogue.test.ts
 mutate_web "the top bar offers a blog post in a space with no blog" src/create-catalogue.ts \

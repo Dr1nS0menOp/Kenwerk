@@ -305,7 +305,7 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
     );
   const isLost = phase?.kind === 'lost';
   return (
-    <section className="board" aria-label={t('whiteboard.name')}>
+    <section aria-label={t('whiteboard.name')}>
       <div className="edit-bar">
         <div className="edit-strip-start">
           <KindMark item={{ kind: page.kind, emoji: page.emoji }} />
