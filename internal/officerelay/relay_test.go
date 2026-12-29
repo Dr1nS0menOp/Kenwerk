@@ -235,6 +235,9 @@ func TestARequestThatComesBackToTheRelayEnds(t *testing.T) {
 	turns := 0
 	w.answer = func(rw http.ResponseWriter, r *http.Request) {
 		turns++
+		if turns > 3 { // a relay that does not stop must fail this test, not run until it has no sockets left
+			return
+		}
 		w.relay.Serve(rw, r, editorOrigin)
 	}
 	file := httptest.NewRequest(http.MethodGet, engineRoot+"/browser/0123abcd/bundle.js", nil)
