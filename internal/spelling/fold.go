@@ -2,7 +2,7 @@
 
 // Package spelling says which ways to write a word are the same word to a search (spec 080,
 // wave FX55): with or without accents, and a word inside text that puts no spaces between words.
-// The database keeps the same rule in the functions of migration 0146, which make the words that
+// The database keeps the same rule in the functions of migration 0151, which make the words that
 // are stored; this package makes the words that are asked for. TestTheDatabaseFoldsAsWeDo and
 // TestTheDatabaseSplitsAsWeDo hold the two equal.
 package spelling
@@ -34,7 +34,7 @@ func Fold(text string) string {
 
 // unspacedSigns are the signs of the scripts whose words are found inside a run of them: Chinese
 // and Japanese, which put no spaces between words, Korean, which joins endings and other words to
-// a word, and Thai. search_split of migration 0146 names the same ones.
+// a word, and Thai. search_split of migration 0151 names the same ones.
 var unspacedSigns = &unicode.RangeTable{
 	R16: []unicode.Range16{
 		{Lo: 0x0e01, Hi: 0x0e3a, Stride: 1},

@@ -10703,21 +10703,21 @@ mutate "a word no index can hold drops out of the query" internal/spelling/term.
   's.replace("if len(word) \x3e maxWordBytes {", "if false {")' $app -run '^TestAVeryLongQueryGetsAnAnswer$'
 mutate "a long query makes a regular expression without a bound" internal/spelling/mark.go \
   's.replace("if out.Len()+len(way) \x3e= maxFinderBytes {", "if false {")' ./internal/spelling/ -run '^TestAFinderIsBounded$'
-mutate "a word at the limit of an index refuses a comment" internal/db/migrations/0146_search_spellings.sql \
+mutate "a word at the limit of an index refuses a comment" internal/db/migrations/0151_search_spellings.sql \
   's.replace("\x3e 2044", "\x3e 9999")' ./internal/spelling/ -run '^TestAWordAtTheLimitOfAnIndexIsKept$'
-mutate "a restore cannot build the indexes of other spellings" internal/db/migrations/0146_search_spellings.sql \
+mutate "a restore cannot build the indexes of other spellings" internal/db/migrations/0151_search_spellings.sql \
   's.replace(" SET search_path FROM CURRENT", "")' ./internal/spelling/ -run '^TestTheIndexesCanBeBuiltWithoutASearchPath$'
 mutate "a migration in a deadlock stops the upgrade" internal/db/migrate.go \
   's.replace("(!isLockTimeout(err) \x26\x26 !isDeadlock(err))", "!isLockTimeout(err)")' ./internal/db/ -run '^TestAMigrationInADeadlockWithASaveRunsAgain$'
 mutate "the pass leaves the other spellings of a text out" internal/pages/search_text.go \
   's.replace("search.RefreshSpellings(ctx, tx, ids)", "error(nil)")' $app -run '^TestThePassGivesOlderEntriesTheirOtherSpellings$'
-mutate "the database keeps the letters that stand for two" internal/db/migrations/0146_search_spellings.sql \
+mutate "the database keeps the letters that stand for two" internal/db/migrations/0151_search_spellings.sql \
   's.replace("\x27ß\x27, \x27ss\x27", "\x27ß\x27, \x27ß\x27")' ./internal/spelling/ -run '^TestTheDatabaseFoldsAsWeDo$'
-mutate "the database splits no Korean" internal/db/migrations/0146_search_spellings.sql \
+mutate "the database splits no Korean" internal/db/migrations/0151_search_spellings.sql \
   's.replaceAll("\\uac00-\\ud7a3", "")' ./internal/spelling/ -run '^TestTheDatabaseSplitsAsWeDo$'
-mutate "a page with too many words cannot be saved" internal/db/migrations/0146_search_spellings.sql \
+mutate "a page with too many words cannot be saved" internal/db/migrations/0151_search_spellings.sql \
   's.replace("EXCEPTION WHEN program_limit_exceeded THEN\n    RETURN NULL;\n", "")' ./internal/spelling/ -run '^TestAPageWithTooManyWordsKeepsItsWordsAsWritten$'
-mutate "an excerpt shows the start of the text instead of the word" internal/db/migrations/0146_search_spellings.sql \
+mutate "an excerpt shows the start of the text instead of the word" internal/db/migrations/0151_search_spellings.sql \
   's.replace("ELSE regexp_instr(t, finder, 1, 1, 0, \x27i\x27) END", "ELSE 0 END")' ./internal/spelling/ -run '^TestAnExcerptShowsThePartWithAnotherSpelling$'
 # Wave FX57: what an action came through, and answers that say what is wrong.
 mutate "the log of a space tells the name of another person's token" internal/identity/via_names.go \
