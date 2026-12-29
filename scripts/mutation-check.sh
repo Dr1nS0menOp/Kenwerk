@@ -5119,7 +5119,7 @@ mutate "search leaves out the caption of a table" internal/document/document.go 
 mutate "the text pass fills the readers' entry from the working version" internal/pages/search_text.go \
   's.replace("JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version", "JOIN page_versions v ON v.page_id = p.id AND v.number = GREATEST(p.current_version, COALESCE((SELECT c.head_version FROM page_control c WHERE c.page_id = p.id), 0))")' $app -run '^TestTheTextPass'
 mutate "the text pass creates an entry readers match" internal/search/text_pass.go \
-  's.replace("SELECT page_id FROM search_documents WHERE page_id > $1 ORDER BY page_id LIMIT $2", "SELECT id FROM pages WHERE id > $1 ORDER BY id LIMIT $2").replace(/UPDATE search_documents d[\s\S]*?IS DISTINCT FROM n\.body/, "INSERT INTO search_documents (page_id, title, body) SELECT n.page_id, \x27\x27, n.body FROM unnest($1::uuid[], $2::text[]) AS n(page_id, body) ON CONFLICT (page_id) DO UPDATE SET body = EXCLUDED.body")' $app -run '^TestTheTextPass'
+  's.replace("SELECT page_id FROM search_documents WHERE page_id > $1 ORDER BY page_id LIMIT $2", "SELECT id FROM pages WHERE id > $1 ORDER BY id LIMIT $2").replace(/UPDATE search_documents d SET body[\s\S]*?IS DISTINCT FROM n\.body/, "INSERT INTO search_documents (page_id, title, body) SELECT n.page_id, \x27\x27, n.body FROM unnest($1::uuid[], $2::text[]) AS n(page_id, body) ON CONFLICT (page_id) DO UPDATE SET body = EXCLUDED.body")' $app -run '^TestTheTextPass'
 mutate "the text pass brings back a working entry that was dropped" internal/search/text_pass.go \
   's.replace(/UPDATE search_working d[\s\S]*?IS DISTINCT FROM n\.body/, "INSERT INTO search_working (page_id, title, body) SELECT n.page_id, \x27\x27, n.body FROM unnest($1::uuid[], $2::text[]) AS n(page_id, body) ON CONFLICT (page_id) DO UPDATE SET body = EXCLUDED.body")' $app -run '^TestTheTextPass'
 mutate "the text pass runs beside an older release" internal/app/search_text.go \
@@ -10676,7 +10676,7 @@ mutate "a word in quotes finds another spelling" internal/spelling/term.go \
 mutate "a run of signs is taken for one word" internal/spelling/term.go \
   's.replace("if r.unspaced {", "if r.text == \"\" {")' $app -run '^TestAWordInsideASentenceWithoutSpacesIsFound$'
 mutate "a run before another word in quotes may go on" internal/spelling/term.go \
-  's.replace(", more: i \x3c len(words)-1}", "}")' ./internal/spelling/ -run '^TestAPhraseAsksForItsWordsNextToEachOther$'
+  's.replace(", more: i \x3c len(words)-1}", ", more: i \x3c 0}")' ./internal/spelling/ -run '^TestAPhraseAsksForItsWordsNextToEachOther$'
 mutate "a long run asks for a pair for every sign" internal/spelling/term.go \
   's.replace("if len(signs) \x3e maxPairs {", "if len(signs) \x3c 0 {")' ./internal/spelling/ -run '^TestALongRunOfSignsAsksForABoundedNumberOfPairs$'
 mutate "a word in quotes is marked in another spelling" internal/spelling/mark.go \
@@ -10684,7 +10684,7 @@ mutate "a word in quotes is marked in another spelling" internal/spelling/mark.g
 mutate "a word with other accents stands before the word as typed" internal/search/words.go \
   's.replace("p.sql.titlesBefore(otherTitle), title)", "p.sql.titlesBefore(title), otherTitle)")' $app -run '^TestAWordAsTypedStandsBeforeTheSameWordWithOtherAccents$'
 mutate "a title in another spelling is left to the text" internal/search/words.go \
-  's.replace("p.sql.titlesBefore(otherTitle), title)", "p.sql.titles, title)")' $app -run '^TestATitleInAnotherSpellingIsFoundBesideTheWordAsTypedInTheText$'
+  's.replace("if err := p.addAll(ctx, p.sql.titlesBefore(otherTitle), title)", "_ = otherTitle\n\tif err := p.addAll(ctx, p.sql.titles, title)")' $app -run '^TestATitleInAnotherSpellingIsFoundBesideTheWordAsTypedInTheText$'
 mutate "NOT leaves out the word as typed only" internal/search/words.go \
   's.replace("if t.asTyped \x26\x26 s.negated {", "if false {")' $app -run '^TestQuotesAndTheSyntaxKeepTheirMeaningWithAccents$'
 mutate "a title in another spelling skips the rule on the row" internal/search/words.go \
