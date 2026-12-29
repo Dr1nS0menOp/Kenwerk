@@ -101,13 +101,19 @@ func TestBlockAnswersStayInsideTheCredential(t *testing.T) {
 	if status != http.StatusOK || len(list) != 5 || list[0].Answer == nil || list[1].Answer == nil {
 		t.Fatalf("a token that reads pages got %d %s", status, got)
 	}
-	for i, scope := range map[int]string{2: "task:read", 3: "person:read", 4: "watch:read"} {
+	wantScopeMissing(t, list, map[int]string{2: "task:read", 3: "person:read", 4: "watch:read"})
+	if status, got := e.bearer("GET", path, e.tokenWith(owner, []string{"space:read"}, ""), ""); status != http.StatusForbidden {
+		t.Errorf("without page:read: %d %s", status, got)
+	}
+}
+
+// wantScopeMissing checks that each block at a key has no answer, and names the scope it needs.
+func wantScopeMissing(t *testing.T, list []blocks.OnPage, scopes map[int]string) {
+	t.Helper()
+	for i, scope := range scopes {
 		if list[i].Answer != nil || list[i].NoAnswer != blocks.NoAnswerScope || list[i].Scope != scope {
 			t.Errorf("%s without %s: %+v", list[i].Kind, scope, list[i])
 		}
-	}
-	if status, got := e.bearer("GET", path, e.tokenWith(owner, []string{"space:read"}, ""), ""); status != http.StatusForbidden {
-		t.Errorf("without page:read: %d %s", status, got)
 	}
 }
 
@@ -132,16 +138,21 @@ func TestBlockAnswersAreBounded(t *testing.T) {
 		t.Errorf("the limit is not at 40 blocks: %+v %+v", list[39], list[40])
 	}
 
-	// Pages that show pages count each time one is read.
+	owner.wantPagesInPagesBounded(space, home, page)
+}
+
+// Pages that show pages count each time one is read.
+func (u *user) wantPagesInPagesBounded(space, home, page string) {
+	u.e.t.Helper()
 	inner := make([]any, 45)
 	for i := range inner {
 		inner[i] = liveBlock("embedded_page", map[string]any{"page": page})
 	}
-	wide := owner.pageOfBlocks(space, home, "Wide", inner...)
-	nest := owner.pageOfBlocks(space, home, "Nest", liveBlock("embedded_page", map[string]any{"page": wide}), liveBlock("breadcrumbs", nil))
-	got := owner.want(200, "GET", "/api/v1/pages/"+nest+"/block-answers", nil)
-	if list := blockAnswers(t, got); !strings.Contains(got, "More pages are shown here than one answer holds") || len(list) != 2 || list[1].NoAnswer != blocks.NoAnswerLimit {
-		t.Errorf("an answer of many pages is not bounded: %.600s", got)
+	wide := u.pageOfBlocks(space, home, "Wide", inner...)
+	nest := u.pageOfBlocks(space, home, "Nest", liveBlock("embedded_page", map[string]any{"page": wide}), liveBlock("breadcrumbs", nil))
+	got := u.want(200, "GET", "/api/v1/pages/"+nest+"/block-answers", nil)
+	if list := blockAnswers(u.e.t, got); !strings.Contains(got, "More pages are shown here than one answer holds") || len(list) != 2 || list[1].NoAnswer != blocks.NoAnswerLimit {
+		u.e.t.Errorf("an answer of many pages is not bounded: %.600s", got)
 	}
 }
 
