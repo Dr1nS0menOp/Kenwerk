@@ -149,6 +149,8 @@ type Client struct {
 	denied map[string]int
 	failed int
 	pauses int
+	// brokenFiles counts the files that did not come, or not to their end, in a row.
+	brokenFiles int
 }
 
 // New makes a client for the site at base: its address, or the gateway of the vendor with the cloud
@@ -215,6 +217,8 @@ func (c *Client) TakeStats() Stats {
 type Page struct {
 	Items []json.RawMessage
 	Next  string
+	// Bodiless says that the items were asked for without their bodies, which were too large to read.
+	Bodiless bool
 }
 
 type pageAnswer struct {
@@ -238,6 +242,10 @@ func (c *Client) Page(ctx context.Context, call Call, path string, query url.Val
 	var in pageAnswer
 	if err := c.GetJSON(ctx, call, path, q, &in); err != nil {
 		return Page{}, err
+	}
+	// A list without its items, not even none, is some other answer, and no end of the list.
+	if in.Results == nil {
+		return Page{}, &Error{Class: ClassHostile, Call: call}
 	}
 	next, err := cursorOf(in.Links.Next)
 	if err != nil {
@@ -363,17 +371,28 @@ func (c *Client) accept(call Call, a answer, into any) error {
 		// The error of the decoder can hold a piece of the answer, so it is not kept.
 		return &Error{Class: ClassHostile, Call: call}
 	}
-	c.mu.Lock()
-	c.failed, c.pauses, c.denied[call.Kind] = 0, 0, 0
-	c.mu.Unlock()
+	c.resetRuns(call)
 	return nil
+}
+
+// succeeded notes a good answer whose body is not read here.
+func (c *Client) succeeded(call Call, header http.Header) {
+	c.noteHeaders(header)
+	c.resetRuns(call)
+}
+
+// resetRuns ends the runs of failures, pauses and refusals that a good answer breaks.
+func (c *Client) resetRuns(call Call) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failed, c.pauses, c.denied[call.Kind] = 0, 0, 0
 }
 
 // settleFailure handles a call that got no good answer: refused here, cut, too large or a failure
 // of the site. Only the last may be tried again.
 func (c *Client) settleFailure(call Call, err error, attempt int) (bool, error) {
 	if errors.Is(err, outward.ErrBodyTooLarge) {
-		return false, &Error{Class: ClassHostile, Call: call}
+		return false, &Error{Class: ClassHostile, Call: call, TooLarge: true}
 	}
 	var refusal *apperr.Error
 	if errors.Is(err, outward.ErrRefused) || errors.As(err, &refusal) {

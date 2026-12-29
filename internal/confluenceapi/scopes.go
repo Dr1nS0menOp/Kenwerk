@@ -46,6 +46,16 @@ var (
 	CallProperties       = Call{Kind: "properties", What: "the properties of a page", Scopes: []string{"read:page:confluence"}, Item: true}
 	CallRestrictionState = Call{Kind: "restrictions", What: "the restrictions of a page", Scopes: []string{"read:page:confluence"}, Item: true}
 	CallFolderState      = Call{Kind: "folder_restrictions", What: "the restrictions of a folder", Scopes: []string{"read:folder:confluence"}, Item: true}
+	CallWhiteboardState  = Call{Kind: "whiteboard_restrictions", What: "the restrictions of a whiteboard", Scopes: []string{"read:whiteboard:confluence"}, Item: true}
+	CallDatabaseState    = Call{Kind: "database_restrictions", What: "the restrictions of a database", Scopes: []string{"read:database:confluence"}, Item: true}
+)
+
+// The calls of the write (CI2b).
+var (
+	CallVersions     = Call{Kind: "versions", What: "the versions of a page", Scopes: []string{"read:page:confluence"}, Item: true}
+	CallReplies      = Call{Kind: "replies", What: "the replies to a comment", Scopes: []string{"read:comment:confluence"}, Item: true}
+	CallFileVersions = Call{Kind: "file_versions", What: "the versions of a file", Scopes: []string{"read:attachment:confluence"}, Item: true}
+	CallDownload     = Call{Kind: "downloads", What: "the content of a file", Scopes: []string{"readonly:content.attachment:confluence"}, Item: true}
 )
 
 // scopeList is every scope that the import from a site needs, in all of its waves (CI2a to CI2f):

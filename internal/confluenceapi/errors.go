@@ -50,6 +50,12 @@ const (
 	ClassTooManyPauses
 )
 
+// tooLarge says whether an error is an answer larger than is read.
+func tooLarge(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.TooLarge
+}
+
 // Error is a failed call. Its text names the call and what to do, never the address, the query, an
 // answer or a credential: those can hold secrets or other people's words (SEC-356, SEC-357).
 type Error struct {
@@ -61,7 +67,10 @@ type Error struct {
 	// ScopeCheck says that the site answered with a scope check that failed. It never names the
 	// scope, so the sentence lists every scope the import needs.
 	ScopeCheck bool
-	cause      error
+	// TooLarge says that a ClassHostile answer was larger than is read. A list may then be asked for in
+	// smaller parts (EachWithBodies).
+	TooLarge bool
+	cause    error
 }
 
 // classText is the sentence of the classes whose words need nothing of the call.
