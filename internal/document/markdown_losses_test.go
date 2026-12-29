@@ -20,7 +20,7 @@ func markedText(mark string) string {
 // featureSamples holds a text with exactly one of each feature. The parts of a template and a
 // whiteboard are left out: no page an assistant reads or writes as Markdown holds them.
 var featureSamples = map[string]string{
-	"merged table cells":     `{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","attrs":{"colspan":2},"content":[` + someWords + `]}]},{"type":"tableRow","content":[{"type":"tableCell","content":[` + someWords + `]},{"type":"tableCell","content":[` + someWords + `]}]}]}`,
+	"merged table cells": `{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","attrs":{"colspan":2},"content":[` + someWords + `]}]},{"type":"tableRow","content":[{"type":"tableCell","content":[` + someWords + `]},{"type":"tableCell","content":[` + someWords + `]}]}]}`,
 	"lists, headings, quotes, code blocks or further paragraphs in table cells": `{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"bulletList","content":[{"type":"listItem","content":[` + someWords + `]}]}]}]}]}`,
 	"live blocks":            `{"type":"dynamic","attrs":{"kind":"child_pages"}}`,
 	"charts":                 `{"type":"chart","attrs":{"table":"abcdefgh","title":"Costs"}}`,

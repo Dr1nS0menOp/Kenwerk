@@ -123,7 +123,7 @@ func TestATableWhoseRowsAllSpanTheSameColumnsLosesNothing(t *testing.T) {
 func TestMergesOverTheLimitAreNamedAndLeaveNoText(t *testing.T) {
 	cells := make([]string, 40)
 	for i := range cells {
-		cells[i] = spanned(TypeTableCell, "x", 1, 1000)
+		cells[i] = spanned(TypeTableHeader, "x", 1, 1000)
 	}
 	rows := []string{rowOf(cells...)}
 	for range 999 {
