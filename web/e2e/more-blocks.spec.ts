@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Spec 026: the rest of dynamic blocks, and the small points of the UI test.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { ADMIN, checkAccessibility, expect, login, newSpace, publishedPage, test } from './helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -96,6 +96,36 @@ test('a timeline draws its lines and tells them to a screen reader', async ({ pa
   await expect(block.locator('rect')).toHaveCount(1);
   await expect(block.locator('circle')).toHaveCount(1);
   await expect(block.getByRole('listitem')).toHaveCount(2);
+  await checkAccessibility(page);
+});
+
+test('a timeline keeps its words small and its bars apart on a wide page, and has dates', async ({ page }) => {
+  const space = await newSpace(page, 'Roadmap block');
+  const home = await publishedPage(page, space.id, 'Roadmap', 'x');
+  await page.setViewportSize({ width: 2200, height: 900 });
+  const block = await showBlock(page, home, 'Roadmap', 'timeline', {
+    items: [
+      'Bike | Cargo rack | 2026-12-08 | 2027-02-01',
+      'Bike | Smaller frame size | 2027-01-17 | 2027-04-17',
+      'Light | Brighter rear light | 2026-11-13 | 2027-01-07',
+      'Light | Brake light | 2027-01-12 | 2027-03-18',
+    ],
+  });
+  const boxOf = async (what: Locator) => (await what.boundingBox())!;
+  const word = (text: string) => block.locator('svg text', { hasText: text });
+  await expect(word('Jan 2027')).toBeVisible();
+  const wide = await boxOf(word('Cargo rack'));
+  expect(wide.height).toBeLessThan(22);
+  const [rack, frame] = [await boxOf(block.locator('rect').nth(0)), await boxOf(block.locator('rect').nth(1))];
+  expect(rack.y + rack.height).toBeLessThanOrEqual(frame.y);
+  await checkAccessibility(page);
+
+  // On a phone the words keep their size too, and the block scrolls on its own, also by keyboard.
+  await page.setViewportSize({ width: 420, height: 800 });
+  const region = block.getByRole('region', { name: 'Timeline, scrolls sideways' });
+  await expect(region).toHaveAttribute('tabindex', '0');
+  expect(Math.abs((await boxOf(word('Cargo rack'))).height - wide.height)).toBeLessThan(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await checkAccessibility(page);
 });
 

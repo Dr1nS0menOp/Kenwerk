@@ -2,7 +2,7 @@
 // Every kind of dynamic block and its settings form. The server has the same list
 // (internal/document/dynamic.go) and is the one that decides.
 import type { Json } from '../../../api';
-import type { TimelineItem } from '../../chart';
+import type { TimelineItem } from '../../timeline-layout';
 
 export type SettingType =
   'text' | 'list' | 'lines' | 'number' | 'switch' | 'date' | 'page' | 'pages' | 'sort' | 'choice' | 'rule';
