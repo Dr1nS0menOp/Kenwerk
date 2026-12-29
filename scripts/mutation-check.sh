@@ -1844,6 +1844,8 @@ mutate "a line break in a cell ends its row" internal/document/markdown.go \
   's.replace("b.WriteString(\"<br>\") // a cell is one line", "b.WriteString(\"\\\\\\n\")")' ./internal/document -run '^TestWhatACellHoldsStaysOnTheLineOfItsRow$'
 mutate "the text of a footnote loses its mark" internal/document/markdown.go \
   's.replace("return c.footnote(v)", "return c.blocks(v)")' ./internal/document -run '^TestAFootnoteKeepsItsText$'
+mutate "a tab before a footnote doubles the end of its mark" internal/document/markdown.go \
+  's.replace("node != nil \x26\x26 before.Padding > 0", "false")' ./internal/document -run '^(TestAFootnoteAfterATabKeepsOnlyItsText|TestTheCountsOfTheLimitsHoldWhereTheyOnceFellShort)$'
 mutate "an address that no link uses goes without a word" internal/document/markdown.go \
   's.replace("\tc.warnUnusedDefinitions()\n", "")' ./internal/document -run '^TestWhatIsLeftOutOfMarkdownIsReported$'
 mutate "backslashes and entities of Markdown become text" internal/document/markdown.go \
