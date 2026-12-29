@@ -110,14 +110,17 @@ func (e *OfficeEngine) ForgeCalls() {
 	e.forges = true
 }
 
+// checkedFile is the path of the file Kenwerk names when it checks an engine.
+const checkedFile = "/wopi/files/check"
+
 // openPage does what the page of an engine starts: the engine asks Kenwerk about the file with the
-// token of the form.
+// token of the form. It does so only for the file of a check, and calls no address it was sent.
 func (e *OfficeEngine) openPage(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	listener, forges := e.listener, e.forges
 	e.mu.Unlock()
-	file, err := url.Parse(r.URL.Query().Get("WOPISrc"))
-	if err != nil || listener == "" {
+	source := r.URL.Query().Get("WOPISrc")
+	if listener == "" || !strings.HasSuffix(source, checkedFile) {
 		return
 	}
 	token := r.PostFormValue("access_token")
@@ -126,12 +129,12 @@ func (e *OfficeEngine) openPage(w http.ResponseWriter, r *http.Request) {
 	if forges {
 		signer = &OfficeEngine{t: e.t, current: officeKeys[2]()}
 	}
-	call, err := http.NewRequestWithContext(r.Context(), http.MethodGet, listener+file.EscapedPath()+query, nil) //nolint:gosec // G704: the listener the test names
+	call, err := http.NewRequestWithContext(r.Context(), http.MethodGet, listener+checkedFile+query, nil) //nolint:gosec // G704: the listener the test names
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	call.Header = signer.Sign(token, file.String()+query, time.Now())
+	call.Header = signer.Sign(token, source+query, time.Now())
 	resp, err := http.DefaultClient.Do(call) //nolint:gosec // G704: the listener the test names
 	if err != nil {
 		return
