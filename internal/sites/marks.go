@@ -84,11 +84,11 @@ func (s *Service) FindUnknown(ctx context.Context) (UnknownFolders, error) {
 
 // unknownSites also names a folder that cannot be opened: it may well be a site.
 func (s *Service) unknownSites(ctx context.Context) ([]string, error) {
-	folders, err := foldersIn(s.options.PublishDir)
+	folders, err := s.siteFolders()
 	if err != nil {
 		return nil, err
 	}
-	unknown, err := s.withoutMark(ctx, folders, func(name string) string { return name[max(0, len(name)-siteMark):] })
+	unknown, err := s.withoutMark(ctx, folders, func(name string) string { return name[len(name)-siteMark:] })
 	return slices.DeleteFunc(unknown, func(name string) bool {
 		site, err := s.isSite(name)
 		return err == nil && !site

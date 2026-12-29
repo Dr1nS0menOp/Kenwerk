@@ -16,6 +16,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - A file that is deleted, also for good, moved to another page or rejected by the virus scanner leaves the site at once. A public link that shows it is withdrawn
 - Going back to an earlier build holds, also when another build was on its way
 - Every ten minutes Kenwerk checks all public sites and links again, for a page that closed without that being handled
+- Kenwerk still checks what is public when the folder for public sites holds a name it cannot read, or when it cannot list that folder
 - A folder there that cannot be opened or removed does not keep the folders of other deleted sites and links public
 - In the folder for public sites, an installation removes only what it made there itself. When it starts, its log says which other sites and links are in that folder, and docs/operations/public-sites.md tells how to find and remove them
 - Upgrade impact: look in the log after the first start. A site or a link that it reports as not made by this installation stays public until you remove its folder yourself

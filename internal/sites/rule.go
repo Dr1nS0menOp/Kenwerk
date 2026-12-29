@@ -205,9 +205,7 @@ func (s *Service) enforceReleased(ctx context.Context, m outbox.Message) error {
 func (s *Service) Enforce(ctx context.Context) error {
 	failed := []error{s.markFolders(ctx), s.enforceLinks(ctx), s.removeOrphanSites(ctx)}
 	list, err := s.sitesToCheck(ctx)
-	if err != nil {
-		return errors.Join(append(failed, err)...)
-	}
+	failed = append(failed, err)
 	type unfitSite struct {
 		id      uuid.UUID
 		verdict fitness
@@ -238,18 +236,17 @@ func (s *Service) CheckRegularly(ctx context.Context) error {
 }
 
 // sitesToCheck lists the sites that show something or may do so soon: one with a live build, one
-// that is being built, and one with files, which may not be what is on record.
+// that is being built, and one with files, which may not be what is on record. When the folders
+// cannot be listed, it gives the first two beside the error.
 func (s *Service) sitesToCheck(ctx context.Context) ([]uuid.UUID, error) {
-	folders, err := foldersIn(s.options.PublishDir)
-	if err != nil {
-		return nil, err
-	}
+	folders, unlisted := s.siteFolders()
 	rows, err := s.pool.Query(ctx, `SELECT v.id FROM public_sites v WHERE v.live_build > 0 OR v.target = ANY($1)
 		OR EXISTS (SELECT 1 FROM public_site_builds b WHERE b.site_id = v.id AND b.state = 'building') ORDER BY v.id`, folders)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(unlisted, err)
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	list, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	return list, errors.Join(unlisted, err)
 }
 
 func (s *Service) check(ctx context.Context, id uuid.UUID) (fitness, error) {
