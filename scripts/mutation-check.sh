@@ -1951,13 +1951,13 @@ mutate "the limit for an answer of Kenwerk ends a download" internal/officerelay
 mutate "any body is read as the form of the editor" internal/officerelay/relay.go \
   's.replace("err != nil || media != formType {", "err != nil || media == \"\" {")' $relay -run TestAFormThatIsNotThePagesOwnIsRefused
 mutate "Kenwerk answers at another port of the office editor" internal/httpapi/office_relay.go \
-  's.replace("asked.Hostname()", "asked.Host")' $httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
+  's.replace("asked.Hostname()", "asked.Host")' ./internal/httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
 mutate "Kenwerk answers at the office editor with a dot at the end" internal/httpapi/office_relay.go \
-  's.replace("strings.TrimSuffix(asked.Hostname(), \".\")", "asked.Hostname()")' $httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
+  's.replace("strings.TrimSuffix(asked.Hostname(), \".\")", "asked.Hostname()")' ./internal/httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
 mutate "Kenwerk answers at the office editor in capitals" internal/httpapi/office_relay.go \
-  's.replace("return strings.EqualFold(strings.TrimSuffix(asked.Hostname(), \".\"), u.Hostname())", "return strings.TrimSuffix(asked.Hostname(), \".\") == u.Hostname()")' $httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
+  's.replace("return strings.EqualFold(strings.TrimSuffix(asked.Hostname(), \".\"), u.Hostname())", "return strings.TrimSuffix(asked.Hostname(), \".\") == u.Hostname()")' ./internal/httpapi -run TestEveryWayToTheHostOfTheEditorReachesTheRelay
 mutate "the origin of Kenwerk is compared as it was typed" internal/httpapi/office_relay.go \
-  's.replace("config.WithoutUsualPort(u.Scheme, u.Host)", "config.WithoutUsualPort(\"\", \"\") + u.Host")' $httpapi -run TestTheOriginOfKenwerkIsReadAsABrowserSendsIt
+  's.replace("config.WithoutUsualPort(u.Scheme, u.Host)", "config.WithoutUsualPort(\"\", \"\") + u.Host")' ./internal/httpapi -run TestTheOriginOfKenwerkIsReadAsABrowserSendsIt
 mutate "a version past what the database counts is an error" internal/officedocs/relay.go \
   's.replace("strconv.ParseInt(number, 10, 32)", "strconv.ParseInt(number, 10, 64)")' $app -run TestADownloadNeedsADocumentThatIsOpen
 mutate "a token opens the office editor after its session ended" internal/officedocs/relay.go \
