@@ -253,8 +253,10 @@ func (c *converter) block(n ast.Node) []Node {
 		return append([]Node{{Type: TypeParagraph, Content: inline}}, hoisted...)
 	case *ast.Blockquote:
 		content := c.blocks(v)
-		if kind, rest, ok := panelOf(content); ok && c.startsWithAlert(v) {
-			return []Node{{Type: TypePanel, Attrs: map[string]any{"kind": kind}, Content: rest}}
+		if c.startsWithAlert(v) { // first, because panelOf takes the mark out of the content
+			if kind, rest, ok := panelOf(content); ok {
+				return []Node{{Type: TypePanel, Attrs: map[string]any{"kind": kind}, Content: rest}}
+			}
 		}
 		if len(content) == 0 {
 			content = []Node{{Type: TypeParagraph}}
@@ -872,6 +874,7 @@ func textMarkdown(n Node) string {
 	}
 	return lead + s + trail
 }
+
 // longestBacktickRun returns the length of the longest run of backticks in s. A fence one
 // longer than it cannot close early. It reads s once: growing a fence until s no longer
 // contains it reads s once per backtick of the run.

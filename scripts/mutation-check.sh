@@ -1845,7 +1845,7 @@ mutate "backslashes and entities of Markdown become text" internal/document/mark
 mutate "words that look like an entity are read as one" internal/document/markdown.go \
   's.replace("{ return entityInText.ReplaceAllString(s, `\\$0`) }", "{ return s }")' ./internal/document -run '^TestEscapedTextComesBackAsItWas$'
 mutate "an escaped alert becomes a panel" internal/document/markdown.go \
-  's.replace("; ok \x26\x26 c.startsWithAlert(v) {", "; ok {")' ./internal/document -run '^TestAnEscapedAlertStaysAQuote$'
+  's.replace("if c.startsWithAlert(v) {", "if true {")' ./internal/document -run '^TestAnEscapedAlertStaysAQuote$'
 mutate "a paragraph that starts like a list becomes one" internal/document/markdown.go \
   's.replace("return start[:sign] + `\\` + start[sign:]", "return start[:sign] + start[sign:]")' ./internal/document -run '^TestAParagraphStaysAParagraph$'
 mutate "what a new text loses is not counted" internal/document/markdown_losses.go \

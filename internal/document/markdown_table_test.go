@@ -62,43 +62,47 @@ func asJSON(t *testing.T, n Node) string {
 	return string(raw)
 }
 
+var mergeHead = rowOf(headOf("Service"), headOf("Environment"), headOf("State"))
+
+// mergedTables holds each kind of merge with the lines an assistant has to read.
+var mergedTables = map[string]struct {
+	table string
+	want  []string
+}{
+	"a cell over two rows": {
+		tableOf(mergeHead, rowOf(spanned(TypeTableCell, "Mail", 1, 2), cellOf("Test"), cellOf("fine")), rowOf(cellOf("Production"), cellOf("down"))),
+		[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | Test | fine |", "| {merged up} | Production | down |"},
+	},
+	"a cell over two rows in the middle": {
+		tableOf(mergeHead, rowOf(cellOf("Mail"), spanned(TypeTableCell, "Test", 1, 2), cellOf("fine")), rowOf(cellOf("Wiki"), cellOf("down"))),
+		[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | Test | fine |", "| Wiki | {merged up} | down |"},
+	},
+	"a cell over two columns": {
+		tableOf(mergeHead, rowOf(spanned(TypeTableCell, "Mail", 2, 1), cellOf("fine")), rowOf(cellOf("Wiki"), cellOf("Test"), cellOf("down"))),
+		[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | {merged left} | fine |", "| Wiki | Test | down |"},
+	},
+	"a cell over two columns and two rows": {
+		tableOf(mergeHead, rowOf(spanned(TypeTableCell, "Mail", 2, 2), cellOf("fine")), rowOf(cellOf("down")), rowOf(cellOf("Wiki"), cellOf("Test"), cellOf("fine"))),
+		[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | {merged left} | fine |", "| {merged up} | {merged up} | down |", "| Wiki | Test | fine |"},
+	},
+	"a header over two columns": {
+		tableOf(rowOf(headOf("Service"), spanned(TypeTableHeader, "State", 2, 1)), rowOf(cellOf("Mail"), cellOf("fine"), cellOf("today"))),
+		[]string{"| Service | State | {merged left} |", "| --- | --- | --- |", "| Mail | fine | today |"},
+	},
+	"a header over two rows": {
+		tableOf(rowOf(spanned(TypeTableHeader, "Service", 1, 2), headOf("State")), rowOf(cellOf("fine")), rowOf(cellOf("Mail"), cellOf("down"))),
+		[]string{"| Service | State |", "| --- | --- |", "| {merged up} | fine |", "| Mail | down |"},
+	},
+	"a row that only holds what comes from above": {
+		tableOf(rowOf(headOf("A"), headOf("B")), rowOf(spanned(TypeTableCell, "1", 1, 2), spanned(TypeTableCell, "2", 1, 2)), rowOf(), rowOf(cellOf("3"), cellOf("4"))),
+		[]string{"| A | B |", "| --- | --- |", "| 1 | 2 |", "| {merged up} | {merged up} |", "| 3 | 4 |"},
+	},
+}
+
 // Each value stands under its own column and in its own row, a merged place says so, and the
 // table that is read back is the table that was written.
 func TestMergedCellsKeepEveryValueInItsColumnAndRow(t *testing.T) {
-	head := rowOf(headOf("Service"), headOf("Environment"), headOf("State"))
-	for name, test := range map[string]struct {
-		table string
-		want  []string
-	}{
-		"a cell over two rows": {
-			tableOf(head, rowOf(spanned(TypeTableCell, "Mail", 1, 2), cellOf("Test"), cellOf("fine")), rowOf(cellOf("Production"), cellOf("down"))),
-			[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | Test | fine |", "| {merged up} | Production | down |"},
-		},
-		"a cell over two rows in the middle": {
-			tableOf(head, rowOf(cellOf("Mail"), spanned(TypeTableCell, "Test", 1, 2), cellOf("fine")), rowOf(cellOf("Wiki"), cellOf("down"))),
-			[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | Test | fine |", "| Wiki | {merged up} | down |"},
-		},
-		"a cell over two columns": {
-			tableOf(head, rowOf(spanned(TypeTableCell, "Mail", 2, 1), cellOf("fine")), rowOf(cellOf("Wiki"), cellOf("Test"), cellOf("down"))),
-			[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | {merged left} | fine |", "| Wiki | Test | down |"},
-		},
-		"a cell over two columns and two rows": {
-			tableOf(head, rowOf(spanned(TypeTableCell, "Mail", 2, 2), cellOf("fine")), rowOf(cellOf("down")), rowOf(cellOf("Wiki"), cellOf("Test"), cellOf("fine"))),
-			[]string{"| Service | Environment | State |", "| --- | --- | --- |", "| Mail | {merged left} | fine |", "| {merged up} | {merged up} | down |", "| Wiki | Test | fine |"},
-		},
-		"a header over two columns": {
-			tableOf(rowOf(headOf("Service"), spanned(TypeTableHeader, "State", 2, 1)), rowOf(cellOf("Mail"), cellOf("fine"), cellOf("today"))),
-			[]string{"| Service | State | {merged left} |", "| --- | --- | --- |", "| Mail | fine | today |"},
-		},
-		"a header over two rows": {
-			tableOf(rowOf(spanned(TypeTableHeader, "Service", 1, 2), headOf("State")), rowOf(cellOf("fine")), rowOf(cellOf("Mail"), cellOf("down"))),
-			[]string{"| Service | State |", "| --- | --- |", "| {merged up} | fine |", "| Mail | down |"},
-		},
-		"a row that only holds what comes from above": {
-			tableOf(rowOf(headOf("A"), headOf("B")), rowOf(spanned(TypeTableCell, "1", 1, 2), spanned(TypeTableCell, "2", 1, 2)), rowOf(), rowOf(cellOf("3"), cellOf("4"))),
-			[]string{"| A | B |", "| --- | --- |", "| 1 | 2 |", "| {merged up} | {merged up} |", "| 3 | 4 |"},
-		},
-	} {
+	for name, test := range mergedTables {
 		t.Run(name, func(t *testing.T) {
 			first := normalized(t, test.table)
 			markdown, again, warnings := readBack(t, first)
