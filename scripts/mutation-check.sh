@@ -1065,7 +1065,9 @@ mutate "a silent update reaches watchers" internal/notify/fanout.go \
 mutate "a stored mention keeps the name" internal/document/attrs.go \
   's.replace("out[\"kind\"] = MentionUser\n\t}\n\treturn nil", "out[\"kind\"] = MentionUser\n\t}\n\tout[\"label\"] = in[\"label\"]\n\treturn nil")' $app -run TestAMentionStoresTheIdAndNeverTheName
 mutate "search does not find a mentioned person" internal/search/words.go \
-  's.replace("WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@", "WHERE COALESCE(x.other_words, x.tsv) @@")' $app -run TestAMentionStoresTheIdAndNeverTheName
+  's.replace("WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@", "WHERE COALESCE(x.other_words, x.tsv) @@").replace("OR (x.tsv || n.tsv) @@", "OR x.tsv @@")' $app -run TestAMentionStoresTheIdAndNeverTheName
+mutate "a mentioned person is found by their name as written alone" internal/search/words.go \
+  's.replace("WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@", "WHERE COALESCE(x.other_words, x.tsv) @@")' $app -run '^TestAPageIsFoundByTheNamesOnItWithoutTheirAccents$'
 mutate "an unpublished sentence reaches readers" internal/comments/comments.go \
   's.replace("if reachedReaders(t.anchor, doc) {", "if t.id != uuid.Nil || reachedReaders(t.anchor, doc) {")' $app -run TestInlineThreadsResolveAndStayWithEditorsUntilPublishing
 mutate "a reaction changes an archived space" internal/permissions/evaluate.go \
