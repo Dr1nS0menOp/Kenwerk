@@ -10690,7 +10690,7 @@ mutate "NOT leaves out the word as typed only" internal/search/words.go \
 mutate "a title in another spelling skips the rule on the row" internal/search/words.go \
   's.replace("JOIN (SELECT v.page_id FROM perm_visible_pages(@user, @credential) v WHERE v.page_id = ANY(@ids)) v ON v.page_id = o.id", "").replace("where := t.match + notHidden", "where := t.match")' $app -run '^TestAPageHiddenFromAReaderIsNotFoundByAnotherSpelling$'
 mutate "a page that has no other spellings yet is not found" internal/search/words.go \
-  's.replace("` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`", "` OR (` + others + ` IS NOT NULL AND ` + words + ` @@ ` + matchesWide + `))`")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
+  's.replace("` IS NULL AND ` + words", "` IS NOT NULL AND ` + words")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
 mutate "the query of a rule finds the words as typed only" internal/search/search.go \
   's.replace("COALESCE(d.other_words, d.tsv) @@ to_tsquery(\x27simple\x27, $2) OR ", "")' $app -run '^TestTheQueryOfARuleFindsAnotherSpelling$'
 mutate "a long text is searched by its places only" internal/search/language.go \
@@ -10698,13 +10698,15 @@ mutate "a long text is searched by its places only" internal/search/language.go 
 mutate "a rule with NOT overlooks another spelling" internal/search/language.go \
   's.replace("if p.Negated {", "if false {")' $app -run '^TestTheQueryOfARuleFindsAnotherSpelling$'
 mutate "a NOT inside a NOT loses a title" internal/search/words.go \
-  's.replace("if !s.accented \x26\x26 !s.negated {", "if !s.accented {")' $app -run '^TestANotInsideANotFindsAnotherSpelling$'
+  's.replace("return parsed.Accented || parsed.Negated", "return parsed.Accented")' $app -run '^TestANotInsideANotFindsAnotherSpelling$'
 mutate "a word no index can hold drops out of the query" internal/spelling/term.go \
   's.replace("if len(word) \x3e maxWordBytes {", "if false {")' $app -run '^TestAVeryLongQueryGetsAnAnswer$'
 mutate "a long query makes a regular expression without a bound" internal/spelling/mark.go \
   's.replace("if out.Len()+len(way) \x3e= maxFinderBytes {", "if false {")' ./internal/spelling/ -run '^TestAFinderIsBounded$'
 mutate "a word at the limit of an index refuses a comment" internal/db/migrations/0146_search_spellings.sql \
-  's.replace("\x3c= 2044", "\x3c= 9999")' ./internal/spelling/ -run '^TestAWordAtTheLimitOfAnIndexIsKept$'
+  's.replace("\x3e 2044", "\x3e 9999")' ./internal/spelling/ -run '^TestAWordAtTheLimitOfAnIndexIsKept$'
+mutate "a restore cannot build the indexes of other spellings" internal/db/migrations/0146_search_spellings.sql \
+  's.replace(" SET search_path FROM CURRENT", "")' ./internal/spelling/ -run '^TestTheIndexesCanBeBuiltWithoutASearchPath$'
 mutate "a migration in a deadlock stops the upgrade" internal/db/migrate.go \
   's.replace("(!isLockTimeout(err) \x26\x26 !isDeadlock(err))", "!isLockTimeout(err)")' ./internal/db/ -run '^TestAMigrationInADeadlockWithASaveRunsAgain$'
 mutate "the pass leaves the other spellings of a text out" internal/pages/search_text.go \

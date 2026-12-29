@@ -55,6 +55,7 @@ func logSearches(t *testing.T, people ...*user) {
 		{"nothing found", "zqxjvwkq"},
 		{"a quoted phrase", `"annual report"`},
 		{"with NOT", "woord500 NOT coordinatie"},
+		{"NOT with an accent", "woord500 NOT coördinatie"},
 		{"Japanese", "東京"},
 	} {
 		query, u := url.QueryEscape(s.text), people[i%len(people)]
@@ -65,15 +66,18 @@ func logSearches(t *testing.T, people ...*user) {
 
 // logLists measures what reads names: comments and tasks by an index, the last two row by row.
 func logLists(t *testing.T, viewer, root *user, space string) {
-	t.Logf("comments %v, tasks %v, people %v", timeOf(viewer, "/api/v1/search?kind=comment&q=coordinatie"),
-		timeOf(viewer, "/api/v1/search?kind=task&q=coordinatie"), timeOf(viewer, "/api/v1/people?q=naam7"))
+	for _, word := range []string{"coördinatie", "coordinatie"} {
+		t.Logf("%s in comments %v, in tasks %v", word, timeOf(viewer, "/api/v1/search?kind=comment&q="+url.QueryEscape(word)),
+			timeOf(viewer, "/api/v1/search?kind=task&q="+url.QueryEscape(word)))
+	}
+	t.Logf("people %v", timeOf(viewer, "/api/v1/people?q=naam7"))
 	t.Logf("the filter of the page tree %v, the list of users %v", timeOf(viewer, "/api/v1/spaces/"+space+"/tree/find?q=zqxjvwkq"),
 		timeOf(root, "/api/v1/admin/users?q=zqxjvwkq"))
 }
 
-// logLongTexts measures a word that stands in the titles of 25 pages with the largest text only.
+// logLongTexts measures a word that stands in the titles of 25 pages of about 100 KB, and not in their text.
 func logLongTexts(t *testing.T, e *env, viewer *user) {
-	e.sql(`UPDATE search_documents SET title = 'Zebra', body = repeat('filler wórds and more ', 17000)
+	e.sql(`UPDATE search_documents SET title = 'Zebra', body = repeat('filler wórds and more ', 5000)
 		WHERE page_id IN (SELECT page_id FROM search_documents WHERE title LIKE 'Generated%' ORDER BY page_id LIMIT 25)`)
 	e.sql("UPDATE pages SET title = 'Zebra' WHERE id IN (SELECT page_id FROM search_documents WHERE title = 'Zebra')")
 	t.Logf("a word in the titles of 25 long pages %v", timeOf(viewer, "/api/v1/search?q=zebra"))
