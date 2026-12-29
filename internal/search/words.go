@@ -49,10 +49,13 @@ type tier struct {
 const (
 	matchesWords = `to_tsquery('simple', @words)`
 	matchesWide  = `to_tsquery('simple', @wide)`
-	notAsTyped   = ` AND lower(w.title) <> lower(@text)`
-	// titleHolds and textHolds say whether a title or a page holds the words in any spelling.
+	// matchesHeld is the words as typed where they help to say what is found (Parsed.held).
+	matchesHeld = `to_tsquery('simple', @held)`
+	notAsTyped  = ` AND lower(w.title) <> lower(@text)`
+	// titleHolds and textHolds say whether a title or a page holds the words in any spelling. A title
+	// is too short to need the words as typed beside it.
 	titleHolds = `COALESCE(w.other_words, w.words) @@ ` + matchesWide
-	textHolds  = `COALESCE(d.other_words, d.tsv) @@ ` + matchesWide
+	textHolds  = `(COALESCE(d.other_words, d.tsv) @@ ` + matchesWide + ` OR d.tsv @@ ` + matchesHeld + `)`
 )
 
 var (
@@ -160,7 +163,8 @@ const wildcardFilter = `
 	AND NOT EXISTS (SELECT 1 FROM unnest(@patterns::text[]) pt WHERE NOT (d.title || ' ' || d.body) ~* pt)`
 
 const (
-	newest = ` ORDER BY w.updated_at DESC, w.page_id DESC LIMIT @need`
+	newestFirst = ` ORDER BY w.updated_at DESC, w.page_id DESC`
+	newest      = newestFirst + ` LIMIT @need`
 	// everyRowOrder sorts on an expression on purpose. On the plain column the planner
 	// may walk the dates and read the text of all pages, for a common word that only old
 	// pages hold. Here it has to start from the index of words (spec 028, D3).
@@ -179,9 +183,10 @@ type sqlOf struct {
 }
 
 // holdsOthers is the condition for another spelling, in the shape the index of other words serves.
-// A page without other spellings can only hold a word that was typed with an accent.
+// A page without other spellings can only hold a word that was typed with an accent, or meet a NOT
+// inside a NOT that the words as typed do not.
 func (s sqlOf) holdsOthers(others, words string) string {
-	if !s.accented {
+	if !s.accented && !s.negated {
 		return others + ` @@ ` + matchesWide
 	}
 	return s.holdsAny(others, words)
@@ -189,7 +194,7 @@ func (s sqlOf) holdsOthers(others, words string) string {
 
 // holdsAny is the condition for any spelling, in a shape that both indexes of words serve.
 func (s sqlOf) holdsAny(others, words string) string {
-	return `(` + others + ` @@ ` + matchesWide + ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`
+	return `(` + others + ` @@ ` + matchesWide + ` OR ` + words + ` @@ ` + matchesHeld + ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`
 }
 
 func (s sqlOf) readsText(t tier) bool {
@@ -254,19 +259,25 @@ func (s sqlOf) titles(t tier) string {
 	if t.order != "" {
 		order = t.order
 	}
+	return `SELECT w.page_id` + s.titleRows(t) + order
+}
+
+func (s sqlOf) titleRows(t tier) string {
 	where := rowScope
 	if t.others {
 		where += ` AND ` + s.holdsOthers(`w.other_words`, `w.words`)
 	}
-	return `SELECT w.page_id FROM search_pages w` + s.joins(t) + ` WHERE ` + where + ` AND ` + s.tail(t) + order
+	return ` FROM search_pages w` + s.joins(t) + ` WHERE ` + where + ` AND ` + s.tail(t)
 }
 
-// titlesBefore reads a title tier and then next, in one round trip. The parts of a UNION ALL run one
-// after the other, as a search has no parallel workers (searchSettings), and the limit stops before
-// next once the first has filled it.
+// titlesBefore reads a title tier and then next, in one round trip. The limit of next is what the
+// first left of it, and a limit of 0 reads nothing, so next costs nothing once the first filled it.
 func (s sqlOf) titlesBefore(next tier) func(tier) string {
 	return func(first tier) string {
-		return `SELECT found.page_id FROM ((` + s.titles(first) + `) UNION ALL (` + s.titles(next) + `)) found LIMIT @need`
+		return `WITH before AS MATERIALIZED (SELECT 1 AS step, w.updated_at, w.page_id` + s.titleRows(first) + newestFirst + ` LIMIT @need),
+			after AS MATERIALIZED (SELECT 2 AS step, w.updated_at, w.page_id` + s.titleRows(next) + newestFirst + `
+				LIMIT greatest(@need - (SELECT count(*) FROM before), 0))
+			SELECT f.page_id FROM (SELECT * FROM before UNION ALL SELECT * FROM after) f ORDER BY f.step, f.updated_at DESC, f.page_id DESC`
 	}
 }
 
@@ -332,7 +343,7 @@ const mentionHits = `SELECT n.page_id FROM (
 			SELECT y.id FROM groups y WHERE search_vector(y.name) @@ to_tsquery('simple', @names)))
 		GROUP BY m.page_id
 	) n JOIN search_documents x ON x.page_id = n.page_id
-	WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@ ` + matchesWide + ` LIMIT @mentionlimit`
+	WHERE (COALESCE(x.other_words, x.tsv) || n.tsv) @@ ` + matchesWide + ` OR (x.tsv || n.tsv) @@ ` + matchesHeld + ` LIMIT @mentionlimit`
 
 // pickedRows reads every picked row that the rule lets through, in the order of the picking.
 // perm_visible_pages is the rule, for each row on its own and at this moment, so a permission
@@ -363,7 +374,7 @@ const pickedRows = `SELECT p.id, p.space_id, s.key, s.name, COALESCE(sw.title, p
 // then only of pages the person may edit, so the rule is asked about the few rows of drafts
 // in progress, in one query.
 const workingMatches = `SELECT e.page_id FROM perm_editable_pages(@user, @credential) e WHERE e.page_id = ANY (ARRAY(
-	SELECT x.page_id FROM search_working x WHERE COALESCE(x.other_words, x.tsv) @@ ` + matchesWide + ` OR (@plain AND search_fold(x.title) LIKE @like)))`
+	SELECT x.page_id FROM search_working x WHERE COALESCE(x.other_words, x.tsv) @@ ` + matchesWide + ` OR x.tsv @@ ` + matchesHeld + ` OR (@plain AND search_fold(x.title) LIKE @like)))`
 
 // firstOfEach keeps the first place of each page in a list.
 func firstOfEach(list []uuid.UUID) []uuid.UUID {
@@ -463,9 +474,13 @@ func (p *picking) addAll(ctx context.Context, sql func(tier) string, t tier) err
 }
 
 func wordArgs(userID uuid.UUID, q Query, parsed Parsed) pgx.NamedArgs {
+	finder := ""
+	if !q.Quick {
+		finder = parsed.excerptMarks().Finder()
+	}
 	return pgx.NamedArgs{
-		"user": userID, "words": parsed.TSQuery, "wide": parsed.Wide, "names": parsed.AnyTerm, "text": strings.TrimSpace(q.Text),
-		"folded": FoldedText(q.Text), "finder": parsed.excerptMarks().Finder(),
+		"user": userID, "words": parsed.TSQuery, "wide": parsed.Wide, "held": parsed.held(), "names": parsed.AnyTerm, "text": strings.TrimSpace(q.Text),
+		"folded": FoldedText(q.Text), "finder": finder,
 		"space": optID(q.SpaceID), "author": optID(q.AuthorID), "since": optTime(q.Since), "until": optTime(q.Until),
 		"archived": q.IncludeArchived, "kinds": nilIfEmpty(q.Kinds), "labels": nilIfEmpty(allLabels(q, parsed)),
 		"contributors": nilIfEmpty(q.Contributors), "stage": q.Stage, "below": optID(q.Below),

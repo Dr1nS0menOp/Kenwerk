@@ -411,7 +411,8 @@ func appliedChecksums(ctx context.Context, q Querier) (map[int]string, error) {
 
 // applyWithRetry runs one migration in a transaction with a short lock_timeout,
 // so a migration never blocks live traffic for long. On a lock timeout it waits
-// and tries again instead of queueing behind (and in front of) user queries.
+// and tries again instead of queueing behind (and in front of) user queries. It tries again as
+// well when PostgreSQL ends it because it and a save each waited for the other's table.
 func applyWithRetry(ctx context.Context, conn *pgxpool.Conn, m Migration, timeout time.Duration, log *slog.Logger) error {
 	const attempts = 6
 	for i := 1; ; i++ {
@@ -424,7 +425,7 @@ func applyWithRetry(ctx context.Context, conn *pgxpool.Conn, m Migration, timeou
 		if err == nil {
 			return nil
 		}
-		if !isLockTimeout(err) || i == attempts {
+		if (!isLockTimeout(err) && !isDeadlock(err)) || i == attempts {
 			return fmt.Errorf("db: migration %04d_%s failed: %w", m.Version, m.Name, err)
 		}
 		wait := time.Duration(i) * 2 * time.Second

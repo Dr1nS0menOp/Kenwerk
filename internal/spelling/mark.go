@@ -185,37 +185,61 @@ func letterPattern(r rune) string {
 	return `[` + string(r) + writtenAs[string(r)] + `]` + anyMark
 }
 
-// Finder is a regular expression of PostgreSQL that finds the first of the sought words, or empty
-// when there are none.
-func (m Marks) Finder() string {
-	var ways []string
-	for _, s := range m.Words {
-		if HasUnspaced(s.Word) {
-			ways = append(ways, Normal(s.Word))
-			continue
-		}
-		for _, way := range s.patterns() {
-			if way = `\m` + way; !s.Ask.Prefix {
-				way += `\M`
-			}
-			ways = append(ways, way)
-		}
+const (
+	// maxPatternSigns is how much of a word a regular expression holds: a letter is a set of all
+	// its accents there, up to 200 bytes.
+	maxPatternSigns = 64
+	// maxFinderBytes bounds the whole regular expression of a Finder.
+	maxFinderBytes = 16 << 10
+)
+
+// StartOf is the part of a word that a regular expression holds, and whether that is all of it.
+func StartOf(word string) (start string, whole bool) {
+	signs := []rune(word)
+	if len(signs) <= maxPatternSigns {
+		return word, true
 	}
-	return strings.Join(ways, "|")
+	return string(signs[:maxPatternSigns]), false
 }
 
-// patterns are the regular expressions of the forms of a word.
-func (s Sought) patterns() []string {
-	if s.Ask.AsTyped {
-		return []string{Normal(s.Word)}
+// Finder is a regular expression of PostgreSQL that finds the first of the sought words, or empty
+// when there are none. Words past what it may hold are left out: an excerpt then starts elsewhere.
+func (m Marks) Finder() string {
+	var out strings.Builder
+	for _, s := range m.Words {
+		for _, way := range s.patterns() {
+			if out.Len()+len(way) >= maxFinderBytes {
+				return out.String()
+			}
+			if out.Len() > 0 {
+				out.WriteString("|")
+			}
+			out.WriteString(way)
+		}
 	}
-	forms := []string{Fold(s.Word)}
+	return out.String()
+}
+
+// patterns are the regular expressions of a word: as typed, or one for each of its forms.
+func (s Sought) patterns() []string {
+	word, whole := StartOf(s.Word)
+	if HasUnspaced(word) {
+		return []string{Normal(word)}
+	}
+	end := `\M`
+	if s.Ask.Prefix || !whole {
+		end = ""
+	}
+	if s.Ask.AsTyped {
+		return []string{`\m` + Normal(word) + end}
+	}
+	forms := []string{Fold(word)}
 	if s.Ask.Forms != nil {
 		forms = s.Ask.Forms(forms[0])
 	}
 	out := make([]string, len(forms))
 	for i, form := range forms {
-		out[i] = Pattern(form)
+		out[i] = `\m` + Pattern(form) + end
 	}
 	return out
 }

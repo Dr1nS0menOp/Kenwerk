@@ -13,6 +13,21 @@ import (
 // drop a sign, and a letter of phonetic writing that no language uses in a word.
 const otherMark = "ʬ"
 
+// maxWordBytes is the longest word PostgreSQL keeps in an index.
+const maxWordBytes = 2046
+
+// Never is a condition that no text meets, whatever it holds.
+const Never = "('" + otherMark + "' & !'" + otherMark + "')"
+
+// Lexeme writes one word of a query, with suffix for what to match of it. A word too long for the index
+// is in no text. PostgreSQL would leave it out of the query, which then finds texts without it.
+func Lexeme(word, suffix string) string {
+	if len(word) > maxWordBytes {
+		return Never
+	}
+	return "'" + word + "'" + suffix
+}
+
 // maxPairs bounds the pairs asked for one run of signs without spaces.
 const maxPairs = 64
 
@@ -124,12 +139,11 @@ func pairsOf(text string, ask Ask, open bool) []string {
 
 // quoted writes one word of a query with what to match of it.
 func quoted(word, weight string, prefix bool) string {
-	out := "'" + word + "'"
-	if prefix {
-		return out + ":*" + weight
+	switch {
+	case prefix:
+		return Lexeme(word, ":*"+weight)
+	case weight != "":
+		return Lexeme(word, ":"+weight)
 	}
-	if weight != "" {
-		return out + ":" + weight
-	}
-	return out
+	return Lexeme(word, "")
 }

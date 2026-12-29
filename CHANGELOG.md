@@ -111,6 +111,8 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ### Fixed: search finds a word whatever its accents, and inside Japanese text (wave FX55)
 - `coordinator` now finds coördinator and `Straße` finds Strasse, and the other way round, in pages, file names, comments, tasks and the names of people and groups. Pages with the word as you typed it come first. In quotes a word is found with exactly the accents you typed
 - A Chinese, Japanese, Korean or Thai word is now found in the middle of a sentence. Search looks for the signs in their order, so it can also find them as part of another word
+- A search reads the first 1,000 characters of what you type, and a word too long to be in any page finds nothing
+- **Check your automation rules that use a search.** They follow the same rule, so a rule on `coordinator` now also acts on pages with coördinator, and `NOT coordinator` now leaves those pages out. Put the word in quotes to keep a rule to exactly the accents you typed
 - Upgrade impact: nine migrations. Eight of them each build one index while people keep working; on a large installation that takes some minutes. After the upgrade the worker goes through the pages once, in the background. Until it has been at a page, that page is found by its words as written. Pages with accents or without spaces take more room in the database
 
 ### Fixed: search keeps up when two people change a page at once (wave FX42)

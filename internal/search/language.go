@@ -17,6 +17,29 @@ const (
 	titleWeight  = "A"
 )
 
+// maxQueryRunes is how much of a typed text a search reads, the same as the query of a rule may hold.
+const maxQueryRunes = 1000
+
+// read is the part of a typed text that a search reads.
+func read(text string) string {
+	if len(text) <= maxQueryRunes {
+		return text
+	}
+	runes := []rune(text)
+	return string(runes[:min(len(runes), maxQueryRunes)])
+}
+
+// held is TSQuery for a condition that says what is found, beside Wide: other_words counts places only
+// up to 16,383, in signs, so in a long text it does not know which words stand next to each other
+// where the words as written still do. It is a condition that nothing meets when the search leaves
+// something out: a page may hold that in another spelling, which only Wide sees.
+func (p Parsed) held() string {
+	if p.Negated {
+		return spelling.Never
+	}
+	return p.TSQuery
+}
+
 // Parsed is what a typed search means. Every term in TSQuery is letters and digits
 // only, so nothing typed can act as query syntax (spec 011, D18).
 type Parsed struct {
@@ -234,7 +257,7 @@ func (p *parser) term(word string) string {
 
 // exactTerm writes one word as typed: quotes ask for these words and no other forms.
 func (p *parser) exactTerm(word string) string {
-	return "'" + spelling.Normal(word) + "'" + weightSuffix("", p.weight)
+	return spelling.Lexeme(spelling.Normal(word), weightSuffix("", p.weight))
 }
 
 // count keeps to the limit on words, and remembers what to mark in an excerpt and to look for in
@@ -274,14 +297,16 @@ func (p *parser) wildcard(word string) string {
 	if p.wide {
 		return spelling.Term(stem, ask)
 	}
-	return "'" + spelling.Normal(stem) + "'" + weightSuffix("*", p.weight)
+	return spelling.Lexeme(spelling.Normal(stem), weightSuffix("*", p.weight))
 }
 
 // wildcardPattern is a regular expression built only from letters with their accents, digits and
 // what the two wildcards stand for. A word of a script without spaces may stand inside a sentence,
-// so only other words must start and end where the typed one does.
-func wildcardPattern(word string) string {
+// so only other words must start and end where the typed one does. Of a long word only the start is
+// checked: each letter costs the database a set of all its accents.
+func wildcardPattern(typed string) string {
 	var b strings.Builder
+	word, whole := spelling.StartOf(typed)
 	letters := 0
 	for i, r := range word {
 		if !isWildcard(r) {
@@ -295,8 +320,11 @@ func wildcardPattern(word string) string {
 		letters = i + 1
 	}
 	b.WriteString(spelling.Pattern(word[letters:]))
-	if spelling.HasUnspaced(word) {
+	switch {
+	case spelling.HasUnspaced(word):
 		return b.String()
+	case !whole:
+		return `\m` + b.String()
 	}
 	return `\m` + b.String() + `\M`
 }
@@ -598,6 +626,7 @@ func parse(input string, titlesOnly, templates bool) Parsed {
 	if titlesOnly {
 		weight = titleWeight
 	}
+	input = read(input)
 	tokens := tokenize(input)
 	if !templates {
 		tokens = templateAsWords(tokens)

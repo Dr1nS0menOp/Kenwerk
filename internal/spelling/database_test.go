@@ -4,10 +4,13 @@ package spelling
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
 
@@ -48,7 +51,7 @@ func TestTheDatabaseSplitsAsWeDo(t *testing.T) {
 	answers := ask(t, `SELECT n, search_split('a' || chr(n) || 'b') FROM generate_series(1, 262143) n
 		WHERE n NOT BETWEEN 55296 AND 57343 AND n % 65536 < 65534 AND normalize(chr(n), NFC) = chr(n)`)
 	for _, a := range answers {
-		if split := a.Answer != "a"+string(a.Sign)+"b"; split != isUnspaced(a.Sign) {
+		if split := a.Sign != ' ' && strings.Contains(a.Answer, " "); split != isUnspaced(a.Sign) {
 			t.Fatalf("%U: split by the database %v, by us %v", a.Sign, split, isUnspaced(a.Sign))
 		}
 	}
@@ -62,6 +65,8 @@ func TestTheWordsAskedForAreTheWordsStored(t *testing.T) {
 	}{
 		{"De coördinator", Term("coordinator", Ask{}), true},
 		{"De coo\u0308rdinator", Term("coördinator", Ask{}), true},
+		{"De coo\u0308rdinator", Term("coördinator", Ask{AsTyped: true}), true},
+		{"De coördinator", Term(wordOf(2047, "x"), Ask{}), false},
 		{"The coordinator", Term("coördinator", Ask{}), true},
 		{"De coördinator", Term("coordin", Ask{Prefix: true}), true},
 		{"De coördinator", Term("coordin", Ask{}), false},
@@ -89,6 +94,80 @@ func TestTheWordsAskedForAreTheWordsStored(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s in %q: %v, want %v", c.query, c.text, got, c.want)
 		}
+	}
+}
+
+// wordOf is one word of size bytes that ends in sign.
+func wordOf(size int, sign string) string { return strings.Repeat("x", size-len(sign)) + sign }
+
+// PostgreSQL takes a word of 2,046 bytes, and the made spelling of one can be longer than that. It is
+// left out then, and nothing else is.
+func TestAWordAtTheLimitOfAnIndexIsKept(t *testing.T) {
+	pool := testutil.Database(t).Pool
+	for _, sign := range []string{"é", "ß", "ά", "ﬀ", "x"} {
+		for size := 2042; size <= 2048; size++ {
+			var small, other bool
+			if err := pool.QueryRow(context.Background(), `SELECT search_vector($1) @@ to_tsquery('simple', $2),
+				search_other_words('t', 'é', $1) @@ to_tsquery('simple', $2)`, "café "+wordOf(size, sign), Term("cafe", Ask{})).Scan(&small, &other); err != nil {
+				t.Fatalf("a word of %d bytes that ends in %s: %v", size, sign, err)
+			}
+			if !small || !other {
+				t.Errorf("beside a word of %d bytes that ends in %s, the others lose their spellings: %v %v", size, sign, small, other)
+			}
+		}
+	}
+}
+
+// A comment and a task with such a word may be there already when an installation is upgraded: the
+// indexes of this wave must be built over them, or the node does not start.
+func TestAnUpgradeBuildsItsIndexesOverAWordAtTheLimit(t *testing.T) {
+	ctx, pool := context.Background(), testutil.EmptyDatabase(t).Pool
+	migs, err := db.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := slices.IndexFunc(migs, func(m db.Migration) bool { return strings.Contains(m.SQL, "FUNCTION search_folded_beside") })
+	if _, err := db.Migrate(ctx, pool, migs[:first], db.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, sql := range []string{
+		"SET LOCAL session_replication_role = replica", // the rows stand alone here, without their page
+		`INSERT INTO comments (id, origin_instance_id, space_id, page_id, author_id, body)
+			SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+				jsonb_build_object('type', 'text', 'text', repeat('x', 2046 - octet_length(s)) || s) FROM unnest('{é,ß,ά}'::text[]) s`,
+		`INSERT INTO page_tasks (id, page_id, space_id, text, creator_id, position)
+			SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), repeat('x', 2046 - octet_length(s)) || s, gen_random_uuid(), 0
+			FROM unnest('{é,ß,ά}'::text[]) s`,
+	} {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Migrate(ctx, pool, migs, db.Options{}); err != nil {
+		t.Fatalf("the upgrade stops: %v", err)
+	}
+}
+
+// A list that no index helps calls search_fold for every row, so PostgreSQL has to write it into the query.
+func TestFoldingANameIsPartOfTheQuery(t *testing.T) {
+	rows, err := testutil.Database(t).Pool.Query(context.Background(), "EXPLAIN (VERBOSE, COSTS OFF) SELECT 1 FROM users WHERE search_fold(display_name) = 'x'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(plan, "\n"), "search_fold") {
+		t.Errorf("a call for every row:\n%s", strings.Join(plan, "\n"))
 	}
 }
 
