@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/spelling"
 )
@@ -48,8 +49,6 @@ type tier struct {
 const (
 	matchesWords = `to_tsquery('simple', @words)`
 	matchesWide  = `to_tsquery('simple', @wide)`
-	// matchesOthers is one query, so the index answers it whole and no words are unpacked.
-	matchesOthers = `(` + matchesWide + ` && !!` + matchesWords + `)`
 	notAsTyped   = ` AND lower(w.title) <> lower(@text)`
 	// titleHolds and textHolds say whether a title or a page holds the words in any spelling.
 	titleHolds = `COALESCE(w.other_words, w.words) @@ ` + matchesWide
@@ -179,18 +178,18 @@ type sqlOf struct {
 	accented bool
 }
 
-// holdsOthers is the condition for query, which asks for other spellings, in the shape the index of
-// other words serves. A page without them can only hold a word that was typed with an accent.
-func (s sqlOf) holdsOthers(others, words, query string) string {
+// holdsOthers is the condition for another spelling, in the shape the index of other words serves.
+// A page without other spellings can only hold a word that was typed with an accent.
+func (s sqlOf) holdsOthers(others, words string) string {
 	if !s.accented {
-		return others + ` @@ ` + query
+		return others + ` @@ ` + matchesWide
 	}
-	return holdsAny(others, words, query)
+	return s.holdsAny(others, words)
 }
 
-// holdsAny is the condition for query in any spelling, in a shape that both indexes of words serve.
-func holdsAny(others, words, query string) string {
-	return `(` + others + ` @@ ` + query + ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + query + `))`
+// holdsAny is the condition for any spelling, in a shape that both indexes of words serve.
+func (s sqlOf) holdsAny(others, words string) string {
+	return `(` + others + ` @@ ` + matchesWide + ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`
 }
 
 func (s sqlOf) readsText(t tier) bool {
@@ -236,15 +235,16 @@ func (s sqlOf) wordHits(t tier) string {
 }
 
 // hits is what a tier asks the index of words: the words as typed, another spelling and not as
-// typed, or any spelling.
+// typed, or any spelling. EXCEPT lets the index answer "not as typed" as well: a condition would
+// unpack the words of every page that holds them.
 func (s sqlOf) hits(t tier) string {
 	switch {
 	case t.asTyped:
 		return `x.tsv @@ ` + matchesWords
 	case t.others:
-		return s.holdsOthers(`x.other_words`, `x.tsv`, matchesOthers)
+		return s.holdsOthers(`x.other_words`, `x.tsv`) + ` EXCEPT SELECT y.page_id FROM search_documents y WHERE y.tsv @@ ` + matchesWords
 	}
-	return holdsAny(`x.other_words`, `x.tsv`, matchesWide)
+	return s.holdsAny(`x.other_words`, `x.tsv`)
 }
 
 // titles reads a title tier in one step. A title is small, so even a walk past many of them
@@ -256,9 +256,18 @@ func (s sqlOf) titles(t tier) string {
 	}
 	where := rowScope
 	if t.others {
-		where += ` AND ` + s.holdsOthers(`w.other_words`, `w.words`, matchesWide)
+		where += ` AND ` + s.holdsOthers(`w.other_words`, `w.words`)
 	}
 	return `SELECT w.page_id FROM search_pages w` + s.joins(t) + ` WHERE ` + where + ` AND ` + s.tail(t) + order
+}
+
+// titlesBefore reads a title tier and then next, in one round trip. The parts of a UNION ALL run one
+// after the other, as a search has no parallel workers (searchSettings), and the limit stops before
+// next once the first has filled it.
+func (s sqlOf) titlesBefore(next tier) func(tier) string {
+	return func(first tier) string {
+		return `SELECT found.page_id FROM ((` + s.titles(first) + `) UNION ALL (` + s.titles(next) + `)) found LIMIT @need`
+	}
 }
 
 func (s sqlOf) every(t tier) string {
@@ -296,23 +305,18 @@ const searchSettings = `cfg AS MATERIALIZED (SELECT set_config('statement_timeou
 		set_config('pg_trgm.word_similarity_threshold', '` + NearThreshold + `', true) AS threshold,
 		set_config('enable_seqscan', 'off', true) AS scans)`
 
-// prepare works out in one round trip what every step of a search uses: the settings above,
+// prepareSQL works out in one round trip what every step of a search uses: the settings above,
 // the spaces of the person (only when the memo of this node does not hold them under the
 // generation that is current, which is what @memogen is: the database says so inside the snapshot
 // that would read them), the hidden pages, the pages found through a name and the working
 // versions of the person. The planner does not count what it costs to unpack the words of a row.
 // For a word in a fifth of the pages it reads them all, 175 ms against 13 ms through the index.
-// Last, it says whether any page at all holds the words in another spelling: mostly none does, and
-// the two steps that look for them are then left out.
-func (s sqlOf) prepare() string {
-	return `WITH ` + searchSettings + `, gen AS (SELECT n, n IS DISTINCT FROM @memogen::bigint AS changed FROM permission_generation)
+const prepareSQL = `WITH ` + searchSettings + `, gen AS (SELECT n, n IS DISTINCT FROM @memogen::bigint AS changed FROM permission_generation)
 	SELECT gen.n, gen.changed,
 		CASE WHEN gen.changed THEN ARRAY(` + visibleActiveSpaces + `) END,
 		CASE WHEN gen.changed THEN ARRAY(` + visibleEverySpace + `) END,
-		ARRAY(` + hiddenPages + `), ARRAY(` + mentionHits + `), ARRAY(` + workingMatches + `),
-		EXISTS (SELECT 1 FROM search_documents x WHERE ` + s.hits(otherTextTier) + `)
+		ARRAY(` + hiddenPages + `), ARRAY(` + mentionHits + `), ARRAY(` + workingMatches + `)
 	FROM gen CROSS JOIN cfg`
-}
 
 // mentionHits finds pages through the names they mention. The index holds no names, so a
 // rename and an anonymised person are followed (spec 010, D6). It starts from people whose
@@ -387,8 +391,6 @@ type picking struct {
 	full *bool
 	// stopped says that the page was filled before the total was known.
 	stopped bool
-	// others says that some page holds the words in another spelling.
-	others bool
 }
 
 func (p *picking) read(ctx context.Context, sql string, need int) ([]uuid.UUID, error) {
@@ -449,7 +451,7 @@ func (p *picking) add(ctx context.Context, t tier) error {
 // addAll takes a tier that is small by nature, so there is no need for the window.
 func (p *picking) addAll(ctx context.Context, sql func(tier) string, t tier) error {
 	need := p.want - len(p.ids)
-	if need <= 0 || p.stopped || (t.others && !p.others) {
+	if need <= 0 || p.stopped {
 		return nil
 	}
 	found, err := p.read(ctx, sql(t), need)
@@ -495,9 +497,8 @@ func narrowedSpaces(set permissions.ViewableSpaces, archived bool, only uuid.UUI
 }
 
 // prepare works out once what every step of the search uses, in one round trip, and says whether
-// there is anything to search: a person who may view no space finds nothing (sqlOf.prepare).
-func (s *Service) prepare(ctx context.Context, userID uuid.UUID, q Query, p *picking) (bool, error) {
-	args := p.args
+// there is anything to search: a person who may view no space finds nothing (prepareSQL).
+func (s *Service) prepare(ctx context.Context, tx db.Querier, userID uuid.UUID, q Query, args pgx.NamedArgs) (bool, error) {
 	limit := permissions.CredentialSpaces(ctx)
 	known, memoGen, memoed := s.spaces.Lookup(userID, limit)
 	args["memogen"] = nil
@@ -507,7 +508,7 @@ func (s *Service) prepare(ctx context.Context, userID uuid.UUID, q Query, p *pic
 	var gen int64
 	var changed bool
 	var active, every, hidden, mentioned, authored []uuid.UUID
-	if err := p.tx.QueryRow(ctx, p.sql.prepare(), args).Scan(&gen, &changed, &active, &every, &hidden, &mentioned, &authored, &p.others); err != nil {
+	if err := tx.QueryRow(ctx, prepareSQL, args).Scan(&gen, &changed, &active, &every, &hidden, &mentioned, &authored); err != nil {
 		return false, err
 	}
 	if changed {
@@ -543,10 +544,7 @@ func (p *picking) pick(ctx context.Context, q Query, parsed Parsed) error {
 			return err
 		}
 	}
-	if err := p.addAll(ctx, p.sql.titles, title); err != nil {
-		return err
-	}
-	if err := p.addAll(ctx, p.sql.titles, otherTitle); err != nil {
+	if err := p.addAll(ctx, p.sql.titlesBefore(otherTitle), title); err != nil {
 		return err
 	}
 	near := wantsNear(parsed, q.Text)
@@ -632,12 +630,12 @@ func (s *Service) pickAndRead(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 	if !q.Quick {
 		want = max(want+1, totalLimit+1)
 	}
-	p := &picking{tx: tx, args: args, page: offset + q.Limit, want: want,
-		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0, negated: parsed.Negated, accented: parsed.Accented}}
-	ok, err := s.prepare(ctx, userID, q, p)
+	ok, err := s.prepare(ctx, tx, userID, q, args)
 	if err != nil || !ok {
 		return out, err
 	}
+	p := &picking{tx: tx, args: args, page: offset + q.Limit, want: want,
+		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0, negated: parsed.Negated, accented: parsed.Accented}}
 	if err := p.pick(ctx, q, parsed); err != nil {
 		return out, err
 	}

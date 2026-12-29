@@ -59,27 +59,36 @@ func EntriesAfter(ctx context.Context, q db.Querier, after uuid.UUID, limit int)
 	return ids, nil
 }
 
-// spellingStatements fill the other spellings of a batch of pages. The batch holds the locks of its
+// textSpellings fill the other spellings of the text of pages. The batch holds the locks of its
 // entries (EntriesAfter) but not of the two other tables, and a save takes those first: waiting for
 // one would lock both out. So a row that is being written is left out, and its trigger fills it.
-var spellingStatements = []string{
+var textSpellings = []string{
 	`UPDATE search_documents d SET other_words = n.words
 		FROM (SELECT page_id, search_other_words(title, attachment_names, body) AS words FROM search_documents WHERE page_id = ANY($1)) n
 		WHERE d.page_id = n.page_id AND d.other_words IS DISTINCT FROM n.words`,
 	`UPDATE search_working w SET other_words = search_other_words(w.title, w.attachment_names, w.body)
 		WHERE w.page_id IN (SELECT x.page_id FROM search_working x WHERE x.page_id = ANY($1) FOR NO KEY UPDATE SKIP LOCKED)`,
-	`UPDATE search_pages w SET other_words = search_other_words(w.title, '', '')
-		WHERE w.page_id IN (SELECT x.page_id FROM search_pages x WHERE x.page_id = ANY($1) FOR NO KEY UPDATE SKIP LOCKED)
-		  AND w.other_words IS DISTINCT FROM search_other_words(w.title, '', '')`,
 }
 
+// titleSpellings does the same for the titles of pages.
+const titleSpellings = `UPDATE search_pages w SET other_words = search_other_words(w.title, '', '')
+		WHERE w.page_id IN (SELECT x.page_id FROM search_pages x WHERE x.page_id = ANY($1) FOR NO KEY UPDATE SKIP LOCKED)
+		  AND w.other_words IS DISTINCT FROM search_other_words(w.title, '', '')`
+
 // RefreshSpellings fills the other spellings of the words of pages, as the triggers of migration 0146
-// do for a page that is saved. It says nothing of it in updated_at: the text did not change.
+// do for a page that is saved. It says nothing of it in updated_at: the text did not change. The text
+// of each page has a statement of its own: a statement of the pass has little time, and a batch of
+// large pages in one would run past it at every try, so the pass would never get by them.
 func RefreshSpellings(ctx context.Context, q db.Querier, pages []uuid.UUID) error {
-	for _, statement := range spellingStatements {
-		if _, err := q.Exec(ctx, statement, pages); err != nil {
-			return fmt.Errorf("search: refresh spellings: %v", err)
+	for i := range pages {
+		for _, statement := range textSpellings {
+			if _, err := q.Exec(ctx, statement, pages[i:i+1]); err != nil {
+				return fmt.Errorf("search: refresh spellings: %v", err)
+			}
 		}
+	}
+	if _, err := q.Exec(ctx, titleSpellings, pages); err != nil {
+		return fmt.Errorf("search: refresh spellings of titles: %v", err)
 	}
 	return nil
 }

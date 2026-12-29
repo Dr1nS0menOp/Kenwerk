@@ -60,8 +60,10 @@ var thaiMarks = &unicode.RangeTable{R16: []unicode.Range16{
 
 func isUnspaced(r rune) bool { return unicode.Is(unspacedSigns, r) }
 
-// startsWord says whether a word can begin with r.
-func startsWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || isUnspaced(r) }
+// standsInWord says whether r is part of a word: a mark is one only once the word has begun.
+func standsInWord(r rune, begun bool) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || isUnspaced(r) || (begun && unicode.IsMark(r))
+}
 
 // Words splits text at everything that is not a letter, a digit, a mark on one of them, or a sign
 // that also accepts.
@@ -69,7 +71,7 @@ func Words(text string, also func(rune) bool) []string {
 	var out []string
 	start := -1
 	for i, r := range text {
-		inWord := startsWord(r) || (also != nil && also(r)) || (start >= 0 && unicode.IsMark(r))
+		inWord := standsInWord(r, start >= 0) || (also != nil && also(r))
 		switch {
 		case inWord && start < 0:
 			start = i

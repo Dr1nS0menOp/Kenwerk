@@ -10682,13 +10682,15 @@ mutate "a long run asks for a pair for every sign" internal/spelling/term.go \
 mutate "a word in quotes is marked in another spelling" internal/spelling/mark.go \
   's.replace("if !s.Ask.AsTyped {", "if true {")' ./internal/spelling/ -run '^TestMarksStandAroundTheWordAsItIsWritten$'
 mutate "a word with other accents stands before the word as typed" internal/search/words.go \
-  's.replace("if err := p.addAll(ctx, p.sql.titles, title); err != nil {\n\t\treturn err\n\t}\n\tif err := p.addAll(ctx, p.sql.titles, otherTitle)", "if err := p.addAll(ctx, p.sql.titles, otherTitle); err != nil {\n\t\treturn err\n\t}\n\tif err := p.addAll(ctx, p.sql.titles, title)")' $app -run '^TestAWordAsTypedStandsBeforeTheSameWordWithOtherAccents$'
+  's.replace("p.sql.titlesBefore(otherTitle), title)", "p.sql.titlesBefore(title), otherTitle)")' $app -run '^TestAWordAsTypedStandsBeforeTheSameWordWithOtherAccents$'
+mutate "a title in another spelling is left to the text" internal/search/words.go \
+  's.replace("p.sql.titlesBefore(otherTitle), title)", "p.sql.titles, title)")' $app -run '^TestATitleInAnotherSpellingIsFoundBesideTheWordAsTypedInTheText$'
 mutate "NOT leaves out the word as typed only" internal/search/words.go \
   's.replace("if t.asTyped \x26\x26 s.negated {", "if false {")' $app -run '^TestQuotesAndTheSyntaxKeepTheirMeaningWithAccents$'
 mutate "a title in another spelling skips the rule on the row" internal/search/words.go \
   's.replace("JOIN (SELECT v.page_id FROM perm_visible_pages(@user, @credential) v WHERE v.page_id = ANY(@ids)) v ON v.page_id = o.id", "").replace("where := t.match + notHidden", "where := t.match")' $app -run '^TestAPageHiddenFromAReaderIsNotFoundByAnotherSpelling$'
 mutate "a page that has no other spellings yet is not found" internal/search/words.go \
-  's.replace("` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + query + `))`", "` OR (` + others + ` IS NOT NULL AND ` + words + ` @@ ` + query + `))`")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
+  's.replace("` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`", "` OR (` + others + ` IS NOT NULL AND ` + words + ` @@ ` + matchesWide + `))`")' $app -run '^TestAWordIsFoundWithAndWithoutItsAccents$'
 mutate "the pass leaves the other spellings of a text out" internal/pages/search_text.go \
   's.replace("search.RefreshSpellings(ctx, tx, ids)", "error(nil)")' $app -run '^TestThePassGivesOlderEntriesTheirOtherSpellings$'
 mutate "the database keeps the letters that stand for two" internal/db/migrations/0146_search_spellings.sql \
