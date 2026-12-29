@@ -51,8 +51,7 @@ func (s *Server) handleHandOver(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		To uuid.UUID `json:"to"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	done, err := s.deps.Pages.HandOverPages(r.Context(), s.caller(r), id, in.To)

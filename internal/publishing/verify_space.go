@@ -65,7 +65,7 @@ func (s *Service) VerifySpace(ctx context.Context, c identity.Caller, spaceID uu
 		if p.Draft != spaceID {
 			return apperr.Conflict("not_the_draft_space", "Verification starts from the draft space.")
 		}
-		if out.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindVerify, verifyPayload{PairID: p.ID}, c.UserID); err != nil {
+		if out.JobID, err = s.jobs.EnqueueFor(ctx, tx, JobKindVerify, verifyPayload{PairID: p.ID}, c); err != nil {
 			return err
 		}
 		_, err = audit.Record(ctx, tx, c.Event("release.verify_asked", "space", p.Draft.String(), p.Draft.String(),
@@ -82,7 +82,7 @@ func (s *Service) verifyJob(ctx context.Context, j jobs.Job) (any, error) {
 	if err := json.Unmarshal(j.Payload, &in); err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: j.CreatedBy, Meta: identity.RequestMeta{RequestID: "job-" + j.ID.String()}}
+	c := j.Caller()
 	out := SpaceVerification{Counts: map[string]int{}, Pages: []VerifiedPage{}}
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		p, err := scanPair(tx.QueryRow(ctx, `SELECT `+pairColumns+` FROM space_pairs WHERE id = $1 AND ended_at IS NULL`, in.PairID))

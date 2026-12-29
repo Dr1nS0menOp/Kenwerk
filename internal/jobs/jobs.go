@@ -78,6 +78,8 @@ type Job struct {
 	CreatedBy  uuid.UUID       `json:"created_by"`
 	CreatedAt  time.Time       `json:"created_at"`
 	FinishedAt *time.Time      `json:"finished_at"`
+	// Via is the app or token that asked for the job; nil for a job asked for in the browser.
+	Via *audit.Via `json:"-"`
 
 	// waited is how long the job stood in the queue at its claim, by the database's clock, and
 	// firstClaim says it was claimed for the first time. Only claimNext sets them.
@@ -88,6 +90,15 @@ type Job struct {
 	// id, so the start tells this claim from a later one of the same job.
 	claimedAt time.Time
 }
+
+// Meta is what an audit event of the job says of its request: the job itself, and the credential
+// it was asked for with.
+func (j Job) Meta() identity.RequestMeta {
+	return identity.RequestMeta{RequestID: "job-" + j.ID.String(), Via: j.Via}
+}
+
+// Caller is the person the job works for.
+func (j Job) Caller() identity.Caller { return identity.Caller{UserID: j.CreatedBy, Meta: j.Meta()} }
 
 // Handler does the work of one job kind. Its result is stored for the user.
 type Handler func(ctx context.Context, j Job) (any, error)
@@ -240,20 +251,27 @@ func (s *Service) kindsOf(lane Lane) []string {
 	return out
 }
 
-// Enqueue adds a job.
+// Enqueue adds a job that no request of a person asked for, such as the run of a rule.
 func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, kind string, payload any, createdBy uuid.UUID) (uuid.UUID, error) {
+	return s.EnqueueFor(ctx, tx, kind, payload, identity.Caller{UserID: createdBy})
+}
+
+// EnqueueFor adds a job that a person asked for, and keeps the app or token they asked with.
+func (s *Service) EnqueueFor(ctx context.Context, tx pgx.Tx, kind string, payload any, c identity.Caller) (uuid.UUID, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	id := ids.New()
-	_, err = tx.Exec(ctx, "INSERT INTO jobs (id, kind, status, payload, created_by) VALUES ($1, $2, 'queued', $3, $4)", id, kind, body, createdBy)
+	_, err = tx.Exec(ctx, "INSERT INTO jobs (id, kind, status, payload, created_by, via) VALUES ($1, $2, 'queued', $3, $4, $5)",
+		id, kind, body, c.UserID, c.Meta.Via)
 	return id, err
 }
 
-// EnqueueIn adds a job that is not taken before rest has passed. A rest of a second or less is none.
-func (s *Service) EnqueueIn(ctx context.Context, tx pgx.Tx, kind string, payload any, createdBy uuid.UUID, rest time.Duration) (uuid.UUID, error) {
-	id, err := s.Enqueue(ctx, tx, kind, payload, createdBy)
+// EnqueueIn is EnqueueFor for a job that is not taken before rest has passed. A rest of a second or
+// less is none.
+func (s *Service) EnqueueIn(ctx context.Context, tx pgx.Tx, kind string, payload any, c identity.Caller, rest time.Duration) (uuid.UUID, error) {
+	id, err := s.EnqueueFor(ctx, tx, kind, payload, c)
 	if err != nil || rest <= time.Second {
 		return id, err
 	}
@@ -349,8 +367,8 @@ func (s *Service) changeJob(ctx context.Context, c identity.Caller, id uuid.UUID
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var j Job
 		err := tx.QueryRow(ctx, `UPDATE jobs SET status = $3, result = '{}', finished_at = NULL WHERE id = $1 AND status = $2
-			RETURNING id, kind, status, payload, created_by, created_at`, id, change.from, change.to).
-			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
+			RETURNING id, kind, status, payload, created_by, created_at, via`, id, change.from, change.to).
+			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt, &j.Via)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.Conflict("wrong_status", "This job is not "+change.from+".")
 		}
@@ -447,13 +465,13 @@ func (s *Service) claimNext(ctx context.Context, kinds []string) (Job, bool, err
 		for range len(s.groups) + 1 {
 			// Only kinds this node has a handler for: during an upgrade a newer node may queue a
 			// kind this release does not know, which must wait for a node that does (OPS-070).
-			err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at,
+			err := tx.QueryRow(ctx, `SELECT id, kind, status, payload, created_by, created_at, via,
 					extract(epoch FROM now() - created_at)::float8, started_at IS NULL FROM jobs
 				WHERE status = 'queued' AND kind = ANY($1) AND NOT kind = ANY($2)
 				  AND (started_at IS NULL OR started_at < now() - interval '1 second')
 				ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
 				append([]string{}, kinds...), skipped).
-				Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt, &waitedSeconds, &j.firstClaim)
+				Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt, &j.Via, &waitedSeconds, &j.firstClaim)
 			if err != nil {
 				return err
 			}
@@ -791,8 +809,8 @@ func (s *Service) settle(ctx context.Context, id uuid.UUID, left leftJob) (settl
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var j Job
 		err := tx.QueryRow(ctx, `UPDATE jobs SET status = 'failed', finished_at = now(), result = jsonb_build_object('error', @reason::text)
-			WHERE id = @id AND `+left.where+` RETURNING id, kind, status, payload, created_by, created_at`, left.namedArgs(id)).
-			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt)
+			WHERE id = @id AND `+left.where+` RETURNING id, kind, status, payload, created_by, created_at, via`, left.namedArgs(id)).
+			Scan(&j.ID, &j.Kind, &j.Status, &j.Payload, &j.CreatedBy, &j.CreatedAt, &j.Via)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

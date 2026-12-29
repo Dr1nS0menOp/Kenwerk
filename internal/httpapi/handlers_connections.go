@@ -5,12 +5,12 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
-	"strings"
+	"reflect"
 
 	"github.com/kenwerk/kenwerk/internal/connections"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 )
 
 // The outside services of the installation and its name, set in the administration (spec 101).
@@ -75,31 +75,24 @@ type confirmed[T any] struct {
 // decodeConfirmed reads a change whose fields sit beside "code", as those of the mail server
 // do (spec 098), and refuses a field the change does not know, as decodeJSON does.
 func decodeConfirmed[T any](w http.ResponseWriter, r *http.Request, in *confirmed[T]) error {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		return errBadJSON
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSmallBody))
-	if err != nil {
-		return errBadJSON
-	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(body, &fields) != nil {
-		return errBadJSON
+	if err := decodeJSON(w, r, maxSmallBody, &fields); err != nil {
+		return err
 	}
 	if code, ok := fields["code"]; ok {
 		if json.Unmarshal(code, &in.Code) != nil {
-			return errBadJSON
+			return jsonfault.Field("code", jsonfault.Text)
 		}
 		delete(fields, "code")
 	}
 	rest, err := json.Marshal(fields)
 	if err != nil {
-		return errBadJSON
+		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(rest))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in.Change) != nil {
-		return errBadJSON
+	if err := dec.Decode(&in.Change); err != nil {
+		return jsonfault.Explain(rest, err, reflect.TypeFor[T]())
 	}
 	return nil
 }
@@ -109,8 +102,8 @@ func decodeConfirmed[T any](w http.ResponseWriter, r *http.Request, in *confirme
 func setConnection[T any](s *Server, w http.ResponseWriter, r *http.Request, part string,
 	store func(identity.Caller, T) (connections.View, error)) {
 	var in confirmed[T]
-	if decodeConfirmed(w, r, &in) != nil {
-		badBody(w)
+	if err := decodeConfirmed(w, r, &in); err != nil {
+		badBody(w, err)
 		return
 	}
 	if err := s.deps.Connections.Changeable(part); err != nil {

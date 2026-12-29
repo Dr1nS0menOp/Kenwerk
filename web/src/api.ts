@@ -1785,6 +1785,13 @@ export interface Group {
   global_permissions: string[];
 }
 
+/** The credential an audit event came through; an event of the browser has none (spec 096). */
+export interface Via {
+  kind: 'token' | 'grant';
+  /** Whether the credential is for an AI assistant. */
+  assistant: boolean;
+}
+
 export interface AuditEvent {
   id: string;
   /** Zero while the event waits for the sealer (ADR-041). */
@@ -1799,6 +1806,8 @@ export interface AuditEvent {
   result: string;
   ip?: string;
   details?: Json;
+  via?: Via;
+  via_name?: string;
 }
 
 export interface ExportOptions {

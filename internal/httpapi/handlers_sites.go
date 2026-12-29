@@ -72,8 +72,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request) {
 	var in sites.Input
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	siteAnswer(s, w, r, http.StatusCreated, func(c identity.Caller, id uuid.UUID) (sites.Site, error) {
@@ -89,8 +88,7 @@ func (s *Server) handleSite(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request) {
 	var in sites.Input
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	siteAnswer(s, w, r, http.StatusOK, func(c identity.Caller, id uuid.UUID) (sites.Site, error) {
@@ -113,8 +111,7 @@ func (s *Server) handleSitePagesSet(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PageIDs []uuid.UUID `json:"page_ids"`
 	}
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	s.siteAction(w, r, func(c identity.Caller, id uuid.UUID) error {
@@ -132,8 +129,7 @@ func (s *Server) handleSitePublish(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Confirm string `json:"confirm"`
 	}
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	siteAnswer(s, w, r, http.StatusAccepted, func(c identity.Caller, id uuid.UUID) (map[string]any, error) {
@@ -153,8 +149,7 @@ func (s *Server) handleSiteRollback(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Number int `json:"number"`
 	}
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	s.siteAction(w, r, func(c identity.Caller, id uuid.UUID) error {

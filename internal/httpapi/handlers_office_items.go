@@ -38,7 +38,7 @@ func (s *Server) handleOfficeItemCreate(w http.ResponseWriter, r *http.Request) 
 	q := r.URL.Query()
 	parent, err := optionalID(q.Get("parent_id"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "parent_id")
 		return
 	}
 	in := officedocs.NewItem{SpaceID: space, Title: q.Get("title"), Format: officefile.Format(q.Get("format")),
@@ -176,8 +176,7 @@ func (s *Server) handleOfficeItemOpen(w http.ResponseWriter, r *http.Request) {
 		Tab     uuid.UUID `json:"tab"`
 		Version int       `json:"version"`
 	}
-	if err := decodeJSON(w, r, maxSmallBody, &in); err != nil {
-		badOrLargeBody(w, err)
+	if !body(w, r, &in) {
 		return
 	}
 	opened, err := s.deps.Office.OpenItem(r.Context(), *PrincipalFrom(r.Context()), metaFrom(r), id,
@@ -200,8 +199,7 @@ func (s *Server) handleOfficeItemClose(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token string `json:"token"`
 	}
-	if err := decodeJSON(w, r, maxSmallBody, &in); err != nil {
-		badOrLargeBody(w, err)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Office.CloseItem(r.Context(), *PrincipalFrom(r.Context()), metaFrom(r), id, in.Token); err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/permissions"
@@ -48,13 +49,13 @@ type asker struct {
 	seen     time.Time
 }
 
-func (s *Service) asker(ctx context.Context, c identity.Caller, pageID uuid.UUID) (asker, error) {
+func (s *Service) asker(ctx context.Context, q db.Querier, c identity.Caller, pageID uuid.UUID) (asker, error) {
 	a := asker{user: c.UserID}
-	u, err := s.perms.LoadUser(ctx, s.pool, c.UserID)
+	u, err := s.perms.LoadUser(ctx, q, c.UserID)
 	if err != nil {
 		return a, err
 	}
-	space, page, err := s.perms.LoadPage(ctx, s.pool, pageID)
+	space, page, err := s.perms.LoadPage(ctx, q, pageID)
 	if err != nil {
 		return a, err
 	}
@@ -65,7 +66,7 @@ func (s *Service) asker(ctx context.Context, c identity.Caller, pageID uuid.UUID
 	a.canAdmin = allowed(permissions.SpaceAdminister, uuid.Nil)
 	a.canAny = allowed(permissions.ActionCommentDelete, uuid.Nil)
 	a.canOwn = allowed(permissions.ActionCommentDelete, c.UserID)
-	err = s.pool.QueryRow(ctx, "SELECT COALESCE((SELECT seen_at FROM comment_seen WHERE user_id = $1 AND page_id = $2), 'epoch')", c.UserID, pageID).Scan(&a.seen)
+	err = q.QueryRow(ctx, "SELECT COALESCE((SELECT seen_at FROM comment_seen WHERE user_id = $1 AND page_id = $2), 'epoch')", c.UserID, pageID).Scan(&a.seen)
 	return a, err
 }
 
@@ -131,7 +132,45 @@ func (s *Service) rows(ctx context.Context, pageID uuid.UUID) ([]row, error) {
 	if err != nil {
 		return nil, err
 	}
+	return collect(rows)
+}
+
+func collect(rows pgx.Rows) ([]row, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) { return scan(r) })
+}
+
+// asListed gives one comment as List gives it to the caller: what they may do with it, its replies,
+// its reactions and the names in it. A route that answers one comment answers this, so that the
+// same comment never reads differently in two places.
+func (s *Service) asListed(ctx context.Context, q db.Querier, c identity.Caller, v row) (Comment, error) {
+	a, err := s.asker(ctx, q, c, v.PageID)
+	if err != nil {
+		return Comment{}, err
+	}
+	found, err := q.Query(ctx, "SELECT "+columns+fromComments+"WHERE c.parent_id = $1 ORDER BY c.created_at, c.id", v.ID)
+	if err != nil {
+		return Comment{}, err
+	}
+	replies, err := collect(found)
+	if err != nil {
+		return Comment{}, err
+	}
+	names, err := identity.DisplayNames(ctx, q, mentionedIn(append([]row{v}, replies...)))
+	if err != nil {
+		return Comment{}, err
+	}
+	var unread int
+	out, shown, err := a.thread(v, replies, names, &unread)
+	if err == nil && !shown {
+		// Its writer gets the comment they just wrote, also where the list leaves it out for them.
+		out, err = a.view(v, names)
+	}
+	if err != nil {
+		return Comment{}, err
+	}
+	page := Page{Threads: []Comment{out}}
+	err = s.addReactions(ctx, q, c, &page)
+	return page.Threads[0], err
 }
 
 func window(list []Comment, opts ListOptions) []Comment {
@@ -149,7 +188,7 @@ func (s *Service) List(ctx context.Context, c identity.Caller, pageID uuid.UUID,
 	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, pageID, permissions.ActionPageView, uuid.Nil); err != nil {
 		return Page{}, err
 	}
-	a, err := s.asker(ctx, c, pageID)
+	a, err := s.asker(ctx, s.pool, c, pageID)
 	if err != nil {
 		return Page{}, err
 	}
@@ -178,7 +217,7 @@ func (s *Service) List(ctx context.Context, c identity.Caller, pageID uuid.UUID,
 		return out, err
 	}
 	out.Closed = closed
-	return out, s.addReactions(ctx, c, &out)
+	return out, s.addReactions(ctx, s.pool, c, &out)
 }
 
 // addThreads puts every thread of the page that the asker may see in out, with its replies:

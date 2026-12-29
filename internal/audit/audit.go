@@ -612,7 +612,17 @@ func List(ctx context.Context, q db.Querier, f Filter) ([]Stored, error) {
 
 // CSVHeader is the column order of ExportCSV.
 var CSVHeader = []string{"seq", "id", "occurred_at", "actor_type", "actor_id", "action", "object_type",
-	"object_id", "space_id", "result", "ip", "user_agent", "request_id", "details"}
+	"object_id", "space_id", "result", "ip", "user_agent", "request_id", "details", "via"}
+
+// viaCell is the credential of an event in an export, as the log holds it: empty for an event of
+// the browser.
+func viaCell(via *Via) (string, error) {
+	if via == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(via)
+	return string(b), err
+}
 
 // The first cell of the last line of an export says how it ended; the second counts its
 // events. A file without such a line was cut off on the way.
@@ -671,13 +681,17 @@ func (f Filter) exportRows(ctx context.Context, q db.Querier, maxRows int, cw *c
 			b, _ := json.Marshal(e.Details)
 			details = string(b)
 		}
+		via, err := viaCell(e.Via)
+		if err != nil {
+			return fmt.Errorf("audit: write the credential of seq %d: %w", row.seq, err)
+		}
 		seq := ""
 		if row.sealed {
 			seq = strconv.FormatInt(row.seq, 10)
 		}
 		rec := []string{seq, e.ID.String(), e.OccurredAt.Format(time.RFC3339Nano),
 			e.ActorType, e.ActorID, e.Action, e.ObjectType, e.ObjectID, e.SpaceID, e.Result, e.IP,
-			e.UserAgent, e.RequestID, details}
+			e.UserAgent, e.RequestID, details, via}
 		for i := range rec {
 			rec[i] = csvout.Cell(rec[i])
 		}

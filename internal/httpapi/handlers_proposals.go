@@ -220,7 +220,7 @@ func (s *Server) decisionsMayBeAsked(w http.ResponseWriter, r *http.Request, p *
 	probe.Body = io.NopCloser(bytes.NewReader(body))
 	var in decisionsBody
 	if err := decodeJSON(w, &probe, maxDecisionsBody, &in); err != nil {
-		badOrLargeBody(w, err)
+		badBody(w, err)
 		return false
 	}
 	req, _, err := in.decisions(p)
@@ -264,8 +264,7 @@ func (s *Server) handleProposalDecisions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var in decisionsBody
-	if err := decodeJSON(w, r, maxDecisionsBody, &in); err != nil {
-		badOrLargeBody(w, err)
+	if !readJSON(w, r, maxDecisionsBody, &in) {
 		return
 	}
 	p := PrincipalFrom(r.Context())

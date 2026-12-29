@@ -3,11 +3,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 	"github.com/kenwerk/kenwerk/internal/people"
 	"github.com/kenwerk/kenwerk/internal/permissions"
 	"github.com/kenwerk/kenwerk/internal/settings"
@@ -112,8 +115,7 @@ func (s *Server) handleForgot(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email string `json:"email"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.limitAccountLinks(w, r) {
@@ -135,8 +137,7 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		Token    string `json:"token"`
 		Password string `json:"password"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.limitAccountLinks(w, r) {
@@ -173,8 +174,7 @@ func (b newAccountBody) account() identity.NewAccount {
 
 func (s *Server) handleInvitationAccept(w http.ResponseWriter, r *http.Request) {
 	var in newAccountBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.limitAccountLinks(w, r) {
@@ -197,8 +197,7 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email string `json:"email"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.limitAccountLinks(w, r) {
@@ -264,8 +263,7 @@ func (s *Server) answerBesideTheWork(w http.ResponseWriter, r *http.Request, wha
 
 func (s *Server) handleSignupConfirm(w http.ResponseWriter, r *http.Request) {
 	var in newAccountBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.limitAccountLinks(w, r) {
@@ -280,8 +278,7 @@ func (s *Server) handleSignupConfirm(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReauth(w http.ResponseWriter, r *http.Request) {
 	var in passwordBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	p := PrincipalFrom(r.Context())
@@ -307,8 +304,7 @@ func (s *Server) handleReauthPasskeyBegin(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleReauthPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	var in passkeyFinish
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	p := PrincipalFrom(r.Context())
@@ -353,7 +349,7 @@ func (s *Server) handleMyGroups(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request) {
 	group, err := optionalID(r.URL.Query().Get("group_id"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "group_id")
 		return
 	}
 	list, total, err := s.deps.People.List(r.Context(), s.caller(r), people.Query{Text: r.URL.Query().Get("q"),
@@ -462,8 +458,7 @@ func (s *Server) handlePersonPicture(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleProfileSet(w http.ResponseWriter, r *http.Request) {
 	var in people.Input
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.People.SetOwn(r.Context(), s.caller(r), in); err != nil {
@@ -534,8 +529,7 @@ func (b tokenBody) token() identity.NewToken {
 
 func (s *Server) handleTokenCreate(w http.ResponseWriter, r *http.Request) {
 	var in tokenBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	features, err := s.features(r)
@@ -704,8 +698,7 @@ func (s *Server) handleGrantPreview(w http.ResponseWriter, r *http.Request) {
 		Subject     permissions.Subject `json:"subject"`
 		Permissions []string            `json:"permissions"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	p, err := s.deps.Permissions.PreviewGrant(r.Context(), s.caller(r), id, in.Subject, in.Permissions)
@@ -724,8 +717,7 @@ func (s *Server) handleInviteGuest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email string `json:"email"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	invitation, err := s.deps.Sharing.InviteGuest(r.Context(), s.caller(r), id, in.Email)
@@ -748,8 +740,7 @@ func (s *Server) handleSpaceCategories(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Categories []uuid.UUID `json:"categories"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Spaces.SetCategories(r.Context(), s.caller(r), id, in.Categories); err != nil {
@@ -780,10 +771,14 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, erro
 		if errors.As(err, &tooLarge) {
 			return nil, apperr.TooLarge("This is too large.")
 		}
-		return nil, apperr.Invalid("The request body is not valid.")
+		return nil, jsonfault.Unreadable()
+	}
+	var whole json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&whole); err != nil {
+		return nil, jsonfault.Explain(body, err, reflect.TypeFor[json.RawMessage]())
 	}
 	if !json.Valid(body) {
-		return nil, apperr.Invalid("The request body is not valid.")
+		return nil, jsonfault.MoreThanOne()
 	}
 	return body, nil
 }

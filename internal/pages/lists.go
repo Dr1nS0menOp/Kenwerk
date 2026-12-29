@@ -229,10 +229,31 @@ type SpaceEvent struct {
 	ObjectID   string         `json:"object_id"`
 	Result     string         `json:"result"`
 	Details    map[string]any `json:"details"`
+	// Via is nil for what the person did in the browser themselves.
+	Via *SpaceEventVia `json:"via"`
+	// ViaName is the name of the app, or of the reader's own token. Another person's token goes
+	// without its name.
+	ViaName string `json:"via_name"`
+}
+
+// SpaceEventVia says what kind of credential an event of a space came through. The credential
+// itself is for the log of the installation.
+type SpaceEventVia struct {
+	// Kind is audit.ViaToken or audit.ViaGrant.
+	Kind      string `json:"kind"`
+	Assistant bool   `json:"assistant"`
+}
+
+// spaceEventVia is what the log of a space tells of via.
+func spaceEventVia(via *audit.Via) *SpaceEventVia {
+	if via == nil {
+		return nil
+	}
+	return &SpaceEventVia{Kind: via.Kind, Assistant: via.Assistant}
 }
 
 // SpaceAudit shows a space administrator what happened in their space. A row about
-// a page they may not see shows the action and the time, and nothing else: the
+// a page they may not see shows who did what, when and through what, and nothing else: the
 // audit may not reveal a hidden page (NAV-005). Each read leaves an event in the space, as a
 // read of the whole log does.
 func (s *Service) SpaceAudit(ctx context.Context, c identity.Caller, spaceID uuid.UUID, beforeSeq int64) ([]SpaceEvent, error) {
@@ -257,10 +278,15 @@ func (s *Service) SpaceAudit(ctx context.Context, c identity.Caller, spaceID uui
 	if err != nil {
 		return nil, err
 	}
+	names, err := identity.ViaNamesOf(ctx, s.pool, events)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]SpaceEvent, 0, len(events))
 	for _, e := range events {
 		row := SpaceEvent{ID: e.ID, Seq: e.Seq, OccurredAt: e.OccurredAt, ActorID: e.ActorID, Action: e.Action,
-			ObjectType: e.ObjectType, ObjectID: e.ObjectID, Result: e.Result, Details: e.Details}
+			ObjectType: e.ObjectType, ObjectID: e.ObjectID, Result: e.Result, Details: e.Details,
+			Via: spaceEventVia(e.Via), ViaName: names.For(c.UserID, e.Via)}
 		if e.ObjectType == "page" && !slices.Contains(seen, e.ObjectID) {
 			row.ObjectID, row.Details = "", nil
 		}

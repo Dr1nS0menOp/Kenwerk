@@ -213,8 +213,7 @@ func (s *Server) decidedActions(w http.ResponseWriter, r *http.Request) ([]pendi
 		return nil, decision{}, false
 	}
 	var in decision
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return nil, decision{}, false
 	}
 	ids := []uuid.UUID{id}

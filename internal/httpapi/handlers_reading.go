@@ -103,8 +103,7 @@ func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePreferencesSet(w http.ResponseWriter, r *http.Request) {
 	in := identity.DefaultPreferences()
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Identity.SetPreferences(r.Context(), s.caller(r).UserID, in); err != nil {
@@ -118,8 +117,7 @@ func (s *Server) handleFavouritesOrder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PageIDs []uuid.UUID `json:"page_ids"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Pages.OrderFavourites(r.Context(), s.caller(r), in.PageIDs); err != nil {
@@ -142,7 +140,7 @@ func (s *Server) handleSpaceDirectory(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	category, err := optionalID(q.Get("category"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "category")
 		return
 	}
 	list, total, err := s.deps.Spaces.Directory(r.Context(), s.caller(r), spaces.DirectoryQuery{
@@ -211,8 +209,7 @@ func (s *Server) handleShortcutsSet(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Shortcuts []spaces.ShortcutInput `json:"shortcuts"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Spaces.SetShortcuts(r.Context(), s.caller(r), id, in.Shortcuts); err != nil {
@@ -228,8 +225,7 @@ func (s *Server) handlePageLook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in pages.Look
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	p, err := s.deps.Pages.SetLook(r.Context(), s.caller(r), id, in)

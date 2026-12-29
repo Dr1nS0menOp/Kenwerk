@@ -86,8 +86,7 @@ func (s *Server) handleFileLabelAdd(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Label string `json:"label"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	list, err := s.deps.Attachments.AddLabel(r.Context(), s.caller(r), id, in.Label)
@@ -158,8 +157,7 @@ func (s *Server) handleSpaceFilesDelete(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		IDs []uuid.UUID `json:"ids"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	out, err := s.deps.Attachments.TrashFiles(r.Context(), s.caller(r), id, in.IDs)
@@ -178,8 +176,7 @@ func (s *Server) handleSpaceStorageLimit(w http.ResponseWriter, r *http.Request)
 	var in struct {
 		LimitMiB int `json:"limit_mib"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Spaces.SetStorageLimit(r.Context(), s.caller(r), id, in.LimitMiB); err != nil {
@@ -236,8 +233,7 @@ func (s *Server) handleFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in attachments.Change
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	a, err := s.deps.Attachments.Update(r.Context(), s.caller(r), id, in)
@@ -269,8 +265,7 @@ func (s *Server) fileToPage(w http.ResponseWriter, r *http.Request, act func(ide
 	var in struct {
 		PageID uuid.UUID `json:"page_id"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	a, err := act(s.caller(r), id, in.PageID)
@@ -365,8 +360,7 @@ func (s *Server) handleFileLookup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		IDs []uuid.UUID `json:"ids"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	list, err := s.deps.Attachments.Lookup(r.Context(), s.caller(r), in.IDs)
@@ -401,7 +395,7 @@ func (s *Server) handleSpaceFiles(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	uploader, err := optionalID(q.Get("uploader"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "uploader")
 		return
 	}
 	filter := attachments.FileFilter{Name: q.Get("q"), Kind: q.Get("kind"), Label: q.Get("label"), Uploader: uploader, Offset: queryInt(r, "offset")}

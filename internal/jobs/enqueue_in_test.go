@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/testutil"
 )
@@ -17,7 +18,7 @@ func enqueueIn(t *testing.T, s *Service, kind string, rest time.Duration) {
 	t.Helper()
 	ctx := context.Background()
 	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		_, err := s.EnqueueIn(ctx, tx, kind, map[string]any{}, ids.New(), rest)
+		_, err := s.EnqueueIn(ctx, tx, kind, map[string]any{}, identity.Caller{UserID: ids.New()}, rest)
 		return err
 	}); err != nil {
 		t.Fatal(err)

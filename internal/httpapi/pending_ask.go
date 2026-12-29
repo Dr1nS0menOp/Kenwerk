@@ -140,7 +140,7 @@ func askedBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, pending.MaxBody+1))
 	switch {
 	case err != nil:
-		badBody(w)
+		badBody(w, err)
 		return nil, false
 	case len(body) > pending.MaxBody:
 		writeError(w, http.StatusRequestEntityTooLarge, "approval_body_too_large",

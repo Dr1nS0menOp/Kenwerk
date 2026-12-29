@@ -586,7 +586,8 @@ var crossings = map[crossing]int{
 	// once less each (spec 114, D6).
 	{"internal/permissions", "pages"}:  4,
 	{"internal/permissions", "spaces"}: 5,
-	{"internal/permissions", "users"}:  15,
+	// The preview of access counts the accounts a subject stands for (wave FX57).
+	{"internal/permissions", "users"}: 16,
 
 	// publishing: the release screen, the scope of a run and the history read the page pairs with
 	// the pages of the draft space, their places, restrictions and approval, and the twins'

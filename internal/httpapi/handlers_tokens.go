@@ -72,8 +72,7 @@ func (s *Server) handleTokenRevokeOf(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"`
 		Code   string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := identity.CheckRevokeReason(in.Reason); err != nil {

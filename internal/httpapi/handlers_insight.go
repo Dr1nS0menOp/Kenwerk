@@ -49,8 +49,7 @@ func (s *Server) handleViewOpened(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		From *uuid.UUID `json:"from"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	c := s.caller(r)
@@ -90,8 +89,7 @@ func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Mode string `json:"mode"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	answer, err := s.deps.Presence.Beat(r.Context(), s.caller(r), presence.Beat{PageID: id, Mode: in.Mode})
@@ -281,8 +279,7 @@ func (s *Server) handleAnalyticsSettings(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleAnalyticsSettingsSet(w http.ResponseWriter, r *http.Request) {
 	var in analytics.Settings
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Analytics.SetSettings(r.Context(), s.caller(r), in); err != nil {
@@ -313,8 +310,7 @@ func (s *Server) handleOutgoingHostsSet(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		Hosts []string `json:"hosts"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Outward.SetHosts(r.Context(), s.caller(r), in.Hosts); err != nil {

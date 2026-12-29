@@ -789,7 +789,7 @@ func (s *Service) Publish(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	var job uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		job, err = s.jobs.Enqueue(ctx, tx, JobKindBuild, buildPayload{SiteID: id, Ends: v.WithdrawnAt}, c.UserID)
+		job, err = s.jobs.EnqueueFor(ctx, tx, JobKindBuild, buildPayload{SiteID: id, Ends: v.WithdrawnAt}, c)
 		return err
 	})
 	return job, err
@@ -809,7 +809,7 @@ func (s *Service) runBuild(ctx context.Context, j jobs.Job) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := identity.Caller{UserID: j.CreatedBy, Meta: identity.RequestMeta{RequestID: "job-" + j.ID.String()}}
+	c := j.Caller()
 	if err := s.perms.RequireSpace(ctx, s.pool, c.UserID, v.SpaceID, permissions.SitePublish); err != nil {
 		return nil, err
 	}

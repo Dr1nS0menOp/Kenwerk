@@ -18,6 +18,7 @@ import {
 } from '../api';
 import { Link, navigate } from '../router';
 import { PersonName } from '../components/person';
+import { ViaNote } from '../components/via-note';
 import { SubjectPicker } from '../components/picker';
 import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
 import { NameDialog } from '../components/name-dialog';
@@ -1050,7 +1051,10 @@ function AuditTab() {
                     {dates.moment(e.occurred_at)}
                   </button>
                 </td>
-                <td>{e.actor_id ? <PersonName id={e.actor_id} name={e.actor_id} /> : e.actor_type}</td>
+                <td>
+                  {e.actor_id ? <PersonName id={e.actor_id} name={e.actor_id} /> : e.actor_type}{' '}
+                  <ViaNote via={e.via} name={e.via_name} />
+                </td>
                 <td>{e.action}</td>
                 <td>
                   {e.object_type} <span className="muted">{auditObject(e)}</span>

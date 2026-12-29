@@ -80,8 +80,7 @@ func (s *Server) handleCollabAuthorize(w http.ResponseWriter, r *http.Request) {
 		PageID uuid.UUID `json:"page_id"`
 		Ticket string    `json:"ticket"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	person, err := s.deps.Collab.Recheck(r.Context(), in.Ticket, in.PageID)
@@ -122,8 +121,7 @@ func (s *Server) handleCollabStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in collab.Stored
-	if decodeJSON(w, r, maxCollabBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxCollabBody, &in) {
 		return
 	}
 	err := s.deps.Collab.Store(r.Context(), id, in)
