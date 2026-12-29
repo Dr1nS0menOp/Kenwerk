@@ -105,6 +105,22 @@ export function dayOfMoment(moment: string): string {
   return new Intl.DateTimeFormat(ISO_LANGUAGE).format(at);
 }
 
+/**
+ * A date on the scale of a plan, as short as the scale allows. Such a date is a day without a time zone,
+ * kept as midnight UTC, so the reader's own zone must not move it to the day before.
+ */
+export function scaleText(time: number, unit: 'day' | 'month' | 'year', withYear: boolean, choice: DateChoice): string {
+  if (choice.format === 'iso') {
+    return new Date(time).toISOString().slice(0, { day: 10, month: 7, year: 4 }[unit]);
+  }
+  return new Intl.DateTimeFormat(choice.language, {
+    timeZone: 'UTC',
+    year: withYear || unit === 'year' ? 'numeric' : undefined,
+    month: unit === 'year' ? undefined : 'short',
+    day: unit === 'day' ? 'numeric' : undefined,
+  }).format(new Date(time));
+}
+
 /** Dates in the way this person chose. */
 export function useDates() {
   const { preferences } = usePreferences();
@@ -118,5 +134,7 @@ export function useDates() {
     moment: (value: string | null | undefined) => momentText(value, choice),
     day: (value: string) => dayText(value, choice),
     relative: (value: string) => relativeText(value, Date.now(), choice),
+    scale: (time: number, unit: 'day' | 'month' | 'year', withYear: boolean) =>
+      scaleText(time, unit, withYear, choice),
   };
 }

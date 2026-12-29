@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { dayOfMoment, momentOfDay } from './dates';
+import { dayOfMoment, momentOfDay, scaleText } from './dates';
 
 // Local moments, so the tests hold in every time zone they run in.
 const START = new Date(2026, 10, 5, 0, 0, 0, 0).toISOString();
@@ -20,5 +20,24 @@ describe('a day of a date field as a moment', () => {
     expect(dayOfMoment(END)).toBe('2026-11-05');
     expect(dayOfMoment('')).toBe('');
     expect(dayOfMoment('soon')).toBe('');
+  });
+});
+
+describe('a date on the scale of a plan', () => {
+  const WEST = { language: 'en', timeZone: 'America/Los_Angeles', format: 'medium' };
+  const FIRST = Date.UTC(2027, 0, 1);
+
+  it('is as short as its unit, and keeps its day for a reader in the west', () => {
+    expect(scaleText(FIRST, 'day', false, WEST)).toBe('Jan 1');
+    expect(scaleText(FIRST, 'month', false, WEST)).toBe('Jan');
+    expect(scaleText(FIRST, 'month', true, WEST)).toBe('Jan 2027');
+    expect(scaleText(FIRST, 'year', false, WEST)).toBe('2027');
+  });
+
+  it('follows the choice for dates as 2027-01-01', () => {
+    const iso = { ...WEST, format: 'iso' };
+    expect(scaleText(FIRST, 'day', false, iso)).toBe('2027-01-01');
+    expect(scaleText(FIRST, 'month', false, iso)).toBe('2027-01');
+    expect(scaleText(FIRST, 'year', false, iso)).toBe('2027');
   });
 });

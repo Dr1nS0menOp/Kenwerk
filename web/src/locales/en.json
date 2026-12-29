@@ -1447,6 +1447,7 @@
     "ruleProblem_off": "This rule is off or paused, so readers see no button.",
     "ruleProblem_unusable": "This rule cannot be started here, so readers see no button.",
     "noTimeline": "Add lines in the settings of this block.",
+    "timelineScrolls": "Timeline, scrolls sideways",
     "column_person": "Person",
     "column_creator": "Created by",
     "column_changed": "Last changed",

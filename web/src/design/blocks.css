@@ -1791,14 +1791,36 @@ h1.edit-title {
   align-items: flex-start;
 }
 
+.block-timeline {
+  overflow-x: auto;
+}
+
 .block-timeline svg {
-  inline-size: 100%;
-  block-size: auto;
+  display: block;
 }
 
 .block-timeline text {
   fill: var(--color-ink);
-  font-size: var(--text-caption);
+}
+
+.block-timeline .timeline-lane {
+  font-weight: var(--weight-strong);
+}
+
+.block-timeline .timeline-date text {
+  fill: var(--color-ink-muted);
+}
+
+.block-timeline line {
+  stroke: var(--color-line);
+}
+
+/* Paper does not scroll: the whole picture fits its width there. */
+@media print {
+  .block-timeline svg {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
 }
 
 .block-timeline rect {

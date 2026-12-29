@@ -2,8 +2,10 @@
 // Our own charts, four kinds (spec 012, D7). A chart reads a table in the document,
 // so it follows every edit. Series differ by shape as well as colour (WCAG 1.4.1),
 // and a real table always sits beside the picture.
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDates } from '../dates';
+import { layoutOf, textWidth, type TimelineItem, type TimelineLayout } from './timeline-layout';
 
 const WIDTH = 640;
 const HEIGHTS = { small: 180, medium: 280, large: 400 };
@@ -301,69 +303,110 @@ export function Chart({
   );
 }
 
-export interface TimelineItem {
-  lane: string;
-  label: string;
-  start: number;
-  end?: number;
-  text: string;
+/** The size of --text-caption in units of the picture, which grow with the text size of the browser. */
+const TIMELINE_TEXT = 13;
+const TEXT_DROP = 4;
+const USUAL_ROOT_SIZE = 16;
+const AXIS_TEXT_BASE = 16;
+
+interface Room {
+  width: number;
+  /** How much larger than usual the reader has set text in the browser. */
+  zoom: number;
+  rtl: boolean;
+  scrolls: boolean;
 }
 
-const LANE_HEIGHT = 32;
-const LANE_LABEL_WIDTH = 140;
-const TIMELINE_WIDTH = 640;
-const BAR_HEIGHT = 20;
-const MARKER_SIZE = 7;
-const TEXT_DROP = 4;
-/** Room behind the last date, because a marker has its words beside it. */
-const END_ROOM = 120;
+function roomOf(box: HTMLElement): Room {
+  const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || USUAL_ROOT_SIZE;
+  return {
+    width: box.clientWidth,
+    zoom: rootSize / USUAL_ROOT_SIZE,
+    rtl: getComputedStyle(box).direction === 'rtl',
+    scrolls: box.scrollWidth > box.clientWidth,
+  };
+}
 
-function spanOf(items: TimelineItem[]): { start: number; end: number } {
-  const times = items.flatMap((item) => [item.start, item.end ?? item.start]);
-  const start = Math.min(...times);
-  const end = Math.max(...times);
-  return { start, end: end > start ? end : start + 1 };
+/** The dates above the lanes, each with a thin line down. A date without room for its words has the line alone. */
+function TimelineScale({ layout, flip }: { layout: TimelineLayout; flip: (x: number) => number }) {
+  const dates = useDates();
+  return layout.ticks.map((tick) => {
+    const words = dates.scale(tick.time, tick.unit, tick.withYear);
+    const x = flip(tick.x);
+    return (
+      <g key={tick.time} className="timeline-date">
+        <line x1={x} x2={x} y1={layout.axisHeight - TEXT_DROP} y2={layout.height} />
+        {tick.x + textWidth(words) <= layout.width && (
+          <text x={x} y={AXIS_TEXT_BASE}>
+            {words}
+          </text>
+        )}
+      </g>
+    );
+  });
 }
 
 /** Bars by attribute, because a style sheet cannot know a date. The list is for screen readers. */
 export function TimelineChart({ items }: { items: TimelineItem[] }) {
-  const lanes = [...new Set(items.map((item) => item.lane))];
-  const { start, end } = spanOf(items);
-  const place = (time: number) =>
-    LANE_LABEL_WIDTH + ((time - start) / (end - start)) * (TIMELINE_WIDTH - LANE_LABEL_WIDTH - END_ROOM);
+  const { t } = useTranslation();
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<Room>({ width: WIDTH, zoom: 1, rtl: false, scrolls: false });
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () => setRoom(roomOf(element));
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(element);
+    // The picture gets its width after the first measure, and that can make the box scroll.
+    if (element.firstElementChild) watcher.observe(element.firstElementChild);
+    return () => watcher.disconnect();
+  }, []);
+  const layout = layoutOf(items, room.width / room.zoom);
+  // Words start at their right edge where people write from right to left, so a place only needs mirroring.
+  const flip = (x: number) => (room.rtl ? layout.width - x : x);
   return (
-    <div className="block-timeline">
-      <svg viewBox={`0 0 ${TIMELINE_WIDTH} ${lanes.length * LANE_HEIGHT}`} aria-hidden="true">
-        {lanes.map((lane, i) => (
-          <text key={lane} x={0} y={i * LANE_HEIGHT + LANE_HEIGHT / 2 + TEXT_DROP}>
-            {lane}
+    <div
+      ref={box}
+      className="block-timeline"
+      role={room.scrolls ? 'region' : undefined}
+      aria-label={room.scrolls ? t('blocks.timelineScrolls') : undefined}
+      tabIndex={room.scrolls ? 0 : undefined}
+    >
+      <svg
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
+        width={layout.width * room.zoom}
+        height={layout.height * room.zoom}
+        fontSize={TIMELINE_TEXT}
+        aria-hidden="true"
+      >
+        <TimelineScale layout={layout} flip={flip} />
+        {layout.lanes.map((lane) => (
+          <text key={lane.middle} className="timeline-lane" x={flip(0)} y={lane.middle + TEXT_DROP}>
+            {lane.name}
           </text>
         ))}
-        {items.map((item) => {
-          const middle = lanes.indexOf(item.lane) * LANE_HEIGHT + LANE_HEIGHT / 2;
-          const x = place(item.start);
-          return (
-            <g key={item.text}>
-              {item.end === undefined ? (
-                <circle cx={x} cy={middle} r={MARKER_SIZE} />
-              ) : (
-                <rect
-                  x={x}
-                  y={middle - BAR_HEIGHT / 2}
-                  width={Math.max(place(item.end) - x, 2)}
-                  height={BAR_HEIGHT}
-                />
-              )}
-              <text x={x + (item.end === undefined ? MARKER_SIZE * 2 : TEXT_DROP)} y={middle + TEXT_DROP}>
-                {item.label}
-              </text>
-            </g>
-          );
-        })}
+        {layout.items.map(({ item, x, width, middle, label, labelX }, i) => (
+          <g key={`${item.text}-${i}`}>
+            {width === undefined ? (
+              <circle cx={flip(x)} cy={middle} r={layout.markerRadius} />
+            ) : (
+              <rect
+                x={room.rtl ? flip(x + width) : x}
+                y={middle - layout.barHeight / 2}
+                width={width}
+                height={layout.barHeight}
+              />
+            )}
+            <text x={flip(labelX)} y={middle + TEXT_DROP}>
+              {label}
+            </text>
+          </g>
+        ))}
       </svg>
       <ul className="visually-hidden">
-        {items.map((item) => (
-          <li key={item.text}>{item.text}</li>
+        {items.map((item, i) => (
+          <li key={`${item.text}-${i}`}>{item.text}</li>
         ))}
       </ul>
     </div>
