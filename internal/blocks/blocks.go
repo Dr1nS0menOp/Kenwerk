@@ -67,7 +67,7 @@ type Request struct {
 	Kind     string
 	PageID   uuid.UUID
 	Settings map[string]any
-	// left is what the block may still cost, or nil for no limit.
+	// left is what the block may still cost. The service sets it.
 	left *budget
 }
 
@@ -187,8 +187,19 @@ func Kinds() []string {
 	return out
 }
 
-// Answer gives the answer of one block for this reader.
+// Answer answers one block for this reader, as a page in the browser asks for it. A block that shows
+// more of other pages than one request reads is refused.
 func (s *Service) Answer(ctx context.Context, c identity.Caller, in Request) (Answer, error) {
+	in.left = &budget{cost: blockPages, memory: requestMemory}
+	out, err := s.answer(ctx, c, in)
+	if err == nil && in.left.past {
+		return Answer{}, apperr.TooLarge("This block could not be shown.")
+	}
+	return out, err
+}
+
+// answer gives the answer of one block for this reader.
+func (s *Service) answer(ctx context.Context, c identity.Caller, in Request) (Answer, error) {
 	run, ok := handlers[in.Kind]
 	if !ok {
 		return Answer{}, apperr.Invalid("That kind of block has no answer here.")
