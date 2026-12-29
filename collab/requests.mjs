@@ -5,6 +5,12 @@ import { isPageId, isTheAPI } from './access.mjs';
 
 const ADDRESS = /^\/documents\/([^/]+)\/(read|replace)$/;
 
+/** What the log says of a failure: whole texts, so that nothing of an address reaches the log. */
+const FAILED = {
+  read: 'the read of a shared draft failed',
+  replace: 'the replace of a shared draft failed',
+};
+
 /** A page and its decision. The API takes no more in one body either. */
 const MAX_BODY_BYTES = 32 << 20;
 
@@ -79,7 +85,7 @@ export function createRequests({ token, drafts, maxBodyBytes = MAX_BODY_BYTES })
       const answered = JSON.stringify(await answer(page, action, request, response));
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(answered);
     } catch (error) {
-      if (!(error instanceof BadRequest)) console.error(`the ${action} of a shared draft failed`, error.message);
+      if (!(error instanceof BadRequest)) console.error(FAILED[action], error.message);
       refuse(error instanceof BadRequest ? error.status : 503);
     }
     return true;
