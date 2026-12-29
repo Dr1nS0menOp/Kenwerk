@@ -57,6 +57,16 @@ func TestAFootnoteKeepsItsText(t *testing.T) {
 	}
 }
 
+// A tab before the mark reaches further than the space the quote or the item takes.
+func TestAFootnoteAfterATabKeepsOnlyItsText(t *testing.T) {
+	const want = "[^12]: note"
+	for _, before := range []string{">\t", "> \t", "   >\t", "-\t", "1.\t"} {
+		if n, _ := FromMarkdown([]byte(before+want), nil); BlockText(n) != want {
+			t.Errorf("after %q the note was read as %q", before, BlockText(n))
+		}
+	}
+}
+
 // What a character means in Markdown is taken away with a backslash or an entity. Both belong to
 // the notation and not to the text, or each time a page is read and written adds one more.
 func TestEscapedTextComesBackAsItWas(t *testing.T) {
