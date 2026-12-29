@@ -318,26 +318,41 @@ func (c collabTeam) deletes(path string) <-chan int {
 	return inBackground(func() int { return c.e.statusOf(c.editor, "DELETE", path, "") })
 }
 
-// deleteBefore starts a delete of a part, sends the page to the trash meanwhile, and holds the delete after it wrote
-// the part. It gives the delete, its process id, the trash item of the page and what holds the delete.
+// deleteBefore starts a delete of a part, holds it after it wrote the part, and sends the page to the trash
+// meanwhile. It gives the delete, its process id, the trash item of the page and what holds the delete.
 func (c collabTeam) deleteBefore(part part, path string) (deleted <-chan int, deleter int, item string, stop pgx.Tx) {
 	c.e.t.Helper()
-	if part.name == "file" {
-		// The delete of a file looks for the page again when it has the file, so the page goes after that.
-		stop, stopped := c.e.holding(part.stop)
-		deleted = c.deletes(path)
-		deleter = c.e.blockedBy(stopped)
-		return deleted, deleter, c.trashed(c.page), stop
+	hold := part.stop
+	if part.name == "comment" {
+		// The delete of the page writes to the audit log too, so only the entry of the comment waits.
+		c.e.sql(`CREATE FUNCTION wait_at_comment() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN PERFORM pg_advisory_xact_lock(54); RETURN NEW; END $$`)
+		c.e.sql("CREATE TRIGGER wait_at_comment BEFORE INSERT ON audit_pending FOR EACH ROW WHEN (NEW.action = 'comment.trashed') EXECUTE FUNCTION wait_at_comment()")
+		hold = "SELECT pg_advisory_xact_lock(54)"
 	}
-	// The delete passed its checks and waits for the row while the page goes to the trash.
-	tx, pid := c.e.holding("SELECT 1 FROM " + part.table + " FOR UPDATE")
+	stop, stopped := c.e.holding(hold)
 	deleted = c.deletes(path)
-	deleter = c.e.blockedBy(pid)
-	item = c.trashed(c.page)
-	stop, stopped := c.e.holding(part.stop)
-	c.e.letGo(tx)
-	c.e.blockedBy(stopped)
-	return deleted, deleter, item, stop
+	deleter = c.e.blockedBy(stopped)
+	return deleted, deleter, c.trashed(c.page), stop
+}
+
+// The page goes to the trash while the delete of a part waits. The part stays with its page.
+func TestADeleteOfAPartThatWaitedWhileItsPageWentToTheTrashIsRefused(t *testing.T) {
+	for _, part := range partsOfAPage {
+		t.Run(part.name, func(t *testing.T) {
+			c := newCollabTeam(t)
+			id, path := part.make(c)
+			tx, pid := c.e.holding("SELECT 1 FROM " + part.table + " FOR UPDATE")
+			deleted := c.deletes(path)
+			c.e.blockedBy(pid)
+			item := c.trashed(c.page)
+			c.e.letGo(tx)
+			awaitStatus(t, deleted, "the delete", http.StatusNotFound)
+			c.e.wantRows(0, "SELECT count(*) FROM trash_items WHERE object_id = $1", id)
+			c.editor.want(http.StatusNoContent, "POST", "/api/v1/trash/"+item+"/restore", nil)
+			c.e.wantRows(1, "SELECT count(*) FROM "+part.table+" WHERE id = $1 AND trash_item_id IS NULL", id)
+		})
+	}
 }
 
 // A delete that began before the page went to the trash finishes, and what it put in the trash goes too.
