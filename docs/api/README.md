@@ -75,10 +75,17 @@ Counted on each node, per minute:
 | Search, exports, reports, insights, analytics and the audit log, through every session and token of one person together (spec 110) | 120 |
 | Calls of all sessions of one person together (spec 110) | 1,200 |
 
-Past a limit a token gets `429 too_many_requests` with `Retry-After`, and so does a session (`session.rate_limited` in the audit log, at most once a minute per person). Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, each at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`.
+Past a limit a token gets `429 too_many_requests` with `Retry-After`, and so does a session (`session.rate_limited` in the audit log, at most once a minute per person). Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, each at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`, and one through an app names the connection: `{"kind": "grant", "grant_id": "...", "client_id": "...", "client_name": "...", "assistant": true}`. Work that goes on in the background and a publish planned for later keep the `via` of the request that asked for them.
+
+`GET /api/v1/admin/audit-events` adds `via_name`, the name of the app or of the token as it is called now; it is left out when the token is gone. The last column of the CSV export is `via`, as JSON. `GET /api/v1/spaces/{id}/audit` gives `via` with only `kind` and `assistant` (null for the browser), and `via_name`: the name of the app for everyone who reads the log, and the name of a token for its owner only.
+
 ## Errors
 
 An error is `{"error": {"code": "...", "message": "..."}}`. The code is stable, and the message is for people.
+
+**A request that cannot be read** is `400 bad_request`. The message says what is wrong, and `error.fields` names up to ten fields, each with `field` (such as `items[1].name`), `problem` (`wrong_type`, `unknown_field` or `missing`) and a `message` with what belongs there; for an unknown field that is the list of known ones. JSON that does not parse has no `fields`: the message says at which byte it goes wrong. What you sent is never repeated. In a body over 1 MiB no field is named. A body past the limit of its route is `413 too_large`.
+
+**A change without `base_version`** where one is needed, such as publishing over a version, saving a draft of a published page or saving a workflow, is `400 base_version_missing`. Someone else's newer version is still `409 version_conflict`.
 
 **Proposals in a draft** (spec 105, wave SG2). The text of a private draft may hold proposals: marks `proposedInsertion`, `proposedDeletion` and `proposedFormat` on words, and an attribute `proposal` on other nodes, each with an `id` and the `by` of a person, never a name. A client that handles them states it: `?level=2` on `GET /api/v1/pages/{id}/draft` and `GET /api/v1/pages/{id}/collab`, and `"level": 2` in the body of `PUT /api/v1/pages/{id}/draft`. A client that does not state it gets `409 reload_needed` for a draft that holds a proposal, and cannot save over one. A new proposal in a draft must name the caller and is taken only while the experimental part `suggest_mode` is on. Publishing leaves every open proposal out of the version.
 
