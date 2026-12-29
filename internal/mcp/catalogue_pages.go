@@ -265,6 +265,9 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 	if err := checkCreateArgs(kind, a); err != nil {
 		return nil, err
 	}
+	if err := checkPageMarkdown(a.text("markdown")); err != nil {
+		return nil, err
+	}
 	created, err := s.send(ctx, "POST", "/api/v1/pages", newItem(kind, a))
 	if err != nil {
 		return nil, err
@@ -293,6 +296,9 @@ func runCreatePage(ctx context.Context, s *session, a args) (any, error) {
 }
 
 func runUpdatePage(ctx context.Context, s *session, a args) (any, error) {
+	if err := checkPageMarkdown(a.text("markdown")); err != nil {
+		return nil, err
+	}
 	page, err := readPage(ctx, s, a)
 	if err != nil {
 		return nil, err
