@@ -55,6 +55,18 @@ func markdownAndRest(raw json.RawMessage) (markdown string, leftOut []string, er
 	return document.ToMarkdownWithMerges(doc, func(id uuid.UUID) string { return attachmentScheme + id.String() }), leftOut, nil
 }
 
+// checkPageMarkdown refuses the text of a page that cannot be read as Markdown, before anything is
+// sent: read all the same, it would replace the page with one block of code.
+func checkPageMarkdown(markdown string) error {
+	if len(markdown) > maxMarkdownIn {
+		return errMarkdownTooLong
+	}
+	if limit := document.PastReaderLimit([]byte(markdown)); limit != "" {
+		return fmt.Errorf("nothing was stored, because this Markdown is too large to read: %s; split it or make it simpler", limit)
+	}
+	return nil
+}
+
 // readMarkdown turns Markdown into a document of the editor's format, with the warnings of what
 // could not be kept as it was. The API checks the document again when it stores it.
 func readMarkdown(markdown string) (document.Node, []string, error) {

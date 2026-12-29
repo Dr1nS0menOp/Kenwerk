@@ -1816,7 +1816,7 @@ mutate "wrong passwords lock the person out everywhere" internal/httpapi/login_l
 mutate "guesses from many addresses have no limit" internal/httpapi/login_limits.go \
   's.replace("\n\t\tfailures[keys.account] >= loginTriesPerAccount {", "\n\t\tfalse {")' $app -run '^TestGuessesOnOneAccountCountOnEveryNode$'
 mutate "any Markdown goes to the parser" internal/document/markdown.go \
-  's.replace("if limit := pastReaderLimit(source); limit != \"\" {", "if limit := \"\"; limit != \"\" {")' ./internal/document -run TestTheLimitOfOneBlockIsExact
+  's.replace("if limit := PastReaderLimit(source); limit != \"\" {", "if limit := \"\"; limit != \"\" {")' ./internal/document -run TestTheLimitOfOneBlockIsExact
 mutate "a fence grows one backtick at a time" internal/document/markdown.go \
   's.replace("fence := strings.Repeat(\"`\", longestBacktickRun(n.Text)+1)", "fence := \"`\"; for strings.Contains(n.Text, fence) { fence += \"`\" }")' ./internal/document -run TestLongRunsOfBackticksAreWrittenAsMarkdownInLinearTime
 mutate "a code fence may be shorter than three backticks" internal/document/markdown.go \
@@ -1918,6 +1918,10 @@ mutate "the pages that blocks show are not counted" internal/blocks/reuse.go \
   's.replace("return *r.includes >= 0", "return true")' $app -run '^TestBlockAnswersAreBounded$'
 mutate "a live block gives every row it has" internal/blocks/on_page.go \
   's.replace("if len(answer.Rows) > pageRows {", "if false {")' $app -run '^TestBlockAnswersAreBounded$'
+mutate "update_page puts a text past a limit over the page" internal/mcp/catalogue_pages.go \
+  's.replace("if err := checkPageMarkdown(a.text(\"markdown\")); err != nil {\n\t\treturn nil, err\n\t}\n\tpage, err := readPage(ctx, s, a)", "page, err := readPage(ctx, s, a)")' ./internal/mcp -run '^TestAPageTextPastALimitIsRefusedBeforeAnythingIsSent$'
+mutate "create_page makes a page for a text past a limit" internal/mcp/catalogue_pages.go \
+  's.replace("if err := checkPageMarkdown(a.text(\"markdown\")); err != nil {\n\t\treturn nil, err\n\t}\n\tcreated, err", "created, err")' ./internal/mcp -run '^TestAPageTextPastALimitIsRefusedBeforeAnythingIsSent$'
 mutate "a page written by an assistant loses its live blocks" internal/mcp/markdown.go \
   's.replace("doc, untaken := document.LiveBlocksFromCode(doc, was)", "var untaken []string")' ./internal/mcp -run '^TestAPageWrittenBackKeepsItsLiveBlocks$'
 mutate "a fault in the live blocks goes without a word" internal/mcp/live_blocks.go \
