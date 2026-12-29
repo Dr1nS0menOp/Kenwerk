@@ -1547,6 +1547,78 @@ test.describe('the look of every kind of screen', () => {
     await picture(page, 'admin-import-site', [page.getByText(/The fingerprint of this instance: \S/)]);
   });
 
+  test('ImportSpaceTab: a space read from a site, ready to import and stopped', async ({ page }) => {
+    await login(page, ADMIN.email, ADMIN.password);
+    const run = '22222222-2222-4222-8222-222222222222';
+    let state = 'ready';
+    // The test installation calls no other host, so the answers about the invented run are routed.
+    await page.route('**/api/v1/admin/confluence-imports', (route) =>
+      route.fulfill({ json: { imports: [{ id: run, name: 'INV (site)', state }] } }),
+    );
+    await page.route(`**/api/v1/imports/${run}`, (route) =>
+      route.fulfill({
+        json: {
+          id: run,
+          kind: 'confluence',
+          state,
+          source: 'site',
+          filename: 'INV (site)',
+          space_id: null,
+          touched: null,
+          report: {
+            pages: 3,
+            files: 2,
+            comments: 1,
+            versions: 5,
+            tree: [{ title: 'Invented home', depth: 0 }],
+            warnings: ['What changes on the site after a page was written is not followed.'],
+            reason: 'The connection was removed, so the import stopped. Give a token again to go on.',
+            confluence: {
+              space: { key: 'INV', name: 'Invented space' },
+              people: {
+                accounts: 0,
+                mapped: 0,
+                named: 0,
+                unmatched: 0,
+                more: 0,
+                groups: 0,
+                groups_confirmed: 0,
+                groups_more: 0,
+              },
+              closed_pages: 0,
+              jira_sites: {},
+              macros: {},
+              plugins: {},
+              folders: 0,
+              databases: 0,
+            },
+          },
+        },
+      }),
+    );
+    await page.route(`**/api/v1/imports/${run}/mapping`, (route) =>
+      route.fulfill({ json: { space_key: 'INV', older_file_versions: true } }),
+    );
+    for (const shown of ['ready', 'failed']) {
+      state = shown;
+      await page.goto('/admin/import-space');
+      await page.getByRole('button', { name: 'INV (site)' }).click();
+      const go = page.getByRole('button', {
+        name: shown === 'ready' ? 'Import' : 'Go on with the import',
+        exact: true,
+      });
+      await expect(go).toBeVisible();
+      // What was chosen before is what the box shows.
+      await expect(page.getByLabel('Also bring older versions of files')).toBeChecked();
+      await page.getByLabel('Token', { exact: true }).fill('invented');
+      await expect(go).toBeEnabled();
+      await go.evaluate((button) => button.scrollIntoView({ block: 'end', behavior: 'instant' }));
+      await picture(page, `admin-import-site-${shown}`, [
+        page.getByText(/The fingerprint of this instance: \S/),
+      ]);
+    }
+  });
+
   test('ImportSpaceTab: the people and the Jira sites of a Confluence backup, before it runs', async ({
     page,
   }) => {
