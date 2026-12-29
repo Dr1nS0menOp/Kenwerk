@@ -146,6 +146,10 @@ func TestAPageIsFoundByTheNamesOnItWithoutTheirAccents(t *testing.T) {
 	if found, _ := searchFinds(root, page, "muller"); !found {
 		t.Error("a page is not found by the name it mentions")
 	}
+	e.rename(joerg, "Jorg Muller")
+	if found, _ := searchFinds(root, page, "müller"); !found {
+		t.Error("a page is not found by the name it mentions, typed with an accent the name has not")
+	}
 	if _, _, rows := searchAnswer(root, "q="+url.QueryEscape("mentions author:test")); len(rows) != 1 {
 		t.Errorf("author: with a name as written: %v", rows)
 	}
