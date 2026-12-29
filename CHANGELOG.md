@@ -4,6 +4,15 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: draw on a whiteboard (spec 128, wave WB3)
+- With the experimental part Whiteboards on, **Whiteboard** is in the create menus, and **Edit** opens a board to draw on in draw.io: notes, shapes, arrows and text. What you draw is saved by itself; **Done** saves the last of it and lets the next person draw
+- One person draws at a time. Someone else sees who that is and can take over. Readers see the last save, and choose **Show latest** when there is a newer one
+- When a drawing cannot be saved, your browser keeps it and offers it the next time you open the board, or you download it. Words in a label that is still open can be lost when you close the tab
+- **More** has **Board as text**, which lists the words of a board, and **Download**, as a `.drawio` file or an SVG picture. Whiteboards have their own icon, and a filter in search. [Whiteboards](docs/guide/whiteboards.md) says more
+- Not there yet: drawing with several people at once, a picture of a board in exports or where the drawing service is not running (you get its words), and comparing two versions
+- Through the API and MCP, reading a whiteboard as a page no longer gives its drawing. `GET /api/v1/whiteboards/{id}/diagram` and the tool `read_whiteboard` do
+- Upgrade impact: none while the part is off, as it is on a new installation. To use it, set up the drawing service ([Installing](docs/operations/install.md)) and turn on Whiteboards under the experimental parts. Everyone who reads a board then loads the editor, over 20 MB the first time, so put a proxy that compresses before it. No migration
+
 ### New: groundwork for the office editor (wave OF3)
 - Every node now follows the office editor that is set, and Kenwerk checks each minute whether the editor answers, may edit the files Kenwerk makes and can reach Kenwerk. An administrator reads the outcome through the API
 - The host name of the editor is answered by a part of Kenwerk that passes only what the editor needs. Nothing opens through it yet: editing office documents in the browser comes with a later change
