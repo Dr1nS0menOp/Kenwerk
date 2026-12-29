@@ -1944,10 +1944,8 @@ mutate "an exchange with the office engine has no end" internal/officerelay/rela
   's.replace("context.WithTimeout(r.Context(), l.limits.exchange)", "context.WithTimeout(r.Context(), time.Hour)")' $relay -run 'TestAnAnswerThatStopsHalfwayNeverLooksWhole|TestAByteTooManyDoesNotKeepAnExchangeOpen'
 mutate "half an answer of the office engine looks whole" internal/officerelay/relay.go \
   's.replace("\t\tpanic(http.ErrAbortHandler)\n", "")' $relay -run TestAnAnswerThatStopsHalfwayNeverLooksWhole
-mutate "the limit for reading a request ends a download" internal/officerelay/relay.go \
-  's.replace("\t_ = controller.SetReadDeadline(until.Add(closingTime))\n", "")' $relay -run TestAnAnswerMayTakeLongerThanTheServersOwnLimits
 mutate "the limit for an answer of Kenwerk ends a download" internal/officerelay/relay.go \
-  's.replace("\t_ = controller.SetWriteDeadline(until.Add(closingTime))\n", "")' $relay -run TestAnAnswerMayTakeLongerThanTheServersOwnLimits
+  's.replace("_ = http.NewResponseController(w).SetWriteDeadline(until.Add(closingTime))", "_ = until")' $relay -run TestAnAnswerMayTakeLongerThanTheServersOwnLimits
 mutate "any body is read as the form of the editor" internal/officerelay/relay.go \
   's.replace("err != nil || media != formType {", "err != nil || media == \"\" {")' $relay -run TestAFormThatIsNotThePagesOwnIsRefused
 mutate "Kenwerk answers at another port of the office editor" internal/httpapi/office_relay.go \
