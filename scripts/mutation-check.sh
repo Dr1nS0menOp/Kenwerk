@@ -5408,8 +5408,8 @@ mutate "a purge empties a comment with replies that is not in the trash under it
   's.replace("WHERE id = $1 AND trash_item_id = $2`, it.ObjectID, it.ID)", "WHERE id = $1`, it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
 mutate "a purge removes a file that is not in the trash under its item" internal/attachments/attachments.go \
   's.replace("WHERE id = $1 AND trash_item_id = $2)\", it.ObjectID, it.ID)", "WHERE id = $1)\", it.ObjectID)")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
-mutate "a purge removes a page that is not in the trash under its item" internal/pages/tree.go \
-  's.replace("WHERE id = $1 AND trash_item_id = $2 AND", "WHERE id = $1 AND")' $app -run '^TestAPurge(LeavesWhatWasRestored|OfAnOlderItem)'
+mutate "a purge takes a page that is in the trash under a newer item" internal/pages/tree.go \
+  's.replace("if newer != nil {\n\t\treturn false, handOver", "if false \x26\x26 newer != nil {\n\t\treturn false, handOver")' $app -run '^TestAPurgeOfAnOlderItemLeavesWhatIsInTheTrash$'
 mutate "a purge removes a space that is in use" internal/spaces/spaces.go \
   's.replace("WHERE id = $1 AND status = \x27trashed\x27)\"", "WHERE id = $1)\"")' $app -run '^TestAPurgeLeavesWhatWasRestored'
 mutate "a purge removes a space that is in the trash under a newer item" internal/trash/trash.go \
