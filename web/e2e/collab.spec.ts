@@ -169,6 +169,31 @@ async function myId(page: Page): Promise<string> {
   return me.user.id;
 }
 
+/** Leaves what this browser kept of a private text from before the page was edited together. */
+async function keepPrivateText(page: Page, id: string, title = 'Shared') {
+  await page.evaluate(([key, text]) => localStorage.setItem(key, text), [
+    `kenwerk.person.${await myId(page)}.unsaved.${id}`,
+    JSON.stringify({
+      title,
+      document: paragraph('Never saved.'),
+      at: new Date().toISOString(),
+      saved: Date.now(),
+    }),
+  ] as const);
+}
+
+/** Whether this browser still keeps the text of `keepPrivateText`. */
+const keepsPrivateText = (page: Page, id: string) =>
+  page.evaluate(
+    (of) =>
+      Object.entries(localStorage).some(
+        ([key, text]) => key.includes(`.unsaved.${of}`) && String(text).includes('Never saved.'),
+      ),
+    id,
+  );
+
+const putBackButton = (page: Page) => page.getByRole('button', { name: 'Put it back' });
+
 /**
  * Ids of proposals, as a browser makes them: new for each test, because an id stays with its page
  * for good, and the server refuses a page that names another page's proposal.
@@ -758,16 +783,7 @@ test.describe('editing together', () => {
       .getByRole('link', { name: 'Elsewhere' })
       .first();
     await page.goto(`/pages/${target}`);
-    // What the browser kept of a private draft from before the page was edited together.
-    await page.evaluate(([key, text]) => localStorage.setItem(key, text), [
-      `kenwerk.person.${await myId(page)}.unsaved.${target}`,
-      JSON.stringify({
-        title: 'Shared',
-        document: paragraph('Never saved.'),
-        at: new Date().toISOString(),
-        saved: Date.now(),
-      }),
-    ] as const);
+    await keepPrivateText(page, target);
     const offer = page.getByRole('button', { name: 'Put it back' });
     await openEditor(page, target);
     await expect(offer).toBeVisible();
@@ -786,15 +802,7 @@ test.describe('editing together', () => {
 
   test('a private text put back is in the editor before a publish holds it', async ({ page }) => {
     await page.goto(`/pages/${target}`);
-    await page.evaluate(([key, text]) => localStorage.setItem(key, text), [
-      `kenwerk.person.${await myId(page)}.unsaved.${target}`,
-      JSON.stringify({
-        title: 'Shared',
-        document: paragraph('Never saved.'),
-        at: new Date().toISOString(),
-        saved: Date.now(),
-      }),
-    ] as const);
+    await keepPrivateText(page, target);
     await openEditor(page, target);
     await page.getByRole('button', { name: 'Put it back' }).click();
     await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
@@ -808,6 +816,106 @@ test.describe('editing together', () => {
       shown: 'Never saved.',
       readersGetIt: true,
     });
+  });
+
+  test('a private text put back reaches the other person, and Undo takes it back and offers it again', async ({
+    browser,
+    page,
+  }) => {
+    const colleague = await asPerson(browser, colleagueEmail);
+    await page.goto(`/pages/${target}`);
+    await keepPrivateText(page, target, 'Kept title');
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    await typeAtEnd(page, ' Mine.');
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Start. Mine.');
+    const title = colleague.getByRole('textbox', { name: 'Title' });
+    const message = page.getByRole('status').filter({ hasText: 'in the shared draft now' });
+
+    await putBackButton(page).click();
+    await expect(message).toBeVisible();
+    await expect(putBackButton(page)).toHaveCount(0);
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Never saved.');
+    await expect(title).toHaveValue('Kept title');
+    await message.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Start. Mine.');
+    await expect(title).toHaveValue('Shared');
+    await expect(putBackButton(page)).toBeVisible();
+
+    // The keyboard does the same, also after the service has the words.
+    await putBackButton(page).click();
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Never saved.');
+    await expect.poll(() => keepsPrivateText(page, target), SYNC).toBe(false);
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Start. Mine.');
+    await expect(putBackButton(page)).toBeVisible();
+    await openEditor(page, target);
+    await expect(putBackButton(page)).toBeVisible();
+    await publishFromEditor(page);
+    await published(page);
+    const readers = await publishedText(page, target);
+    expect(readers).toContain('Mine.');
+    expect(readers).not.toContain('Never saved.');
+    await colleague.context().close();
+  });
+
+  test('a private text put back is not offered at the next visit, once the service has it', async ({
+    page,
+  }) => {
+    await page.goto(`/pages/${target}`);
+    await keepPrivateText(page, target);
+    await openEditor(page, target);
+    await putBackButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Never saved.');
+    await expect.poll(() => keepsPrivateText(page, target), SYNC).toBe(false);
+    await openEditor(page, target);
+    await expect.poll(() => editorText(page)).toBe('Never saved.');
+    await expect(putBackButton(page)).toHaveCount(0);
+  });
+
+  test('a private text put back while the line is down is offered again after leaving', async ({ page }) => {
+    let isCut = false;
+    let cut = () => {};
+    await page.routeWebSocket(/\/collab\?/, (socket) => {
+      if (isCut) return void socket.close();
+      const server = socket.connectToServer();
+      cut = () => {
+        isCut = true;
+        void server.close();
+        void socket.close();
+      };
+    });
+    await page.goto(`/pages/${target}`);
+    await keepPrivateText(page, target);
+    await openEditor(page, target);
+    cut();
+    await expect(page.getByText('Offline. Keep this page open')).toBeVisible(SYNC);
+    await putBackButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Never saved.');
+    await expect(putBackButton(page)).toHaveCount(0);
+    // Still down while the tab leaves, so the words have no way to the service.
+    await page.goto('/');
+    isCut = false;
+    await openEditor(page, target);
+    await expect.poll(() => editorText(page)).toBe('Start.');
+    await expect(putBackButton(page)).toBeVisible();
+  });
+
+  test('a private text put back on an empty page is in the editor before a publish holds it', async ({
+    page,
+  }) => {
+    const emptied = await page.request.post(`/api/v1/pages/${target}/publish`, {
+      data: { title: 'Shared', document: { type: 'doc', content: [{ type: 'paragraph' }] }, base_version: 1 },
+    });
+    expect(emptied.ok(), await emptied.text()).toBeTruthy();
+    await page.goto(`/pages/${target}`);
+    await keepPrivateText(page, target);
+    await openEditor(page, target);
+    await putBackButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Never saved.');
+    await publishFromEditor(page);
+    await published(page);
+    expect(await publishedText(page, target)).toContain('Never saved.');
   });
 
   test('a publish that fails for another reason leaves no private draft beside the shared one (spec 106)', async ({
@@ -1158,6 +1266,19 @@ test.describe('editing together', () => {
       await expect(editorOf(colleague).locator('ins.diff-ins')).toHaveCount(1, SYNC);
       await expect.poll(() => editorText(colleague), SYNC).toBe('Two Start. One.');
       await colleague.context().close();
+    });
+
+    test('a private text is not put back while suggesting, and stays offered', async ({ page }) => {
+      await page.goto(`/pages/${target}`);
+      await keepPrivateText(page, target);
+      await openEditor(page, target);
+      await startSuggesting(page);
+      await putBackButton(page).click();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'waits until Suggest changes is off' }),
+      ).toBeVisible();
+      expect(await editorText(page)).toBe('Start.');
+      await expect(putBackButton(page)).toBeVisible();
     });
 
     test('the editing commands people use become proposals, and rejecting them all gives the text back', async ({
