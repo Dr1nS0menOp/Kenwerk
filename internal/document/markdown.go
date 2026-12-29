@@ -23,10 +23,20 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-var markdownParser = goldmark.New(
-	goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList),
-	goldmark.WithParserOptions(parser.WithBlockParsers(util.Prioritized(footnoteParser{extension.NewFootnoteBlockParser()}, footnotePriority))),
-).Parser()
+var (
+	markdownParser = newMarkdownParser()
+	// wikiMarkdownParser also reads [[Title]], for files that link to each other by title.
+	wikiMarkdownParser = newMarkdownParser(util.Prioritized(wikiLinkParser{}, wikiLinkPriority))
+)
+
+func newMarkdownParser(inline ...util.PrioritizedValue) parser.Parser {
+	return goldmark.New(
+		goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList),
+		goldmark.WithParserOptions(
+			parser.WithBlockParsers(util.Prioritized(footnoteParser{extension.NewFootnoteBlockParser()}, footnotePriority)),
+			parser.WithInlineParsers(inline...)),
+	).Parser()
+}
 
 // footnotePriority puts footnotes just before paragraphs, where goldmark's own extension puts them.
 const footnotePriority = 999
@@ -47,14 +57,12 @@ type AttachmentResolver func(destination string) (uuid.UUID, bool)
 // that has no safe equivalent becomes plain text or a link, with a warning.
 // The result passes Normalize.
 func FromMarkdown(source []byte, attachments AttachmentResolver) (Node, []string) {
-	return FromMarkdownLinked(source, attachments, nil)
+	return FromMarkdownLinked(source, attachments, Links{})
 }
 
-// LinkResolver turns a destination from Markdown into the address of a page.
-type LinkResolver func(destination string) (href string, ok bool)
 
 // FromMarkdownLinked is FromMarkdown for a set of files, whose links lead to each other.
-func FromMarkdownLinked(source []byte, attachments AttachmentResolver, links LinkResolver) (Node, []string) {
+func FromMarkdownLinked(source []byte, attachments AttachmentResolver, links Links) (Node, []string) {
 	return convert(&converter{src: source, attachments: attachments, links: links})
 }
 
@@ -66,11 +74,15 @@ func FromMarkdownWithMerges(source []byte, attachments AttachmentResolver) (Node
 
 func convert(c *converter) (Node, []string) {
 	source := c.src
-	if tooHardToParse(source) {
+	if tooMuchToParse(source) {
 		block := Node{Type: TypeCodeBlock, Content: textNode(string(source), nil)}
 		return Node{Type: TypeDoc, Content: []Node{block}}, []string{"This text holds a block too large to read as Markdown, so it is kept as plain text."}
 	}
-	root := markdownParser.Parse(text.NewReader(source))
+	reader := markdownParser
+	if c.links.Title != nil {
+		reader = wikiMarkdownParser
+	}
+	root := reader.Parse(text.NewReader(source))
 	doc := Node{Type: TypeDoc, Content: c.blocks(root)}
 	if len(doc.Content) == 0 {
 		doc.Content = []Node{{Type: TypeParagraph}}
@@ -114,7 +126,7 @@ func tooHardToParse(source []byte) bool {
 type converter struct {
 	src         []byte
 	attachments AttachmentResolver
-	links       LinkResolver
+	links       Links
 	// merges reads the marks of merged cells (FromMarkdownWithMerges).
 	merges   bool
 	warnings []string
@@ -148,10 +160,16 @@ func (c *converter) useDefinition(ref *ast.ReferenceLink) {
 }
 
 func (c *converter) warnUnusedDefinitions() {
+	seen := map[string]bool{}
 	for _, label := range c.definitions {
-		if !c.used[util.ToLinkReference([]byte(label))] {
+		key := util.ToLinkReference([]byte(label))
+		switch {
+		case !c.used[key]:
 			c.warn("The address defined as %q is used by no link and was left out.", truncate(label, 80))
+		case seen[key]:
+			c.warn("%q is defined more than once: links use the first address, and the others were left out.", truncate(label, 80))
 		}
+		seen[key] = true
 	}
 }
 
@@ -197,7 +215,7 @@ func plainText(source []byte) string {
 			i++
 		} else if source[i] == '&' {
 			if found := entityAtStart.Find(source[i:]); found != nil {
-				b.WriteString(html.UnescapeString(string(found)))
+				b.WriteString(entityText(string(found)))
 				i += len(found) - 1
 				continue
 			}
@@ -205,6 +223,16 @@ func plainText(source []byte) string {
 		b.WriteByte(source[i])
 	}
 	return b.String()
+}
+
+// entityText is the character an entity stands for, or the entity itself when nobody knows its name:
+// html.UnescapeString would read &copyright; as the sign of &copy and the rest as text.
+func entityText(name string) string {
+	character := html.UnescapeString(name)
+	if strings.HasSuffix(character, ";") && name[1] != '#' && name != "&semi;" {
+		return name
+	}
+	return character
 }
 
 // startWith puts words before what blocks say, in their first paragraph or in one of its own.
@@ -246,6 +274,9 @@ func (c *converter) block(n ast.Node) []Node {
 		inline, hoisted := c.inlineWithImages(v)
 		return append([]Node{{Type: TypeHeading, Attrs: map[string]any{"level": level}, Content: inline}}, hoisted...)
 	case *ast.Paragraph, *ast.TextBlock:
+		if c.merges && strings.TrimSpace(c.lines(n)) == tooManyMerges {
+			return nil // our own words about a table, not those of the page
+		}
 		inline, hoisted := c.inlineWithImages(n)
 		if len(inline) == 0 {
 			return hoisted
@@ -411,6 +442,8 @@ func withMark(marks []Mark, m Mark) []Mark {
 	return append(out, m)
 }
 
+// inline converts what stands in a line. Images and files go to hoisted, or stay where they are when
+// it is nil.
 func (c *converter) inline(parent ast.Node, marks []Mark, hoisted *[]Node) []Node {
 	var out []Node
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
@@ -461,6 +494,8 @@ func (c *converter) inline(parent ast.Node, marks []Mark, hoisted *[]Node) []Nod
 			out = append(out, c.image(v, marks, hoisted)...)
 		case *ast.RawHTML:
 			out = append(out, c.rawHTML(v, marks)...)
+		case *wikiLink:
+			out = append(out, c.wikiLink(v, marks)...)
 		case *extast.TaskCheckBox:
 			// Kept by the item of the list it stands in.
 		default:
@@ -475,16 +510,22 @@ var lineBreakTag = regexp.MustCompile(`(?i)^<br\s*/?>$`)
 // rawHTML keeps a tag in a line as text, but for the line break: a cell of a table has no other
 // way to hold more than one line.
 func (c *converter) rawHTML(v *ast.RawHTML, marks []Mark) []Node {
+	tag := c.tag(v)
+	if lineBreakTag.MatchString(tag) {
+		return []Node{{Type: TypeHardBreak}}
+	}
+	c.warn("Inline HTML was kept as plain text.")
+	return textNode(tag, marks)
+}
+
+// tag is an HTML tag as it stands in the source.
+func (c *converter) tag(v *ast.RawHTML) string {
 	var b strings.Builder
 	for i := 0; i < v.Segments.Len(); i++ {
 		seg := v.Segments.At(i)
 		b.Write(seg.Value(c.src))
 	}
-	if lineBreakTag.MatchString(b.String()) {
-		return []Node{{Type: TypeHardBreak}}
-	}
-	c.warn("Inline HTML was kept as plain text.")
-	return textNode(b.String(), marks)
+	return b.String()
 }
 
 func autoLinkHref(v *ast.AutoLink, url string) string {
@@ -503,18 +544,55 @@ func fileName(destination string) string {
 	return truncate(base, maxFilenameBytes)
 }
 
+// attachedName is the name of a linked file: the end of its address, or the words of the link where
+// the address holds the id of the attachment and no name.
+func attachedName(dest string, id uuid.UUID, words []Node) string {
+	name := fileName(dest)
+	if said := strings.TrimSpace(BlockText(Node{Content: words})); said != "" && strings.Contains(name, id.String()) {
+		return truncate(said, maxFilenameBytes)
+	}
+	return name
+}
+
+// aloneInLine says whether nothing but space stands beside a link, up to a line break or the end.
+func (c *converter) aloneInLine(n ast.Node) bool {
+	for ; n != nil && n.Type() == ast.TypeInline; n = n.Parent() {
+		if !c.emptyUpToBreak(n.PreviousSibling(), ast.Node.PreviousSibling) || !c.emptyUpToBreak(n.NextSibling(), ast.Node.NextSibling) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *converter) emptyUpToBreak(n ast.Node, next func(ast.Node) ast.Node) bool {
+	for ; n != nil; n = next(n) {
+		if tag, ok := n.(*ast.RawHTML); ok && lineBreakTag.MatchString(c.tag(tag)) {
+			return true
+		}
+		if words, ok := n.(*ast.Text); !ok || !util.IsBlank(words.Segment.Value(c.src)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *converter) link(dest string, n ast.Node, marks []Mark, hoisted *[]Node) []Node {
 	if c.attachments != nil {
 		if id, ok := c.attachments(dest); ok {
-			*hoisted = append(*hoisted, Node{Type: TypeFile, Attrs: map[string]any{"attachment_id": id.String(), "filename": fileName(dest)}})
-			if n.PreviousSibling() == nil && n.NextSibling() == nil {
-				return nil // the file was the whole line
+			words := c.inline(n, marks, hoisted)
+			file := Node{Type: TypeFile, Attrs: map[string]any{"attachment_id": id.String(), "filename": attachedName(dest, id, words)}}
+			if c.aloneInLine(n) {
+				_, words = apart(words) // the file is the whole line
 			}
-			return c.inline(n, marks, hoisted) // a sentence keeps its words
+			if hoisted == nil {
+				return append(words, file)
+			}
+			*hoisted = append(*hoisted, file)
+			return words // a sentence keeps its words
 		}
 	}
-	if c.links != nil {
-		if page, ok := c.links(dest); ok {
+	if c.links.Page != nil {
+		if page, ok := c.links.Page(dest); ok {
 			dest = page
 		}
 	}
@@ -544,7 +622,11 @@ func (c *converter) image(v *ast.Image, marks []Mark, hoisted *[]Node) []Node {
 			if len(v.Title) > 0 {
 				attrs["caption"] = truncate(plainText(v.Title), maxCaptionBytes)
 			}
-			*hoisted = append(*hoisted, Node{Type: TypeImage, Attrs: attrs})
+			image := Node{Type: TypeImage, Attrs: attrs}
+			if hoisted == nil {
+				return []Node{image}
+			}
+			*hoisted = append(*hoisted, image)
 			return nil
 		}
 	}
@@ -743,8 +825,9 @@ func (w *mdWriter) block(n Node, prefix string) {
 	}
 }
 
-// blockStart finds what makes a line a heading, a quote, a list, a rule or an underlining.
-var blockStart = regexp.MustCompile(`(?m)^ *(?:#{1,6}(?:[ \t]|$)|>|[-+](?:[ \t]|$)|[-=]+ *$|[0-9]{1,9}[.)](?:[ \t]|$))`)
+// blockStart finds what makes a line a heading, a quote, a list, a rule, an underlining or the line
+// below the header of a table.
+var blockStart = regexp.MustCompile(`(?m)^ *(?:#{1,6}(?:[ \t]|$)|>|[-+](?:[ \t]|$)|[-=]+ *$|[0-9]{1,9}[.)](?:[ \t]|$)|[|: \t]*-[-|: \t]*$)`)
 
 // paragraph writes a paragraph, with a backslash where a line of it would start something else. A
 // cell of a table holds no such things.
@@ -819,9 +902,12 @@ func (w *mdWriter) inline(nodes []Node) string {
 		case TypeText:
 			b.WriteString(textMarkdown(n))
 		case TypeHardBreak:
-			if w.inCell {
+			switch {
+			case w.inCell:
 				b.WriteString("<br>") // a cell is one line
-			} else {
+			case strings.HasSuffix(b.String(), `\`):
+				b.WriteString("  \n") // one more backslash would only be a backslash
+			default:
 				b.WriteString("\\\n")
 			}
 		case TypePageLink, TypePageCard:

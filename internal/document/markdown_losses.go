@@ -57,15 +57,44 @@ func oddHeaders(n Node) int {
 	return odd
 }
 
+const mergedTableCells = "merged table cells"
+
 func mergedCells(n Node) int {
-	return oneIf((n.Type == TypeTableCell || n.Type == TypeTableHeader) && (spanOf(n, "colspan") > 1 || spanOf(n, "rowspan") > 1))
+	if n.Type != TypeTable {
+		return 0
+	}
+	return mergesOf(n)
+}
+
+// plainInCell are the blocks that Markdown carries, but not in a cell: there only their words stay.
+var plainInCell = []string{TypeHeading, TypeBulletList, TypeOrderedList, TypeTaskList, TypeBlockquote, TypePanel, TypeCodeBlock,
+	TypeHorizontalRule, TypeTable}
+
+// lostInCell counts the blocks of a cell that become words on its one line, and each paragraph that
+// becomes one with the paragraph before it.
+func lostInCell(n Node) int {
+	if n.Type != TypeTableCell && n.Type != TypeTableHeader {
+		return 0
+	}
+	lost, text := 0, false
+	for _, block := range n.Content {
+		if block.Type != TypeParagraph {
+			lost += oneIf(slices.Contains(plainInCell, block.Type))
+			text = false
+		} else if len(block.Content) > 0 {
+			lost += oneIf(text)
+			text = true
+		}
+	}
+	return lost
 }
 
 // features lists what Markdown does not carry, or carries only in a notation of our own.
 // TestEveryFeatureSaysTruthfullyWhetherMarkdownKeepsIt holds each line to a real round trip, and
 // TestEveryKindOfNodeIsWrittenAsMarkdownOrReported that no kind of node is forgotten.
 var features = []feature{
-	{what: "merged table cells", count: mergedCells, kept: true},
+	{what: mergedTableCells, count: mergedCells, kept: true},
+	{what: "lists, headings, quotes, code blocks or further paragraphs in table cells", count: lostInCell},
 	{what: "live blocks", count: ofType(TypeDynamic)},
 	{what: "charts", count: ofType(TypeChart)},
 	{what: "databases", count: ofType(TypeSheet)},
@@ -119,6 +148,9 @@ func countFeatures(doc Node) []int {
 // so writing that Markdown back would lose it. After is always zero.
 func NotInMarkdown(doc Node) []Loss {
 	var out []Loss
+	if n := mergesLeftOut(doc); n > 0 {
+		out = append(out, Loss{What: mergedTableCells, Before: n})
+	}
 	for i, n := range countFeatures(doc) {
 		if n > 0 && !features[i].kept {
 			out = append(out, Loss{What: features[i].what, Before: n})

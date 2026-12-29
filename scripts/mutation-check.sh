@@ -1812,7 +1812,7 @@ mutate "wrong passwords lock the person out everywhere" internal/httpapi/login_l
 mutate "guesses from many addresses have no limit" internal/httpapi/login_limits.go \
   's.replace("\n\t\tfailures[keys.account] >= loginTriesPerAccount {", "\n\t\tfalse {")' $app -run '^TestGuessesOnOneAccountCountOnEveryNode$'
 mutate "any Markdown goes to the parser" internal/document/markdown.go \
-  's.replace("if tooHardToParse(source) {", "if false {")' ./internal/document -run TestTheLimitOfOneBlockIsExact
+  's.replace("if tooMuchToParse(source) {", "if false {")' ./internal/document -run TestTheLimitOfOneBlockIsExact
 mutate "a fence grows one backtick at a time" internal/document/markdown.go \
   's.replace("fence := strings.Repeat(\"`\", longestBacktickRun(n.Text)+1)", "fence := \"`\"; for strings.Contains(n.Text, fence) { fence += \"`\" }")' ./internal/document -run TestLongRunsOfBackticksAreWrittenAsMarkdownInLinearTime
 mutate "a code fence may be shorter than three backticks" internal/document/markdown.go \
@@ -1833,7 +1833,7 @@ mutate "a merge mark that follows no cell goes without a word" internal/document
 mutate "values beyond the header go without a word" internal/document/markdown_table.go \
   's.replace("beyond++", "_ = beyond")' ./internal/document -run '^TestValuesBeyondTheHeaderAreReported$'
 mutate "every table has a limit on merge marks of its own" internal/document/markdown_table.go \
-  's.replace("*w.mergeMarks += marks;", "*w.mergeMarks = marks;")' ./internal/document -run '^TestTheMergesOfAllTablesShareOneLimit$'
+  's.replace("*marks += empty", "*marks = empty")' ./internal/document -run '^TestTheMergesOfAllTablesShareOneLimit$'
 mutate "a line break in a cell ends its row" internal/document/markdown.go \
   's.replace("b.WriteString(\"<br>\") // a cell is one line", "b.WriteString(\"\\\\\\n\")")' ./internal/document -run '^TestWhatACellHoldsStaysOnTheLineOfItsRow$'
 mutate "the text of a footnote loses its mark" internal/document/markdown.go \
@@ -1848,6 +1848,34 @@ mutate "an escaped alert becomes a panel" internal/document/markdown.go \
   's.replace("if c.startsWithAlert(v) {", "if true {")' ./internal/document -run '^TestAnEscapedAlertStaysAQuote$'
 mutate "a paragraph that starts like a list becomes one" internal/document/markdown.go \
   's.replace("return start[:sign] + `\\` + start[sign:]", "return start[:sign] + start[sign:]")' ./internal/document -run '^TestAParagraphStaysAParagraph$'
+mutate "a break around an image in a cell stays in the text" internal/document/markdown_table.go \
+  's.replace("if len(blocks) == 0 || strings.TrimSpace(BlockText(Node{Content: text})) != \"\" {", "if true {")' ./internal/document -run '^TestFilesAndImagesInACellKeepTheirPlaceEveryRound$'
+mutate "a file in a cell also stays as words" internal/document/markdown.go \
+  's.replace("if c.aloneInLine(n) {", "if false {")' ./internal/document -run '^TestFilesAndImagesInACellKeepTheirPlaceEveryRound$'
+mutate "a file loses its name to its address" internal/document/markdown.go \
+  's.replace("said != \"\" \x26\x26 strings.Contains(name, id.String())", "false")' ./internal/document -run '^TestFilesAndImagesInACellKeepTheirPlaceEveryRound$'
+mutate "a list in a cell goes without a word" internal/document/markdown_losses.go \
+  's.replace("oneIf(slices.Contains(plainInCell, block.Type))", "0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
+mutate "two paragraphs of a cell become one without a word" internal/document/markdown_losses.go \
+  's.replace("lost += oneIf(text)", "lost += 0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
+mutate "merges over the limit are not named" internal/document/markdown_losses.go \
+  's.replace("n := mergesLeftOut(doc); n > 0", "n := mergesLeftOut(doc); n < 0")' ./internal/document -run '^TestMergesOverTheLimitAreNamedAndLeaveNoText$'
+mutate "an unknown entity is read by its first letters" internal/document/markdown.go \
+  's.replace("b.WriteString(entityText(string(found)))", "b.WriteString(html.UnescapeString(string(found)))")' ./internal/document -run '^TestEscapedTextComesBackAsItWas$'
+mutate "a link with brackets around its words becomes a wiki link" internal/document/wiki_links.go \
+  's.replace("after[0] == \x27(\x27", "false")' ./internal/document -run '^TestWikiLinksAreReadWhereTheyAreMeant$'
+mutate "a table read from Markdown has no largest size" internal/document/markdown_limits.go \
+  's.replace("tooManyCells(source) || ", "")' ./internal/document -run '^TestATextPastALimitOfTheReaderIsKeptAsText$'
+mutate "each table has a largest size of its own" internal/document/markdown_limits.go \
+  's.replace("cells += columns * rows", "cells = 0")' ./internal/document -run '^TestATextPastALimitOfTheReaderIsKeptAsText$'
+mutate "the depth of a text is not asked for every text" internal/document/markdown_limits.go \
+  's.replace(" || NestsTooDeep(string(source))", "")' ./internal/document -run '^TestATextPastALimitOfTheReaderIsKeptAsText$'
+mutate "a footnote is no level" internal/document/nesting.go \
+  's.replace("if length = footnoteMarker(text); length > 0 {", "if false {")' ./internal/document -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
+mutate "levels may stay open over any number of lines" internal/document/nesting.go \
+  's.replace("openLines > maxOpenLines {", "false {")' ./internal/document -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
+mutate "a line of text closes the lists above it" internal/document/nesting.go \
+  's.replace("now = max(now, open)", "now += 0")' ./internal/document -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
 mutate "what a new text loses is not counted" internal/document/markdown_losses.go \
   's.replace("if now[i] < n {", "if false {")' ./internal/mcp -run '^TestAWriteSaysWhatThePageLost$'
 mutate "update_page does not say what the page lost" internal/mcp/catalogue_pages.go \
@@ -9944,7 +9972,7 @@ mutate "accepting the notice of the AI leaves no trace" internal/ai/notice.go \
 mutate "a deeply nested answer of the AI is parsed" internal/ai/text.go \
   's.replace("if document.NestsTooDeep(text) {", "if false {")' ./internal/ai/ -run '^TestAnAnswerNestedPastTheLimitIsRefusedWithoutParsingIt$'
 mutate "space before a marker does not count as nesting" internal/document/nesting.go \
-  's.replace("levels += opened + max(space, 0)", "_ = space\n\t\tlevels += opened")' ./internal/document/ -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
+  's.replace("at.levels += opened + at.indent", "at.levels += opened")' ./internal/document/ -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
 mutate "a rule counts as nested lists" internal/document/nesting.go \
   's.replace("length == 0 || isRule(rest)", "length == 0")' ./internal/document/ -run '^TestMarkdownThatNestsPastTheDepthOfADocumentIsSeenBeforeParsing$'
 mutate "answers of the AI are converted without a place" internal/ai/write.go \

@@ -197,6 +197,17 @@ func TestLinksBetweenMarkdownFilesLeadToTheNewPages(t *testing.T) {
 	}
 }
 
+// An export writes typed brackets with backslashes, so its import is no link.
+func TestEscapedBracketsOfAnImportStayText(t *testing.T) {
+	e, owner, space := importSetup(t)
+	owner.importFile(space, "a.zip", zipOf(t, map[string]string{
+		"Alpha.md": `Type \[\[Gamma\]\] for a link such as [[Gamma]].`, "Gamma.md": "# gamma"}))
+	alpha := documentOf(t, e, "Alpha")
+	if !strings.Contains(alpha, "Type [[Gamma]] for a link") || strings.Count(alpha, "/pages/"+pageID(t, e, "Gamma")) != 1 {
+		t.Errorf("stored as %s", alpha)
+	}
+}
+
 func TestFrontMatterGivesTitleAndLabelsAndWarnsAboutTheRest(t *testing.T) {
 	e, owner, space := importSetup(t)
 	run := owner.report(space, "a.md", []byte("---\ntitle: Real title\nlabels: [one, two]\nweird: yes\n---\n# body\n"))

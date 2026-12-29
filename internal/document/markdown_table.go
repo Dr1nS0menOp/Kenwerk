@@ -33,6 +33,15 @@ const (
 type placed struct {
 	cell       *Node
 	start, end int
+	// rows counts the row it stands in and those it covers below.
+	rows int
+}
+
+// places are the first of the written columns it stands in and the first after it.
+func (p placed) places(columns []int) (from, to int) {
+	from, _ = slices.BinarySearch(columns, p.start)
+	to, _ = slices.BinarySearch(columns, p.end)
+	return from, to
 }
 
 // openSpan is a cell that also covers the next rows.
@@ -67,6 +76,7 @@ func tableGrid(table Node) ([][]placed, bool) {
 func placeRow(cells []Node, open []openSpan, rowsLeft int) (line []placed, next []openSpan) {
 	column := 0
 	keep := func(p placed, rows int) {
+		p.rows = rows
 		line = append(line, p)
 		if rows > 1 {
 			next = append(next, openSpan{start: p.start, end: p.end, rows: rows - 1})
@@ -105,22 +115,13 @@ func startColumns(grid [][]placed) []int {
 // tableRows gives the text of every place in the rows of a table. It answers false when the
 // document has too many merged cells to write them all; each row then holds its own cells alone.
 func (w *mdWriter) tableRows(table Node) ([][]string, bool) {
-	grid, fits := tableGrid(table)
-	columns := startColumns(grid)
 	rows := make([][]string, 0, len(table.Content))
-	for _, line := range grid {
-		row := w.gridRow(line, columns)
-		marks := len(row) - ownCells(line)
-		if *w.mergeMarks += marks; marks > 0 && *w.mergeMarks > maxMergeMarks {
-			fits = false
-			break
+	if grid, columns, fits := markedGrid(table, w.mergeMarks); fits {
+		for _, line := range grid {
+			rows = append(rows, w.gridRow(line, columns))
 		}
-		rows = append(rows, row)
-	}
-	if fits {
 		return rows, true
 	}
-	rows = rows[:0]
 	for _, row := range table.Content {
 		var texts []string
 		for _, cell := range row.Content {
@@ -131,21 +132,63 @@ func (w *mdWriter) tableRows(table Node) ([][]string, bool) {
 	return rows, false
 }
 
-func ownCells(line []placed) int {
-	n := 0
-	for _, p := range line {
-		if p.cell != nil {
-			n++
+// markedGrid gives the grid of a table and its columns, and adds its places without a value to
+// those of the tables before it. It answers false when the document then has too many.
+func markedGrid(table Node, marks *int) (grid [][]placed, columns []int, fits bool) {
+	if grid, fits = tableGrid(table); !fits {
+		return nil, nil, false
+	}
+	columns = startColumns(grid)
+	empty := 0
+	for _, line := range grid {
+		for _, p := range line {
+			from, to := p.places(columns)
+			empty += to - from - oneIf(p.cell != nil)
 		}
 	}
-	return n
+	*marks += empty
+	return grid, columns, empty == 0 || *marks <= maxMergeMarks
+}
+
+// mergesOf counts the cells of a table that Markdown shows as merged: a column no cell starts in is
+// not written, so a cell that covers only such columns besides its own is a plain one there.
+func mergesOf(table Node) int {
+	grid, fits := tableGrid(table)
+	if !fits {
+		grid = [][]placed{}
+	}
+	columns, merged := startColumns(grid), 0
+	for _, line := range grid {
+		for _, p := range line {
+			from, to := p.places(columns)
+			merged += oneIf(p.cell != nil && (to-from > 1 || p.rows > 1))
+		}
+	}
+	if !fits {
+		Walk(table, func(n Node) { merged += oneIf(spanOf(n, "colspan") > 1 || spanOf(n, "rowspan") > 1) })
+	}
+	return merged
+}
+
+// mergesLeftOut counts the merged cells of the tables that are written without marks (D77).
+func mergesLeftOut(doc Node) int {
+	marks, left := 0, 0
+	Walk(doc, func(n Node) {
+		if n.Type != TypeTable {
+			return
+		}
+		if _, _, fits := markedGrid(n, &marks); !fits {
+			left += mergesOf(n)
+		}
+	})
+	return left
 }
 
 // gridRow writes one row: the text of its cells, and a mark or nothing in every other place they cover.
 func (w *mdWriter) gridRow(line []placed, columns []int) []string {
 	var row []string
 	for _, p := range line {
-		to, _ := slices.BinarySearch(columns, p.end)
+		_, to := p.places(columns)
 		mark := mergedUp
 		if p.cell != nil {
 			row = append(row, w.cell(*p.cell))
@@ -256,11 +299,65 @@ func (c *converter) tableRow(row ast.Node) []readCell {
 			cells = append(cells, readCell{mark: source, node: Node{Type: kind, Content: []Node{{Type: TypeParagraph}}}})
 			continue
 		}
-		inline, hoisted := c.inlineWithImages(cell)
-		content := []Node{{Type: TypeParagraph, Content: inline}}
-		cells = append(cells, readCell{node: Node{Type: kind, Content: append(content, hoisted...)}})
+		cells = append(cells, readCell{node: Node{Type: kind, Content: c.cellContent(cell)}})
 	}
 	return cells
+}
+
+// cellContent gives the blocks of a cell. The writer puts a break between blocks, so an image or a
+// file is a block in the place of its line, and that break belongs to no text. Images and files in a
+// line with words follow those words.
+func (c *converter) cellContent(cell ast.Node) []Node {
+	var out, words []Node
+	open := false
+	closeText := func() {
+		if len(words) > 0 {
+			out = append(out, Node{Type: TypeParagraph, Content: words})
+		}
+		words, open = nil, false
+	}
+	for _, line := range splitAtBreaks(c.inline(cell, nil, nil)) {
+		text, blocks := apart(line)
+		if len(blocks) == 0 || strings.TrimSpace(BlockText(Node{Content: text})) != "" {
+			if open {
+				words = append(words, Node{Type: TypeHardBreak})
+			}
+			words, open = append(words, text...), true
+		}
+		if len(blocks) > 0 {
+			closeText()
+			out = append(out, blocks...)
+		}
+	}
+	closeText()
+	if len(out) == 0 {
+		return []Node{{Type: TypeParagraph}}
+	}
+	return out
+}
+
+func splitAtBreaks(inline []Node) [][]Node {
+	lines := [][]Node{nil}
+	for _, n := range inline {
+		if n.Type == TypeHardBreak {
+			lines = append(lines, nil)
+			continue
+		}
+		lines[len(lines)-1] = append(lines[len(lines)-1], n)
+	}
+	return lines
+}
+
+// apart parts the text of a line from the images and files in it.
+func apart(line []Node) (text, blocks []Node) {
+	for _, n := range line {
+		if n.Type == TypeImage || n.Type == TypeFile {
+			blocks = append(blocks, n)
+			continue
+		}
+		text = append(text, n)
+	}
+	return mergeText(text), blocks
 }
 
 // cellsWritten counts the cells in the source of a row, which the parser cuts at the header.
