@@ -22,9 +22,9 @@ func TestCapabilitiesSayWhatIsOnAndNothingMore(t *testing.T) {
 	// The four helpers, the four experimental parts of spec 069, publishing of spec 073, guided
 	// templates of spec 074, the security overview of spec 088, the header and footer of spec
 	// 089, the rule cards of spec 091, the virus scanner of spec 111, suggest mode of spec 105, the
-	// Nextcloud connection and the AI of spec 127, and the office editor of spec 126, each only a yes
-	// or no.
-	if len(got) != 18 {
+	// Nextcloud connection and the AI of spec 127, the office editor of spec 126, and the whiteboards of
+	// spec 128, each only a yes or no.
+	if len(got) != 19 {
 		t.Fatalf("only whether a part is on, never where it runs: %v", got)
 	}
 	for part, on := range got {

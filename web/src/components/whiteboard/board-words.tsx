@@ -25,7 +25,7 @@ export function BoardWords({ pageId, version }: { pageId: string; version?: numb
   const pages = q.data.pages.filter((page) => page.lines.length > 0);
   if (pages.length === 0) return <p className="muted">{t('whiteboard.noWords')}</p>;
   return (
-    <div className="board-words">
+    <>
       {pages.map((page, at) => (
         <section key={at}>
           <h3>{page.name}</h3>
@@ -38,6 +38,6 @@ export function BoardWords({ pageId, version }: { pageId: string; version?: numb
           </ul>
         </section>
       ))}
-    </div>
+    </>
   );
 }
