@@ -9833,7 +9833,7 @@ mutate "a placeholder starts its page where it was before the wait" internal/pag
 mutate "a placeholder that became a page meanwhile becomes another" internal/pages/links.go \
   's.replace("\tif target != nil {\n\t\treturn *target, s.requireStarted", "\tif target != nil \x26\x26 title == \"\" {\n\t\treturn *target, s.requireStarted")' $app -run '^TestAPlaceholderBecomesOnePage$'
 mutate "a move takes the page as it was before the wait" internal/pages/tree.go \
-  's.replace("s.holdInTrees(ctx, tx, c, before, target, action)", "before, lockSpaces(ctx, tx, before.SpaceID, target)")' $app -run '^Test(AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$/move'
+  's.replace("s.holdInTrees(ctx, tx, c, before, target, action)", "before, func() error {\n\t\t\t_ = action\n\t\t\treturn lockSpaces(ctx, tx, before.SpaceID, target)\n\t\t}()")' $app -run '^Test(AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$/move'
 mutate "a copy takes the page as it was before the wait" internal/pages/tree.go \
   's.replace("s.holdInTrees(ctx, tx, c, before, plan.spaceID, permissions.ActionPageView)", "before, lockSpaces(ctx, tx, before.SpaceID, plan.spaceID)")' $app -run '^Test(AChangeOfTheTreeThatWaitedForAMoveToAnotherSpaceIsRefused|ARestrictionThatAPageGetsMeanwhileIsNotLifted)$/copy'
 mutate "a large copy takes a page as it was before the wait" internal/pages/content.go \
