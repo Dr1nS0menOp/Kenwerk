@@ -170,7 +170,7 @@ The audit event gains a field `via` at its end, covered by the hash chain throug
 - a grant: `{"kind": "grant", "grant_id": "…", "client_id": "…", "client_name": "…"}`;
 - an approved action: the above, plus `"approved_in_session": "…", "pending_action_id": "…", "approved_by": "…"` (the last since wave MC5b).
 
-`identity.Caller` carries it from the principal, and `Caller.Event` writes it, so every module records it without change. The audit log screen shows "through *client name*" beside the person, and filters by it. `token.used` stays as the once-a-minute trace of use.
+`identity.Caller` carries it from the principal, and `Caller.Event` writes it, so every module records it without change. The audit log screen shows "through *client name*" beside the person (wave FX57, below). `token.used` stays as the once-a-minute trace of use.
 
 ### Rate limits
 
@@ -821,6 +821,16 @@ So these decisions of the study are the product owner's own now:
 - **D6. Approval needs a fresh login, and a second factor for administration and guarded routes.** The second factor is the one of spec 076, typed or confirmed in Kenwerk, never passed by the assistant.
 - **D13. The MCP protocol code uses the official Go SDK of the Model Context Protocol if it supports revision 2026-07-28 and its licence is MIT, BSD, Apache-2.0 or ISC; otherwise our own small JSON-RPC framing,** which is not security-critical in the sense of the dependency rule. Either way the dependency is asked for before it is added.
 - **D17. A new credential reaches every space its person may see, unless spaces are chosen** (see "Built in wave MC2").
+
+## Built in wave FX57: the log shows what an action came through
+
+The event held its credential since wave MC2, but only the detail of an event in Administration showed it. Now both logs show it beside the person: "through *client name*", "through the token *name*", and without a name "through an assistant's token" or "through an API token". Nothing in the stored events changed, so the chain is as it was.
+
+- **D75. The log of a space tells the kind of credential and whether it is for an assistant, and no id.** Whoever looks after a space needs to know that it was not the person's own hand; which credential it was belongs to the person and to Administration.
+- **D76. The name of an app shows to everyone who reads the log, that of a token to its owner and to administrators.** An app chose its own public name. A token's name is what its owner typed for themselves. The name of a token is looked up when the log is read, so a token that is gone has none.
+- **D77. A row about a hidden page keeps what it came through,** as it keeps the person and the time: it says nothing about the page.
+- **D78. Background work and a planned publish keep the credential that asked for them** (`jobs.via` and `scheduled_publications.via`, migration 0150). Planning again by hand clears it. The runs of rules and the work of the system have none.
+- **D79. No filter on the credential yet.** The promise above to filter by it is withdrawn: the log is found by person, action and time, and the export holds the credential as its last column.
 
 ## How the product owner tests it
 
