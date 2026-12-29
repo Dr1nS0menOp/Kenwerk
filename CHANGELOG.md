@@ -4,6 +4,12 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: groundwork for the office editor (wave OF3)
+- Every node now follows the office editor that is set, and Kenwerk checks each minute whether the editor answers, may edit the files Kenwerk makes and can reach Kenwerk. An administrator reads the outcome through the API
+- The host name of the editor is answered by a part of Kenwerk that passes only what the editor needs. Nothing opens through it yet: editing office documents in the browser comes with a later change
+- `KENWERK_WOPI_URL` names the address at which the editor reaches Kenwerk, for when that is not the address Kenwerk listens on
+- Upgrade impact: none without an office editor
+
 ### Fixed: a page or a file that someone else moves or deletes at the same moment (wave FX53)
 - A page that was deleted while someone else saved or renamed it could stay visible, although it was in the trash, and go for good when its time in the trash ended. It now stays in the trash, and the other person hears that the page is gone
 - A page in the trash no longer finishes its review

@@ -241,6 +241,12 @@ func (a *App) officeEditorIn(helpers []HelperState) OfficeEditorState {
 	return state
 }
 
+// waitsForOfficeEditor says that a helper is an office editor that was never ready yet. It is being
+// set up, so it is no helper that is down.
+func waitsForOfficeEditor(h HelperState) bool {
+	return h.Name == officeEditorHelper && !h.OK && h.lastOK == nil
+}
+
 // scanHelper reads one row of HelperStates.
 func scanHelper(r pgx.CollectableRow) (HelperState, error) {
 	var h HelperState
