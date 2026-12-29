@@ -46,6 +46,17 @@ const footnotePriority = 999
 // drops those that nothing points to.
 type footnoteParser struct{ parser.BlockParser }
 
+// Open starts the text right after the mark of the footnote. Where a tab before the mark leaves columns
+// over, goldmark stops as many bytes too early and would read the end of the mark as text.
+func (p footnoteParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	_, before := reader.Position()
+	node, state := p.BlockParser.Open(parent, reader, pc)
+	if node != nil && before.Padding > 0 {
+		reader.Advance(2 * before.Padding) // the columns goldmark puts back, and the bytes it left
+	}
+	return node, state
+}
+
 // Close keeps the footnote in its place.
 func (footnoteParser) Close(ast.Node, text.Reader, parser.Context) {}
 
