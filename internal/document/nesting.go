@@ -22,50 +22,61 @@ const (
 // kilobytes took seconds (spec 127, D92). It reads each line once and also counts lines of code; no
 // real text comes near the limits.
 func NestsTooDeep(markdown string) bool {
-	open, openLines, afterBlank := 0, 0, true
+	n := nestingOf(markdown)
+	return n.deepest > MaxDepth || n.openLines > maxOpenLines
+}
+
+// nesting is how deep a text nests, and over how many lines its levels stay open together.
+type nesting struct{ deepest, openLines int }
+
+// nestingOf counts at least what the parser opens, never less: a level is open after a line only when
+// it was open before or a marker of the line opens it, and when the line has room for it before its
+// text. It stops at the first limit it passes.
+func nestingOf(markdown string) nesting {
+	var n nesting
+	open, afterBlank := 0, true
 	for line := range strings.SplitSeq(markdown, "\n") {
-		blank := strings.TrimSpace(line) == ""
+		blank := strings.Trim(line, lineSpace) == ""
 		if !blank {
 			at := levelsOf(line)
-			if at.levels > MaxDepth {
-				return true
-			}
-			now := min(at.levels+at.indent, open+at.opened)
+			now := min(at.columns, open+at.opened)
 			if !afterBlank {
 				now = max(now, open) // it may go on with the text above it, which closes nothing
 			}
 			open = now
 		}
 		afterBlank = blank
-		if openLines += open; openLines > maxOpenLines {
-			return true
+		n.deepest = max(n.deepest, open)
+		n.openLines += open
+		if n.deepest > MaxDepth || n.openLines > maxOpenLines {
+			break
 		}
 	}
-	return false
+	return n
 }
 
 // lineLevels is what the start of a line says about the levels around its text.
 type lineLevels struct {
-	// levels is what its markers stand for, with the space before them, and opened the markers alone.
-	levels, opened int
-	// indent is the space between the last marker and the text.
-	indent int
+	// opened is how many levels its markers open at most.
+	opened int
+	// columns is how many levels it has room for: those of its markers, and one for each column of
+	// space before the text, because a level that goes on from the line above takes at least one.
+	columns int
 }
 
-// levelsOf counts the levels at the start of a line. Space before a marker counts too, a level a
-// column, because a list inside a list is indented by at least two.
+// levelsOf counts the levels at the start of a line, up to the first past MaxDepth.
 func levelsOf(line string) lineLevels {
 	var at lineLevels
 	between := 0
-	for at.levels <= MaxDepth {
+	for at.opened <= MaxDepth {
 		rest := strings.TrimLeft(line, " \t")
 		space := line[:len(line)-len(rest)]
-		at.indent = max(len(space)+(tabColumns-1)*strings.Count(space, "\t")-between, 0)
+		at.columns += max(len(space)+(tabColumns-1)*strings.Count(space, "\t")-between, 0)
 		length, opened := containerMarker(rest)
 		if length == 0 || isRule(rest) {
 			break
 		}
-		at.levels += opened + at.indent
+		at.columns += opened
 		at.opened += opened
 		// One space belongs to the marker before it.
 		line, between = rest[length:], 1
@@ -103,7 +114,7 @@ func containerMarker(text string) (length, levels int) {
 	}
 	length = listMarker(text)
 	rest := text[length:]
-	if length == 0 || rest != "" && !strings.ContainsRune(" \t", rune(rest[0])) {
+	if length == 0 || rest != "" && !strings.ContainsRune(lineSpace, rune(rest[0])) {
 		return 0, 0
 	}
 	return length, listLevels
@@ -125,7 +136,13 @@ func listMarker(text string) int {
 	return digits + 1
 }
 
-// isRule says whether a line is a horizontal rule, whose marks look like those of lists.
+// isRule says whether a line is a horizontal rule: three or more of one mark, which look like those of
+// lists. One or two are empty items of a list.
 func isRule(text string) bool {
-	return strings.Trim(text, "- \t\r") == "" || strings.Trim(text, "* \t\r") == ""
+	for _, mark := range []string{"-", "*"} {
+		if strings.Trim(text, mark+lineSpace) == "" && strings.Count(text, mark) > 2 {
+			return true
+		}
+	}
+	return false
 }
