@@ -5,7 +5,7 @@
 import type { Browser, Page } from '@playwright/test';
 import {
   ADMIN,
-  checkAccessibility,
+  checkAccessibilityAround,
   createUser,
   EDITOR,
   expect,
@@ -22,9 +22,9 @@ import {
 const EDITOR_START_MS = 90_000;
 const FIRST_WORDS = 'Start here';
 
-const board = (label: string, more = '') =>
+const board = (label: string) =>
   '<mxfile><diagram id="p1" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
-  `<object id="a" label="${label}" ${more}><mxCell style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">` +
+  `<object id="a" label="${label}"><mxCell style="rounded=0;whiteSpace=wrap;html=1;" vertex="1" parent="1">` +
   '<mxGeometry x="200" y="160" width="200" height="100" as="geometry"/></mxCell></object>' +
   '</root></mxGraphModel></diagram></mxfile>';
 
@@ -38,7 +38,8 @@ async function newBoard(page: Page, title: string, diagram = board(FIRST_WORDS))
   return { space, id };
 }
 
-const editor = (page: Page) => page.frameLocator('iframe.drawing-frame');
+const DRAWING_FRAME = 'iframe.drawing-frame';
+const editor = (page: Page) => page.frameLocator(DRAWING_FRAME);
 const shape = (page: Page, words: string) =>
   editor(page).locator('.geDiagramContainer').getByText(words).last();
 const stored = async (page: Page, id: string) =>
@@ -131,7 +132,8 @@ test('a whiteboard is made from Create, and read as text', async ({ page }) => {
   const panel = page.getByRole('complementary', { name: 'Board as text' });
   await expect(panel).toContainText(FIRST_WORDS);
   await expect(panel.getByRole('heading', { name: 'Board as text' })).toBeFocused();
-  await checkAccessibility(page);
+  // The toolbar inside the frame is of draw.io itself.
+  await checkAccessibilityAround(page, DRAWING_FRAME);
 
   // The panel lies over the end of the page, as Details does.
   await page.keyboard.press('Escape');

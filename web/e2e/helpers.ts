@@ -435,12 +435,20 @@ export async function escapeAgainAndAgain(page: Page, times: number) {
  * Scrolling only when the page is scrolled keeps an open menu open on a page that is not.
  */
 export async function checkAccessibility(page: Page) {
+  await checkWithAxe(page, new AxeBuilder({ page }));
+}
+
+/** The same, without a frame that shows the editor of another project. The frame itself has a name. */
+export async function checkAccessibilityAround(page: Page, frame: string) {
+  await expect(page.locator(frame)).toHaveAttribute('title', /\S/);
+  await checkWithAxe(page, new AxeBuilder({ page }).exclude(frame));
+}
+
+async function checkWithAxe(page: Page, axe: AxeBuilder) {
   await page.evaluate(() => {
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
   });
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
+  const results = await axe.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   const summary = results.violations.map(
     (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
   );
