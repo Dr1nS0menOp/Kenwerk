@@ -41,7 +41,7 @@ import {
   type PublishOver,
   type Together,
 } from '../components/editor/together';
-import { followChange } from '../components/editor/followed-change';
+import { followChange, type FollowedChange } from '../components/editor/followed-change';
 import { SheetEditor } from '../components/sheet/editor';
 import { BoardDrawing } from '../components/whiteboard/board-drawing';
 import { PageHeader, usePageLook } from '../components/page-header';
@@ -151,6 +151,22 @@ function readOffers(key: string): Offer[] {
       return backup ? [{ copy, backup }] : [];
     })
     .sort((a, b) => b.backup.at.localeCompare(a.backup.at));
+}
+
+/** The text of a private draft as an offer, for a browser that must keep it in its place. */
+function offerOf(draft: Draft): Offer {
+  const backup: Backup = { title: draft.title, document: draft.document, at: draft.updated_at };
+  return { copy: JSON.stringify(backup), backup };
+}
+
+/** What happens to a text from before that is put into the shared draft. */
+interface PutText {
+  title: string;
+  document: Json;
+  /** Its keeper may let go of it. */
+  onStored: () => void;
+  /** The person took it back out, and gets it offered again. */
+  onUndone: () => void;
 }
 
 async function load(page: PageDetail, suggestModeOn: boolean): Promise<Loaded> {
@@ -341,6 +357,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const sharedEditor = useRef<Editor | null>(null);
   const [readyEditor, setReadyEditor] = useState<Editor | null>(null);
   const proposals = useProposalList(readyEditor, offersSuggesting);
+  // The texts put into the shared draft in this visit, which a publish stores as well.
+  const putTexts = useRef<FollowedChange[]>([]);
   const titleField = useRef<HTMLTextAreaElement>(null);
   useSharedTitle(together, setTitle);
   const editorView = useRef<EditorView | null>(null);
@@ -544,11 +562,15 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const publish = async (over: PublishOver, choice: { over?: number; only?: boolean } = {}) => {
     setError(null);
+    let putInVersion: FollowedChange[] = [];
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
       const made = await saver.sendWithText(
         async () => {
+          // A version leaves open proposals out, so it does not hold every word then.
+          const isWhole = !sharedEditor.current || countProposals(sharedEditor.current.state.doc) === 0;
+          putInVersion = isWhole ? putTexts.current : [];
           const version = await publishDraft(together, base.current, over, (basis) =>
             api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
               // The title of this moment, as the text is: the basis says the draft of now holds both.
@@ -569,6 +591,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           if (!here.current) void saver.save();
         },
       );
+      putInVersion.forEach((put) => put.noteStored());
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
       if (!made.published) {
@@ -698,7 +721,12 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
    */
   const restoreBackup = (wanted: Offer) => {
     if (together) {
-      putInShared(together, wanted);
+      const isPut = putInShared(together, {
+        ...wanted.backup,
+        onStored: () => dropCopy(backupKey, wanted.copy),
+        onUndone: () => offerAgain(wanted),
+      });
+      if (isPut) setOffers((now) => now.filter((other) => other.copy !== wanted.copy));
       return;
     }
     const present = presentText();
@@ -741,39 +769,40 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
 
   /**
-   * Puts an offered text into the shared draft for everyone, as restoring a version does. The browser
-   * keeps its copy until the service has the words, so leaving while the line is down loses nothing.
-   * Undo offers the text again.
+   * Puts a text from before into the shared draft for everyone, as restoring a version does, and says
+   * whether it did. The text stays where it was kept until the shared draft is stored, so a line that is
+   * down or a store that is refused loses nothing.
    */
-  const putInShared = (shared: Together, wanted: Offer) => {
+  const putInShared = (shared: Together, text: PutText): boolean => {
     const editor = sharedEditor.current;
-    if (!editor) return;
+    if (!editor) return false;
     // A whole text as one proposal would bury every other one (spec 105, 2.2).
     if (suggesting) {
       toast({ message: t('suggest.putBackWhileSuggesting') });
-      return;
+      return false;
     }
     const titleBefore = titleRef.current;
-    const hasNewText = followChange(
+    const put = followChange(
       { provider: shared.provider, undoManager: sharedUndo(editor.state) },
-      { confirmed: () => dropCopy(backupKey, wanted.copy), undone: () => offerAgain(wanted) },
+      { stored: text.onStored, undone: text.onUndone },
       () => {
-        restoreText(editor, wanted.backup.document);
-        changeTitle(wanted.backup.title);
+        restoreText(editor, text.document);
+        changeTitle(text.title);
       },
     );
+    putTexts.current = [...putTexts.current, put];
     doc.current = editor.getJSON() as Json;
-    setOffers((now) => now.filter((other) => other.copy !== wanted.copy));
     toast({
       message: t('editor.backupRestoredShared'),
       action: {
         label: t('page.undo'),
         run: () => {
-          if (hasNewText) editor.chain().focus().undo().run();
+          if (put.hasNewText) editor.chain().focus().undo().run();
           changeTitle(titleBefore);
         },
       },
     });
+    return true;
   };
 
   const editorReady = useCallback(
@@ -804,9 +833,40 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       await bringSharedIn(together, sharedEditor.current, () => readShared(page.id));
     setOfferShared(false);
   };
+  /** Stores the private draft again, or keeps it in this browser when the server does not take it. */
+  const keepPrivateDraft = async (draft: Draft) => {
+    try {
+      await requests.run(() =>
+        api.put(`/pages/${page.id}/draft`, {
+          title: draft.title,
+          document: draft.document,
+          base_version: draft.base_version,
+          level: FORMAT_LEVEL,
+          proposal_generation: draft.proposal_generation ?? undefined,
+          proposal_decisions: draft.proposal_decisions ?? undefined,
+        }),
+      );
+    } catch {
+      setOfferDraft(false);
+      offerAgain(offerOf(draft));
+    }
+  };
   const usePrivateDraft = () => {
-    if (privateDraft) sharedEditor.current?.commands.setContent(privateDraft.document);
-    dropPrivateDraft();
+    if (!together || !privateDraft) return;
+    let isDeleted = false;
+    const isPut = putInShared(together, {
+      ...privateDraft,
+      onStored: () => {
+        isDeleted = true;
+        // A draft that could not be deleted is offered again at the next visit, and nothing is lost.
+        requests.run(() => api.del(`/pages/${page.id}/draft`)).catch(setError);
+      },
+      onUndone: () => {
+        setOfferDraft(true);
+        if (isDeleted) void keepPrivateDraft(privateDraft);
+      },
+    });
+    if (isPut) setOfferDraft(false);
   };
   const dropPrivateDraft = () => {
     setOfferDraft(false);

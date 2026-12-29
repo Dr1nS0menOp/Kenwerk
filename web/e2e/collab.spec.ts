@@ -192,6 +192,59 @@ const keepsPrivateText = (page: Page, id: string) =>
     id,
   );
 
+// Longer than the 20 seconds after which a text put back counts as stored.
+const STORED = { timeout: 45_000 };
+
+/** Whether the server still has a private draft of the person signed in on `page`. */
+const hasPrivateDraft = async (page: Page, id: string) =>
+  (await page.request.get(`/api/v1/pages/${id}/draft`)).ok();
+
+/** Makes a private draft, as from before the page was edited together. */
+async function makePrivateDraft(page: Page, id: string, title = 'Shared') {
+  const draft = await page.request.put(`/api/v1/pages/${id}/draft`, {
+    data: { title, document: paragraph('Mine alone.'), base_version: 1 },
+  });
+  expect(draft.ok(), await draft.text()).toBeTruthy();
+}
+
+/** Adds a block that the editor holds and the server refuses, so no store of the shared draft works. */
+async function spoilShared(page: Page) {
+  await page.evaluate(() => {
+    const { editor } = document.querySelector('.prose.editing') as unknown as { editor: Editor };
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: 'heading',
+      attrs: { level: 9 },
+      content: [{ type: 'text', text: 'Refused.' }],
+    });
+  });
+}
+
+/** Lets a test cut the line to the service and mend it again. Going offline leaves a socket open. */
+async function cuttableLine(page: Page) {
+  let isCut = false;
+  let closeLine = () => {};
+  await page.routeWebSocket(/\/collab\?/, (socket) => {
+    if (isCut) return void socket.close();
+    const server = socket.connectToServer();
+    closeLine = () => {
+      void server.close();
+      void socket.close();
+    };
+  });
+  return {
+    cut: async () => {
+      isCut = true;
+      closeLine();
+      await expect(page.getByText('Offline. Keep this page open')).toBeVisible(SYNC);
+    },
+    mend: () => {
+      isCut = false;
+    },
+  };
+}
+
+const useDraftButton = (page: Page) => page.getByRole('button', { name: 'Use it for everyone' });
+
 const putBackButton = (page: Page) => page.getByRole('button', { name: 'Put it back' });
 
 /**
@@ -822,6 +875,7 @@ test.describe('editing together', () => {
     browser,
     page,
   }) => {
+    test.setTimeout(150_000);
     const colleague = await asPerson(browser, colleagueEmail);
     await page.goto(`/pages/${target}`);
     await keepPrivateText(page, target, 'Kept title');
@@ -842,10 +896,10 @@ test.describe('editing together', () => {
     await expect(title).toHaveValue('Shared');
     await expect(putBackButton(page)).toBeVisible();
 
-    // The keyboard does the same, also after the service has the words.
+    // The keyboard does the same, also after the text is stored.
     await putBackButton(page).click();
     await expect.poll(() => editorText(colleague), SYNC).toBe('Never saved.');
-    await expect.poll(() => keepsPrivateText(page, target), SYNC).toBe(false);
+    await expect.poll(() => keepsPrivateText(page, target), STORED).toBe(false);
     await page.keyboard.press('Control+z');
     await expect.poll(() => editorText(colleague), SYNC).toBe('Start. Mine.');
     await expect(putBackButton(page)).toBeVisible();
@@ -859,46 +913,119 @@ test.describe('editing together', () => {
     await colleague.context().close();
   });
 
-  test('a private text put back is not offered at the next visit, once the service has it', async ({
-    page,
-  }) => {
+  test('a private text put back is not offered at the next visit, once it is stored', async ({ page }) => {
+    test.setTimeout(120_000);
     await page.goto(`/pages/${target}`);
     await keepPrivateText(page, target);
     await openEditor(page, target);
     await putBackButton(page).click();
     await expect.poll(() => editorText(page)).toBe('Never saved.');
-    await expect.poll(() => keepsPrivateText(page, target), SYNC).toBe(false);
+    await expect.poll(() => keepsPrivateText(page, target), STORED).toBe(false);
     await openEditor(page, target);
     await expect.poll(() => editorText(page)).toBe('Never saved.');
     await expect(putBackButton(page)).toHaveCount(0);
   });
 
   test('a private text put back while the line is down is offered again after leaving', async ({ page }) => {
-    let isCut = false;
-    let cut = () => {};
-    await page.routeWebSocket(/\/collab\?/, (socket) => {
-      if (isCut) return void socket.close();
-      const server = socket.connectToServer();
-      cut = () => {
-        isCut = true;
-        void server.close();
-        void socket.close();
-      };
-    });
+    const line = await cuttableLine(page);
     await page.goto(`/pages/${target}`);
     await keepPrivateText(page, target);
     await openEditor(page, target);
-    cut();
-    await expect(page.getByText('Offline. Keep this page open')).toBeVisible(SYNC);
+    await line.cut();
     await putBackButton(page).click();
     await expect.poll(() => editorText(page)).toBe('Never saved.');
     await expect(putBackButton(page)).toHaveCount(0);
     // Still down while the tab leaves, so the words have no way to the service.
     await page.goto('/');
-    isCut = false;
+    line.mend();
     await openEditor(page, target);
     await expect.poll(() => editorText(page)).toBe('Start.');
     await expect(putBackButton(page)).toBeVisible();
+  });
+
+  test('a private text put back is offered again when the shared draft could not be stored', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await page.goto(`/pages/${target}`);
+    await keepPrivateText(page, target);
+    await openEditor(page, target);
+    await putBackButton(page).click();
+    await spoilShared(page);
+    await expect(putBackButton(page)).toHaveCount(0);
+    await expect(page.getByText('Saved for everyone')).toBeVisible(SYNC);
+    // Longer than the text needs to count as stored.
+    await page.waitForTimeout(25_000);
+    await everyoneLeaves([page]);
+    await openEditor(page, target);
+    await expect.poll(() => editorText(page)).toBe('Start.');
+    await expect(putBackButton(page)).toBeVisible();
+  });
+
+  test('a private draft used for everyone reaches the other person, and Undo leaves the person with it', async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const colleague = await asPerson(browser, colleagueEmail);
+    await makePrivateDraft(page, target, 'Draft title');
+    await openEditor(page, target);
+    await openEditor(colleague, target);
+    const title = colleague.getByRole('textbox', { name: 'Title' });
+    const message = page.getByRole('status').filter({ hasText: 'in the shared draft now' });
+
+    await useDraftButton(page).click();
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Mine alone.');
+    await expect(title).toHaveValue('Draft title');
+    await expect(privateDraftOffer(page)).toHaveCount(0);
+    expect(await hasPrivateDraft(page, target)).toBe(true);
+    await message.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Start.');
+    await expect(title).toHaveValue('Shared');
+    await expect(privateDraftOffer(page)).toBeVisible();
+
+    // The draft goes once the shared one is stored, and Undo after that brings it back.
+    await useDraftButton(page).click();
+    await expect.poll(() => hasPrivateDraft(page, target), STORED).toBe(false);
+    await editorOf(page).click();
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => editorText(colleague), SYNC).toBe('Start.');
+    await expect.poll(() => hasPrivateDraft(page, target), SYNC).toBe(true);
+    await openEditor(page, target);
+    await expect(privateDraftOffer(page)).toBeVisible();
+    await colleague.context().close();
+  });
+
+  test('a private draft used while the line is down is offered again after leaving', async ({ page }) => {
+    const line = await cuttableLine(page);
+    await makePrivateDraft(page, target);
+    await openEditor(page, target);
+    await line.cut();
+    await useDraftButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Mine alone.');
+    await expect(privateDraftOffer(page)).toHaveCount(0);
+    await page.goto('/');
+    line.mend();
+    await openEditor(page, target);
+    await expect.poll(() => editorText(page)).toBe('Start.');
+    await expect(privateDraftOffer(page)).toBeVisible();
+  });
+
+  test('a private draft used for everyone is offered again when the shared draft could not be stored', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await makePrivateDraft(page, target);
+    await openEditor(page, target);
+    await useDraftButton(page).click();
+    await spoilShared(page);
+    await expect(privateDraftOffer(page)).toHaveCount(0);
+    // Longer than the text needs to count as stored.
+    await page.waitForTimeout(25_000);
+    await everyoneLeaves([page]);
+    await openEditor(page, target);
+    await expect.poll(() => editorText(page)).toBe('Start.');
+    await expect(privateDraftOffer(page)).toBeVisible();
   });
 
   test('a private text put back on an empty page is in the editor before a publish holds it', async ({
@@ -916,6 +1043,9 @@ test.describe('editing together', () => {
     await publishFromEditor(page);
     await published(page);
     expect(await publishedText(page, target)).toContain('Never saved.');
+    // A publish stores the text as well, so it is not offered any more.
+    await openEditor(page, target);
+    await expect(putBackButton(page)).toHaveCount(0);
   });
 
   test('a publish that fails for another reason leaves no private draft beside the shared one (spec 106)', async ({
@@ -1279,6 +1409,19 @@ test.describe('editing together', () => {
       ).toBeVisible();
       expect(await editorText(page)).toBe('Start.');
       await expect(putBackButton(page)).toBeVisible();
+    });
+
+    test('a private draft is not used while suggesting, and stays offered', async ({ page }) => {
+      await makePrivateDraft(page, target);
+      await openEditor(page, target);
+      await startSuggesting(page);
+      await useDraftButton(page).click();
+      await expect(
+        page.getByRole('status').filter({ hasText: 'waits until Suggest changes is off' }),
+      ).toBeVisible();
+      expect(await editorText(page)).toBe('Start.');
+      await expect(privateDraftOffer(page)).toBeVisible();
+      expect(await hasPrivateDraft(page, target)).toBe(true);
     });
 
     test('the editing commands people use become proposals, and rejecting them all gives the text back', async ({
