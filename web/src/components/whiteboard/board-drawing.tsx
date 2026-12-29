@@ -38,15 +38,34 @@ import { useBoardSession } from './use-board-session';
 /** The copy one drawing screen keeps in this browser, under a name of its own. */
 interface OwnCopy {
   keep: (drawing: string, session: BoardSession) => boolean;
+  /** Has a copy that is there follow the drawing, so that it goes once exactly that is stored. */
+  follow: (drawing: string, session: BoardSession) => void;
+  /** All is stored, so what is drawn next needs no copy until something goes wrong again. */
+  rest: () => void;
   drop: () => void;
 }
 
 function useOwnCopy(person: string, board: string): OwnCopy {
   const [own] = useState((): OwnCopy => {
     const id = randomId();
+    let isKept = false;
+    const keep: OwnCopy['keep'] = (drawing, { base }) => {
+      const isDone = keepBoardCopy(person, board, id, { drawing, base });
+      isKept ||= isDone;
+      return isDone;
+    };
     return {
-      keep: (drawing, { base }) => keepBoardCopy(person, board, id, { drawing, base }),
-      drop: () => dropBoardCopy(person, board, id),
+      keep,
+      follow: (drawing, session) => {
+        if (isKept) keep(drawing, session);
+      },
+      rest: () => {
+        isKept = false;
+      },
+      drop: () => {
+        isKept = false;
+        dropBoardCopy(person, board, id);
+      },
     };
   });
   return own;
@@ -62,10 +81,8 @@ function useLeaving(page: PageDetail, own: OwnCopy) {
     if (session.hasUnsaved) own.keep(session.newest, session);
     const left = await session.leave();
     await client.invalidateQueries({ queryKey: ['page', page.id] });
-    if (left === null) {
-      own.drop();
-      return;
-    }
+    // The copy went when the server stored exactly this drawing (`onStored`).
+    if (left === null) return;
     if (own.keep(left, session))
       toast({
         message: t('whiteboard.leftUnsaved'),
@@ -149,8 +166,6 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   const [person] = useState(now);
   const frame = useRef<BoardFrameHandle>(null);
   const isDonePressed = useRef(false);
-  /** The copy that was put back and is not stored yet: until then it stays. */
-  const restored = useRef<BoardCopy | null>(null);
   const [restoring, setRestoring] = useState<BoardCopy | null>(null);
   const [link, setLink] = useState<BoardLink | null>(null);
   const [editor] = useState(() => new EditorAnswer());
@@ -159,18 +174,15 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   const [taking, setTaking] = useState<BoardHolder | null>(null);
   const own = useOwnCopy(person, page.id);
   const leave = useLeaving(page, own);
-  const { opening, shown, open, askAgain, replace } = useBoardSession(page.id, {
+  const { opening, shown, open, askAgain, replace } = useBoardSession(person, page.id, {
+    // Also the copy that was put back: until then it stays, for another visit.
+    onStored: (drawing) => void dropArrivedCopies(person, page.id, drawing),
     onAllStored: () => {
       frame.current?.tellStored();
-      own.drop();
-      if (restored.current) dropBoardCopy(person, page.id, restored.current.id);
-      restored.current = null;
+      own.rest();
     },
-    onReplaced: () => {
-      own.drop();
-      // It was given up with the rest, so it waits for another visit.
-      restored.current = null;
-    },
+    // The person gave up what this screen held, or it was stored.
+    onReplaced: () => own.drop(),
     onIdle: () => askEditor(),
     onLeft: (session) => void leave(session),
     onEnded: () => {
@@ -225,7 +237,9 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   };
   const drawn = (next: string) => {
     // The editor repeats a drawing it told of before, such as on Save.
-    if (session && next !== session.newest) session.changed(next);
+    if (!session || next === session.newest) return;
+    session.changed(next);
+    own.follow(next, session);
   };
   const onEvent = (event: BoardFrameEvent) => {
     switch (event.kind) {
@@ -258,10 +272,12 @@ function Drawing({ page, origin }: { page: PageDetail; origin: string }) {
   };
   const restoreCopy = (kept: BoardCopy) => {
     setRestoring(null);
-    restored.current = kept;
     answered(kept);
     replace(kept.drawing);
-    session?.changed(kept.drawing);
+    if (session) {
+      session.changed(kept.drawing);
+      own.follow(kept.drawing, session);
+    }
     save();
   };
   const askToRestore = (kept: BoardCopy) => {

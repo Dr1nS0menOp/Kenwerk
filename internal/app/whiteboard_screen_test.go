@@ -85,6 +85,36 @@ func TestWhoTakesTheLockAgainHearsOfASaveThatWaitsForThePictureInIt(t *testing.T
 	}
 }
 
+// A tab that is still open for one person sends nothing for the next who signs in on the same browser.
+func TestATabOfAnotherPersonNeitherHoldsNorSavesAWhiteboard(t *testing.T) {
+	b := newBoardSetup(t)
+	token := b.take(b.editor)
+	b.save(b.editor, token, "before")
+	save, err := json.Marshal(saveOf(token, drawingOf("after")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := `{"token":"` + token + `"}`
+	calls := []struct{ method, path, body string }{
+		{"POST", b.path + "/lock", `{}`},
+		{"POST", b.path + "/lock", `{"takeover":true}`},
+		{"PUT", b.path + "/lock", lock},
+		{"PUT", b.path + "/working", string(save)},
+		{"DELETE", b.path + "/lock", lock},
+	}
+	for _, call := range calls {
+		resp, out := b.do(b.owner.c, call.method, call.path, call.body, personHeader, b.editor.id)
+		if !isPersonChanged(resp, out) {
+			t.Errorf("%s %s %s: %d %s", call.method, call.path, call.body, resp.StatusCode, out)
+		}
+	}
+	// The first person still holds the board as it was, and their own tab goes on.
+	if resp, out := b.do(b.editor.c, "PUT", b.path+"/lock", lock, personHeader, b.editor.id); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the lock of the first person: %d %s", resp.StatusCode, out)
+	}
+	b.wantShown("before")
+}
+
 func TestASpaceSaysWhetherItTakesWhiteboards(t *testing.T) {
 	offered := func(u *user, space string) any {
 		u.e.t.Helper()

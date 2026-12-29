@@ -28,6 +28,8 @@ export const showInstead = (shown: ShownDrawing, drawing: string): ShownDrawing 
 });
 
 interface Use {
+  /** The server stored exactly this drawing, also after the screen went away. */
+  onStored: (drawing: string) => void;
   /** Everything the frame showed is stored. */
   onAllStored: () => void;
   /** Another drawing took the place of the one on the screen, which the person gave up or had stored. */
@@ -40,7 +42,8 @@ interface Use {
   onLeft: (session: BoardSession) => void;
 }
 
-export function useBoardSession(id: string, use: Use) {
+/** The session of the person who opened the screen: nothing of it is ever sent for the next one. */
+export function useBoardSession(person: string, id: string, use: Use) {
   const [opening, setOpening] = useState<Opening>({ kind: 'opening' });
   /** The drawing the lock came with, or one that replaced it. */
   const [shown, setShown] = useState(NOTHING_SHOWN);
@@ -62,8 +65,9 @@ export function useBoardSession(id: string, use: Use) {
   }, []);
 
   const start = (taken: TakenBoard) => {
-    const made: BoardSession = new BoardSession(taken, boardServer(id), {
+    const made: BoardSession = new BoardSession(taken, boardServer(person, id), {
       onState: (state) => setOpening({ kind: 'open', session: made, state }),
+      onStored: (drawing) => latest.current.onStored(drawing),
       onAllStored: () => latest.current.onAllStored(),
       onIdle: () => latest.current.onIdle(),
       onEnded: () => {
@@ -83,9 +87,9 @@ export function useBoardSession(id: string, use: Use) {
   const open = async () => {
     if (isAsked.current) return;
     isAsked.current = true;
-    const server = boardServer(id);
+    const server = boardServer(person, id);
     try {
-      const taken = await (isTakeover.current ? takeOverBoard(id) : server.take());
+      const taken = await (isTakeover.current ? takeOverBoard(person, id) : server.take());
       if (isHere.current) start(taken);
       // Nobody draws, so nobody holds the board. A lock that stays runs out by itself.
       else await server.release(taken.token).catch(() => undefined);

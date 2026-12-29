@@ -71,6 +71,7 @@ function setUp(start: Partial<TakenBoard> = {}) {
   };
   const listener = {
     onState: vi.fn(),
+    onStored: vi.fn(),
     onAllStored: vi.fn(),
     onIdle: vi.fn(() => Promise.resolve()),
     onEnded: vi.fn(),
@@ -102,9 +103,11 @@ describe('what is drawn while a save is on its way', () => {
     expect(session.newest).toBe('two');
     expect(session.current.saving).toEqual({ kind: 'unsaved' });
     expect(listener.onAllStored).not.toHaveBeenCalled();
+    expect(listener.onStored.mock.calls).toEqual([['one']]);
     await pass(2 * SECOND);
     expect(saves.at(1).sent).toEqual({ token: 'first', number: 2, diagram: 'two' });
     await saves.at(1).answer(stored());
+    expect(listener.onStored.mock.calls).toEqual([['one'], ['two']]);
     expect(session.hasUnsaved).toBe(false);
     expect(session.current.saving).toEqual({ kind: 'saved' });
     expect(listener.onAllStored).toHaveBeenCalledOnce();
