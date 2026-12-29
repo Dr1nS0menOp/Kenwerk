@@ -331,3 +331,28 @@ func TestNobodyChangesATwinWhileItsReleaseWaits(t *testing.T) {
 	awaitStatus(t, first, "the first release", http.StatusOK)
 	awaitStatus(t, second, "the second release", http.StatusOK)
 }
+
+// draftBelow makes a page below the page of the team that was never published.
+func (c collabTeam) draftBelow() string {
+	c.e.t.Helper()
+	return c.editor.ok("POST", "/api/v1/pages", map[string]any{"space_id": c.space, "parent_id": c.page, "title": "Draft"})["id"].(string)
+}
+
+// A page that becomes a post leaves the tree, so the change and a move of the page take the same locks first.
+func TestAPageThatBecomesAPostAndItsMoveBothEnd(t *testing.T) {
+	c := newCollabTeam(t)
+	draft := c.draftBelow()
+	other := c.editor.page(c.space, nil, "Other", "x")
+	tx, pid := c.e.holding("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE", draft)
+	changed := c.sends(c.editor, "POST", "/api/v1/pages/"+draft+"/kind", map[string]any{"kind": "post"})
+	c.e.blockedBy(pid)
+	moved := c.sends(c.editor, "POST", "/api/v1/pages/"+draft+"/move", map[string]any{"parent_id": other})
+	c.e.awaitWaiting(2)
+	c.e.letGo(tx)
+	awaitStatus(t, changed, "the change", http.StatusOK)
+	if status := endOf(t, moved, "the move"); status < http.StatusBadRequest || status >= http.StatusInternalServerError {
+		t.Errorf("the move of a post ended with %d, want a refusal", status)
+	}
+	c.e.wantRows(1, "SELECT count(*) FROM pages WHERE id = $1 AND kind = 'post' AND parent_id IS NULL", draft)
+	c.e.wantRows(1, "SELECT count(*) FROM page_tree WHERE descendant_id = $1", draft)
+}
