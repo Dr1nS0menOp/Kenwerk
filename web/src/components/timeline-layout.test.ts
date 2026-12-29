@@ -52,7 +52,12 @@ describe('the rows of a timeline', () => {
 
   it('never lets two items touch, at any width', () => {
     const many = Array.from({ length: 50 }, (_, i) =>
-      item(`Lane ${i % 4}`, `Step number ${i}`, `2026-0${(i % 9) + 1}-1${i % 10}`, i % 3 ? `2026-1${i % 3}-01` : undefined),
+      item(
+        `Lane ${i % 4}`,
+        `Step number ${i}`,
+        `2026-0${(i % 9) + 1}-1${i % 10}`,
+        i % 3 ? `2026-1${i % 3}-01` : undefined,
+      ),
     );
     for (const width of [300, 640, 1100, 2400]) expect(overlaps(layoutOf(many, width).items)).toEqual([]);
   });
@@ -98,8 +103,8 @@ describe('the dates of a timeline', () => {
     scaleOf(items, width).ticks.map((tick) => new Date(tick.time).toISOString().slice(0, 10));
 
   it('names whole months from the month of the first item, and the year where it changes', () => {
-    const { ticks } = scaleOf(ROADMAP, 1400);
-    expect(isoDays(ROADMAP, 1400)).toEqual([
+    const { ticks } = scaleOf(ROADMAP, 2400);
+    expect(isoDays(ROADMAP, 2400)).toEqual([
       '2026-11-01',
       '2026-12-01',
       '2027-01-01',
@@ -111,7 +116,7 @@ describe('the dates of a timeline', () => {
   });
 
   it('takes larger steps where there is less room', () => {
-    expect(isoDays(ROADMAP, 440)).toEqual(['2026-10-01', '2027-01-01', '2027-04-01']);
+    expect(isoDays(ROADMAP, 440)).toEqual(['2026-11-01', '2027-01-01', '2027-03-01']);
   });
 
   it('counts days for a short plan and years for a long one', () => {

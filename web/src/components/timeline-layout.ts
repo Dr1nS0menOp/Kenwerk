@@ -37,7 +37,6 @@ export interface TimelineLayout {
 const DAY = 24 * 60 * 60 * 1000;
 const MONTH = 30.4 * DAY;
 const YEAR = 365.25 * DAY;
-const MONTHS_IN_YEAR = 12;
 
 const MIN_PLOT_WIDTH = 440;
 const MAX_LANE_WIDTH = 160;
@@ -51,6 +50,8 @@ const MARKER_RADIUS = 7;
 const LABEL_GAP = 6;
 const ITEM_GAP = 8;
 const MIN_TICK_DISTANCE = 88;
+/** A longer plan reads by month, also where a wide page has room for its weeks. */
+const LONGEST_PLAN_BY_DAY = 70 * DAY;
 
 const STEPS: { unit: ScaleUnit; count: number; length: number }[] = [
   ...[1, 2, 7, 14].map((count) => ({ unit: 'day' as const, count, length: count * DAY })),
@@ -122,9 +123,13 @@ export function scaleOf(items: TimelineItem[], width: number): Scale {
   const times = items.flatMap((item) => [item.start, item.end ?? item.start]);
   const first = Math.min(...times);
   const last = Math.max(...times, first + DAY);
+  const span = last - first;
   const step =
-    STEPS.find(({ length }) => (length / (last - first + length)) * width >= MIN_TICK_DISTANCE) ??
-    STEPS[STEPS.length - 1]!;
+    STEPS.find(
+      ({ unit, length }) =>
+        (unit !== 'day' || span <= LONGEST_PLAN_BY_DAY) &&
+        (length / (span + length)) * width >= MIN_TICK_DISTANCE,
+    ) ?? STEPS[STEPS.length - 1]!;
   const start = floorTo(first, step.unit, step.count);
   const ticks: Scale['ticks'] = [];
   let year: number | undefined;
@@ -139,7 +144,11 @@ export function scaleOf(items: TimelineItem[], width: number): Scale {
 
 type Placed = Omit<PlacedItem, 'middle'> & { from: number; to: number };
 
-function placeItem(item: TimelineItem, place: (time: number) => number, plot: { from: number; to: number }): Placed {
+function placeItem(
+  item: TimelineItem,
+  place: (time: number) => number,
+  plot: { from: number; to: number },
+): Placed {
   const x = place(item.start);
   const width = item.end === undefined ? undefined : Math.max(place(item.end) - x, MIN_BAR_WIDTH);
   const label = fitText(item.label, plot.to - plot.from - 2 * (MARKER_RADIUS + LABEL_GAP));

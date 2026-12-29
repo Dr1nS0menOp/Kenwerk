@@ -99,7 +99,9 @@ test('a timeline draws its lines and tells them to a screen reader', async ({ pa
   await checkAccessibility(page);
 });
 
-test('a timeline keeps its words small and its bars apart on a wide page, and has dates', async ({ page }) => {
+test('a timeline keeps its words small and its bars apart on a wide page, and has dates', async ({
+  page,
+}) => {
   const space = await newSpace(page, 'Roadmap block');
   const home = await publishedPage(page, space.id, 'Roadmap', 'x');
   await page.setViewportSize({ width: 2200, height: 900 });
@@ -116,7 +118,10 @@ test('a timeline keeps its words small and its bars apart on a wide page, and ha
   await expect(word('Jan 2027')).toBeVisible();
   const wide = await boxOf(word('Cargo rack'));
   expect(wide.height).toBeLessThan(22);
-  const [rack, frame] = [await boxOf(block.locator('rect').nth(0)), await boxOf(block.locator('rect').nth(1))];
+  const [rack, frame] = [
+    await boxOf(block.locator('rect').nth(0)),
+    await boxOf(block.locator('rect').nth(1)),
+  ];
   expect(rack.y + rack.height).toBeLessThanOrEqual(frame.y);
   await checkAccessibility(page);
 

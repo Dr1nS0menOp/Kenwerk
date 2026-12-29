@@ -4,6 +4,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a timeline reads well on every page width (wave TL1)
+- The words in a Timeline block keep the size of other small text. On a wide page they grew with the block
+- Items of one lane that overlap in time, or whose words would, stand on rows of their own
+- The dates stand above the lanes, by day, month or year as the plan needs, with a thin line down
+- On a narrow screen the block scrolls sideways by itself, also with the keyboard
+- Upgrade impact: none
+
 ### Fixed: the audit log says what a change came through, and answers of the API say what is wrong (wave FX57)
 - The audit log of a space and that of the installation now show the app or API token beside the person, such as "through Claude". The name of a token shows to its owner and to administrators; others read that it was a token. Changes in the background and planned publishes name it too. The CSV export has a new last column, `via`
 - Publishing or saving through the API without `base_version` said that somebody else had published. It now says that `base_version` is missing
