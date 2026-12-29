@@ -75,7 +75,7 @@ const titleSpellings = `UPDATE search_pages w SET other_words = search_other_wor
 		WHERE w.page_id IN (SELECT x.page_id FROM search_pages x WHERE x.page_id = ANY($1) FOR NO KEY UPDATE SKIP LOCKED)
 		  AND w.other_words IS DISTINCT FROM search_other_words(w.title, '', '')`
 
-// RefreshSpellings fills the other spellings of the words of pages, as the triggers of migration 0146
+// RefreshSpellings fills the other spellings of the words of pages, as the triggers of migration 0151
 // do for a page that is saved. It says nothing of it in updated_at: the text did not change. The text
 // of each page has a statement of its own: a statement of the pass has little time, and a batch of
 // large pages in one would run past it at every try, so the pass would never get by them.
