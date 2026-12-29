@@ -10203,6 +10203,8 @@ mutate_web "a text put back loses its copy when the service has it, before it is
   's.replace("setTimeout(noteStored, STORED_AFTER_MS)", "setTimeout(noteStored, 0)")' src/components/editor/followed-change.test.ts
 mutate_web "a text put back loses its copy after the editor closed" src/components/editor/followed-change.ts \
   's.replace("  provider.on(\x27destroy\x27, stopWaiting);\n", "")' src/components/editor/followed-change.test.ts
+mutate_web "a text put back loses its copy after another one took its place" src/components/editor/followed-change.ts \
+  's.replace("noteReplaced: stopWaiting", "noteReplaced: () => undefined")' src/components/editor/followed-change.test.ts
 mutate_web "a text put back and undone loses its copy" src/components/editor/followed-change.ts \
   's.replace("    stopWaiting();\n    news.undone();", "    news.undone();")' src/components/editor/followed-change.test.ts
 mutate_web "the Undo of another change offers a text put back again" src/components/editor/followed-change.ts \

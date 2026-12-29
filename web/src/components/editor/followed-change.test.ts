@@ -132,6 +132,18 @@ describe('a followed change of a shared draft', () => {
     expect(news.stored).not.toHaveBeenCalled();
   });
 
+  it('is not stored any more once another text took its place, and can still be undone', () => {
+    const { line, news, undoManager, put } = sharedDraft();
+    const change = put('kept');
+    line.count(-1);
+    change.noteReplaced();
+    vi.advanceTimersByTime(STORED_AFTER_MS * 2);
+    change.noteStored();
+    expect(news.stored).not.toHaveBeenCalled();
+    undoManager.undo();
+    expect(news.undone).toHaveBeenCalledTimes(1);
+  });
+
   it('is undone also after it was stored', () => {
     const { news, undoManager, put } = sharedDraft();
     put('kept').noteStored();

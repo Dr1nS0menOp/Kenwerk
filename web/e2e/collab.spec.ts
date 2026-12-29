@@ -996,6 +996,44 @@ test.describe('editing together', () => {
     await colleague.context().close();
   });
 
+  test('a private draft that the server does not take back after Undo stays offered in this browser', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await makePrivateDraft(page, target);
+    await openEditor(page, target);
+    await useDraftButton(page).click();
+    await expect.poll(() => hasPrivateDraft(page, target), STORED).toBe(false);
+    await page.route(`**/api/v1/pages/${target}/draft`, (route) =>
+      route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: {} }) : route.fallback(),
+    );
+    await editorOf(page).click();
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => editorText(page)).toBe('Start.');
+    await expect(putBackButton(page)).toBeVisible();
+    // A start of the app removes copies that are too old, or that do not say how old they are.
+    await openEditor(page, target);
+    await putBackButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Mine alone.');
+  });
+
+  test('a private text put back stays kept when another text takes its place', async ({ page }) => {
+    test.setTimeout(150_000);
+    await makePrivateDraft(page, target);
+    await page.goto(`/pages/${target}`);
+    await keepPrivateText(page, target);
+    await openEditor(page, target);
+    await putBackButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Never saved.');
+    await useDraftButton(page).click();
+    await expect.poll(() => editorText(page)).toBe('Mine alone.');
+    // The second text is stored by now, and so would the first one be.
+    await expect.poll(() => hasPrivateDraft(page, target), STORED).toBe(false);
+    await openEditor(page, target);
+    await expect.poll(() => editorText(page)).toBe('Mine alone.');
+    await expect(putBackButton(page)).toBeVisible();
+  });
+
   test('a private draft used while the line is down is offered again after leaving', async ({ page }) => {
     const line = await cuttableLine(page);
     await makePrivateDraft(page, target);

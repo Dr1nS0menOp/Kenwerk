@@ -153,10 +153,9 @@ function readOffers(key: string): Offer[] {
     .sort((a, b) => b.backup.at.localeCompare(a.backup.at));
 }
 
-/** The text of a private draft as an offer, for a browser that must keep it in its place. */
-function offerOf(draft: Draft): Offer {
-  const backup: Backup = { title: draft.title, document: draft.document, at: draft.updated_at };
-  return { copy: JSON.stringify(backup), backup };
+/** A text as this browser keeps it. A copy without the moment it was made goes at the next start. */
+function offerOf(backup: Backup): Offer {
+  return { copy: JSON.stringify({ ...backup, saved: Date.now() }), backup };
 }
 
 /** What happens to a text from before that is put into the shared draft. */
@@ -357,8 +356,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const sharedEditor = useRef<Editor | null>(null);
   const [readyEditor, setReadyEditor] = useState<Editor | null>(null);
   const proposals = useProposalList(readyEditor, offersSuggesting);
-  // The texts put into the shared draft in this visit, which a publish stores as well.
-  const putTexts = useRef<FollowedChange[]>([]);
+  // The text put into the shared draft last in this visit, which a publish stores as well.
+  const putText = useRef<FollowedChange | null>(null);
   const titleField = useRef<HTMLTextAreaElement>(null);
   useSharedTitle(together, setTitle);
   const editorView = useRef<EditorView | null>(null);
@@ -389,15 +388,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   // The last copy this editor made, which its next one replaces. Any other one is not its to remove.
   const ownCopy = useRef<string | null>(null);
 
-  const presentText = (): Offer => {
-    const backup: Backup = {
+  const presentText = (): Offer =>
+    offerOf({
       title: titleRef.current,
       document: doc.current,
       at: new Date().toISOString(),
       turn: turn.current,
-    };
-    return { copy: JSON.stringify({ ...backup, saved: Date.now() }), backup };
-  };
+    });
 
   /** Keeps the text of this moment in the browser, and answers the last copy this editor made. */
   const keepInBrowser = () => {
@@ -562,7 +559,6 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const publish = async (over: PublishOver, choice: { over?: number; only?: boolean } = {}) => {
     setError(null);
-    let putInVersion: FollowedChange[] = [];
     try {
       // Editing together, a version made another way is not in the shared draft either, so it
       // is compared like any other (spec 106).
@@ -570,7 +566,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         async () => {
           // A version leaves open proposals out, so it does not hold every word then.
           const isWhole = !sharedEditor.current || countProposals(sharedEditor.current.state.doc) === 0;
-          putInVersion = isWhole ? putTexts.current : [];
+          const putInVersion = isWhole ? putText.current : null;
           const version = await publishDraft(together, base.current, over, (basis) =>
             api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
               // The title of this moment, as the text is: the basis says the draft of now holds both.
@@ -585,13 +581,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           );
           // Before the next request gets its turn: a draft that waits is one of this version.
           base.current = version.current_version;
+          putInVersion?.noteStored();
           return version;
         },
         () => {
           if (!here.current) void saver.save();
         },
       );
-      putInVersion.forEach((put) => put.noteStored());
       await client.invalidateQueries({ queryKey: ['proposals', page.id] });
       await finish();
       if (!made.published) {
@@ -790,7 +786,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         changeTitle(text.title);
       },
     );
-    putTexts.current = [...putTexts.current, put];
+    // The text put in before this one is not in the draft any more, so its keeper holds on to it.
+    putText.current?.noteReplaced();
+    putText.current = put;
     doc.current = editor.getJSON() as Json;
     toast({
       message: t('editor.backupRestoredShared'),
@@ -848,7 +846,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       );
     } catch {
       setOfferDraft(false);
-      offerAgain(offerOf(draft));
+      offerAgain(offerOf({ title: draft.title, document: draft.document, at: draft.updated_at }));
     }
   };
   const usePrivateDraft = () => {

@@ -8,9 +8,10 @@ type StackItem = Y.UndoManager['undoStack'][number];
 
 /**
  * How long the connection must hold after the service has a change before the change counts as stored.
- * The service answers when it has a change in memory and stores it at most 10 seconds after it was made
- * (SAVE_MAX_DEBOUNCE_MS in collab/server.mjs). It tells the browser nothing about a store that worked,
- * and closes the connection after one that was refused. The rest is time for the store itself.
+ * The service answers when it has a change in memory and starts to store it at most 12 seconds after it
+ * was made (SAVE_MAX_DEBOUNCE_MS in collab/server.mjs, and one SAVE_DEBOUNCE_MS after the last change
+ * before that). It tells the browser nothing about a store that worked, and closes the connection after
+ * one that was refused. The rest is time for the store itself.
  */
 export const STORED_AFTER_MS = 20_000;
 
@@ -31,6 +32,8 @@ export interface FollowedChange {
   hasNewText: boolean;
   /** Says that the change was stored another way, as by a publish. */
   noteStored: () => void;
+  /** Says that another text took its place, so what is stored from now on does not hold it. */
+  noteReplaced: () => void;
 }
 
 /** Makes a change that is a step of its own for Undo, and follows it. */
@@ -78,5 +81,5 @@ export function followChange(
   provider.on('close', startAgain);
   provider.on('destroy', stopWaiting);
   noteSynced();
-  return { hasNewText, noteStored };
+  return { hasNewText, noteStored, noteReplaced: stopWaiting };
 }
