@@ -262,11 +262,13 @@ test('a board that is taken over stays with the new holder', async ({ page, brow
 // The title stands in the header of Kenwerk (D100).
 test('the frame gets the drawing and nothing else of the item', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.addInitScript(() => {
+  await page.addInitScript((kenwerk) => {
     const told: string[] = [];
     Object.assign(window, { told });
-    window.addEventListener('message', (event) => told.push(String(event.data)));
-  });
+    window.addEventListener('message', (event) => {
+      if (event.origin === kenwerk) told.push(String(event.data));
+    });
+  }, new URL(page.url()).origin);
   const { id } = await newBoard(page, 'Plans of the garden club');
   for (const address of [`/pages/${id}`, `/pages/${id}/edit`]) {
     await page.goto(address);
