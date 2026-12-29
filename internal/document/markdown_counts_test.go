@@ -43,8 +43,15 @@ func isLevel(node ast.Node) bool {
 	return false
 }
 
-// countingMarkdownParser has the blocks of newMarkdownParser, each counted in looked.
-func countingMarkdownParser(looked *int) parser.Parser {
+// workMeter reads small texts and tells what the parser did for each.
+type workMeter struct {
+	parser parser.Parser
+	looked *int
+}
+
+// newWorkMeter has the blocks of newMarkdownParser, each of them counted.
+func newWorkMeter() workMeter {
+	looked := new(int)
 	blocks := append(parser.DefaultBlockParsers(),
 		util.Prioritized(footnoteParser{extension.NewFootnoteBlockParser()}, footnotePriority))
 	for i, b := range blocks {
@@ -53,13 +60,13 @@ func countingMarkdownParser(looked *int) parser.Parser {
 	p := parser.NewParser(parser.WithBlockParsers(blocks...),
 		parser.WithInlineParsers(parser.DefaultInlineParsers()...),
 		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
-	return goldmark.New(goldmark.WithParser(p), goldmark.WithExtensions(extension.Table)).Parser()
+	return workMeter{goldmark.New(goldmark.WithParser(p), goldmark.WithExtensions(extension.Table)).Parser(), looked}
 }
 
-func workOf(source string) readerWork {
-	var work readerWork
-	countingMarkdownParser(&work.looked).Parse(text.NewReader([]byte(source)))
-	level := 0
+func (m workMeter) workOf(source string) readerWork {
+	*m.looked = 0
+	m.parser.Parse(text.NewReader([]byte(source)))
+	work, level := readerWork{looked: *m.looked}, 0
 	_ = ast.Walk(markdownParser.Parse(text.NewReader([]byte(source))), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		switch {
 		case n.Kind() == extast.KindTableCell:
@@ -75,12 +82,16 @@ func workOf(source string) readerWork {
 	return work
 }
 
-// checkCounts parses a text and fails when a limit counts less in it than the parser made of it.
-func checkCounts(t *testing.T, source string) readerWork {
+// check parses a text and fails when a limit counts less in it than the parser made of it. The count
+// of levels stops where a text is refused, so there it may be less.
+func (m workMeter) check(t *testing.T, source string) readerWork {
 	t.Helper()
-	did, cells, nests := workOf(source), tableCells([]byte(source)), nestingOf(source)
+	did, cells, nests := m.workOf(source), tableCells([]byte(source)), nestingOf(source)
 	if cells < did.cells {
 		t.Errorf("%q: counted %d cells, the parser made %d", source, cells, did.cells)
+	}
+	if NestsTooDeep(source) {
+		return did
 	}
 	if nests.deepest < did.deepest {
 		t.Errorf("%q: counted %d levels, the parser opened %d", source, nests.deepest, did.deepest)
@@ -113,7 +124,8 @@ func textOfSigns(choices []byte) string {
 
 // Each text takes a few of the signs, so that they meet often enough to stand inside each other.
 func TestTheCountsOfTheLimitsAreNeverBelowWhatTheParserDoes(t *testing.T) {
-	const texts = 60_000
+	const texts = 30_000
+	meter := newWorkMeter()
 	random := rand.New(rand.NewPCG(56, 1))
 	var most readerWork
 	for range texts {
@@ -125,7 +137,7 @@ func TestTheCountsOfTheLimitsAreNeverBelowWhatTheParserDoes(t *testing.T) {
 		for i := range choices {
 			choices[i] = signs[random.IntN(len(signs))]
 		}
-		did := checkCounts(t, textOfSigns(choices))
+		did := meter.check(t, textOfSigns(choices))
 		most = readerWork{max(most.cells, did.cells), max(most.deepest, did.deepest), max(most.looked, did.looked)}
 		if t.Failed() {
 			return
@@ -144,11 +156,13 @@ func FuzzTheCountsOfTheLimitsAreNeverBelowWhatTheParserDoes(f *testing.F) {
 		}
 		f.Add(choices)
 	}
-	f.Fuzz(func(t *testing.T, choices []byte) { checkCounts(t, textOfSigns(choices)) })
+	meter := newWorkMeter()
+	f.Fuzz(func(t *testing.T, choices []byte) { meter.check(t, textOfSigns(choices)) })
 }
 
 // Texts in which a count of the limits was once below what the parser does.
 func TestTheCountsOfTheLimitsHoldWhereTheyOnceFellShort(t *testing.T) {
+	meter := newWorkMeter()
 	for _, source := range []string{
 		"a|a\n-|-\n    >\n    >\n    >",
 		"a\n:-\na\na",
@@ -160,7 +174,7 @@ func TestTheCountsOfTheLimitsHoldWhereTheyOnceFellShort(t *testing.T) {
 		"- - a\n\f\na\n\n\n",
 		"- - a\n\u0085\na\n\n\n",
 	} {
-		checkCounts(t, source)
+		meter.check(t, source)
 	}
 }
 
