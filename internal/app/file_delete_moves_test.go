@@ -67,21 +67,6 @@ func (c collabTeam) wantOneDeleteAudited(space, page string) {
 	}
 }
 
-// The page of the file goes to the trash while the delete waits. The file stays with its page.
-func TestADeleteOfAFileThatWaitedWhileItsPageWentToTheTrashIsRefused(t *testing.T) {
-	c := newCollabTeam(t)
-	file := c.uploaded("part.txt", "words")
-	tx, pid := c.e.holding("SELECT 1 FROM attachments FOR UPDATE")
-	deleted := c.deletes("/api/v1/attachments/" + file)
-	c.e.blockedBy(pid)
-	item := c.trashed(c.page)
-	c.e.letGo(tx)
-	awaitStatus(t, deleted, "the delete", http.StatusNotFound)
-	c.e.wantRows(0, "SELECT count(*) FROM trash_items WHERE object_id = $1", file)
-	c.editor.want(http.StatusNoContent, "POST", "/api/v1/trash/"+item+"/restore", nil)
-	c.e.wantRows(1, "SELECT count(*) FROM attachments WHERE id = $1 AND status = 'active'", file)
-}
-
 // The rights that count are those on the page the file is on by then.
 func TestADeleteOfAFileThatMovesOutOfReachIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct {

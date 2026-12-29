@@ -262,6 +262,16 @@ func (s *Service) requireVerifier(ctx context.Context, q db.Querier, c identity.
 	return s.perms.RequirePage(ctx, q, c.UserID, p.ID, permissions.SpaceAdminister, uuid.Nil)
 }
 
+// lockToVerify locks a page until tx ends for someone who stands behind it, so what they verify is the version
+// that is current.
+func (s *Service) lockToVerify(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID) (Page, error) {
+	p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
+	if err != nil {
+		return p, err
+	}
+	return p, s.requireVerifier(ctx, tx, c, p)
+}
+
 func parseDate(value string) (time.Time, error) {
 	day, err := time.Parse(time.DateOnly, value)
 	if err != nil {
@@ -280,11 +290,8 @@ func (s *Service) Verify(ctx context.Context, c identity.Caller, id uuid.UUID, u
 		return apperr.Invalid("A page is verified until a date in the future.")
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		p, err := s.lockToVerify(ctx, tx, c, id)
 		if err != nil {
-			return err
-		}
-		if err := s.requireVerifier(ctx, tx, c, p); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO page_verifications (page_id, verified_by, valid_until, version) VALUES ($1, $2, $3, $4)
@@ -299,11 +306,8 @@ func (s *Service) Verify(ctx context.Context, c identity.Caller, id uuid.UUID, u
 // Unverify removes the mark.
 func (s *Service) Unverify(ctx context.Context, c identity.Caller, id uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := load(ctx, tx, id)
+		p, err := s.lockToVerify(ctx, tx, c, id)
 		if err != nil {
-			return err
-		}
-		if err := s.requireVerifier(ctx, tx, c, p); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM page_verifications WHERE page_id = $1", id); err != nil {
@@ -324,7 +328,7 @@ func (s *Service) SetReview(ctx context.Context, c identity.Caller, id uuid.UUID
 		day = &parsed
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.perms.RequirePage(ctx, tx, c.UserID, id, permissions.PageEdit, uuid.Nil); err != nil {
+		if _, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit); err != nil {
 			return err
 		}
 		p, err := scanPage(tx.QueryRow(ctx, "UPDATE pages SET review_on = $2, review_reminded_on = NULL WHERE id = $1 RETURNING "+pageColumns, id, day))
