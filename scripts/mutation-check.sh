@@ -1929,7 +1929,9 @@ mutate "create_page makes a page for a text it cannot hold" internal/mcp/markdow
 mutate "the texts of included pages have no limit together" internal/blocks/budget.go \
   's.replace("b.memory -= size * memoryPerByte", "b.memory += 0")' $app -run '^TestTheTextsOfIncludedPagesAreBoundedTogether$'
 mutate "an included page of any size is read" internal/blocks/reuse.go \
-  's.replace("octet_length(v.document::text) <= $2::bigint", "true")' $app -run '^TestTheTextsOfIncludedPagesAreBoundedTogether$'
+  's.replace("octet_length(v.document::text) <= $2::bigint", "octet_length(v.document::text) <= abs($2::bigint) * 1000000")' $app -run '^TestTheTextsOfIncludedPagesAreBoundedTogether$'
+mutate "a block asked for by itself has no limit" internal/blocks/blocks.go \
+  's.replace("if err == nil \x26\x26 in.left.past {", "if false {")' $app -run '^TestABlockThatShowsTooMuchOfOtherPagesIsRefused$'
 mutate "every live block of a page is named" internal/blocks/on_page.go \
   's.replace("found[:min(len(found), pageBlocks)]", "found")' $app -run '^TestBlockAnswersNameTheFirstBlocksAndPeople$'
 mutate "a long list of people is looked up whole" internal/blocks/on_page.go \
