@@ -10,7 +10,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - An assistant is told what a page holds that Markdown cannot show, and what a change of the page took away, also a list or a heading inside a table cell. `POST /api/v1/markdown/document`, which turns pasted text into blocks, answers what it could not keep as `warnings`; the editor does not show them yet
 - A line break, a list or code in a table cell no longer breaks the row, and backslashes and `&amp;` in Markdown no longer end up in the text
 - An image or a file in a table cell keeps its place when an assistant reads and writes the page, and brackets typed as `[[so]]` stay text after an export and an import
-- Markdown with more than 100,000 table cells, or more than 100 levels of lists and quotes inside each other, is kept as plain text, with a warning
+- Markdown with more than 100,000 table cells, or more than 100 levels of lists and quotes inside each other, is kept as plain text, with a warning that names the limit
 - Upgrade impact: none. Files exported before are read as before
 
 ### Public sites and links are checked again when they are stored (wave FX47)
