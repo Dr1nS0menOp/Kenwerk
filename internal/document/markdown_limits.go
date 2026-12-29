@@ -13,10 +13,11 @@ const maxTableCells = 100_000
 
 // tooMuchToParse reports whether a text is past a limit of the reader. It is asked before the parser
 // starts, for every text that is read as Markdown.
-func tooMuchToParse(source []byte) bool { return pastReaderLimit(source) != "" }
+func tooMuchToParse(source []byte) bool { return PastReaderLimit(source) != "" }
 
-// pastReaderLimit names the limit a text is past, or gives nothing when it can be read as Markdown.
-func pastReaderLimit(source []byte) string {
+// PastReaderLimit names the limit a text is past, for whoever refuses it, or gives nothing when it
+// can be read as Markdown. FromMarkdown keeps such a text as code.
+func PastReaderLimit(source []byte) string {
 	switch {
 	case tooHardToParse(source):
 		return fmt.Sprintf("it holds more than %d brackets, stars, line ends and other marks without a blank line between them", maxMarkdownBlockMarks)

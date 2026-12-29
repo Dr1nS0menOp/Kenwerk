@@ -73,7 +73,7 @@ func FromMarkdownWithMerges(source []byte, attachments AttachmentResolver) (Node
 
 func convert(c *converter) (Node, []string) {
 	source := c.src
-	if limit := pastReaderLimit(source); limit != "" {
+	if limit := PastReaderLimit(source); limit != "" {
 		block := Node{Type: TypeCodeBlock, Content: textNode(string(source), nil)}
 		return Node{Type: TypeDoc, Content: []Node{block}}, []string{"This text is kept as plain text, because it is too large to read as Markdown: " + limit + "."}
 	}
