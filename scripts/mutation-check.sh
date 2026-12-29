@@ -5644,7 +5644,7 @@ mutate "a move waits for a trash item that came later" internal/pages/move.go \
 mutate "a move leaves a trash item behind that someone holds" internal/pages/move.go \
   's.replace("if left {", "if false \x26\x26 left {")' $app -run '^TestAMoveIsRefusedWhileSomeoneHoldsWhatWasTrashedMeanwhile$'
 mutate "a page purge takes the items below a page before that of the page" internal/pages/tree.go \
-  's.replace("ORDER BY array_position($1, object_id) FOR UPDATE", "ORDER BY id FOR UPDATE")' $app -run '^TestAPagePurgeAndThePurgeOfAPageBelowBothEnd$'
+  's.replace("ORDER BY array_position($1, object_id) FOR UPDATE", "ORDER BY id FOR UPDATE")' $app -run '^TestAPagePurgeWaitsForThatOfAPageBelowByAnEarlierRelease$'
 mutate "a page purge does not wait for a restore of a part" internal/pages/tree.go \
   's.replace("\tif err := holdTrashOfPages(ctx, tx, tree); err != nil {\n\t\treturn nil, err\n\t}\n", "")' $app -run '^TestAPagePurgeWaitsForTheRestoreOfACommentThatCameFirst$'
 mutate "a page purge does not hold the files" internal/pages/tree.go \
@@ -5654,7 +5654,7 @@ mutate "a page purge takes the files after the pages" internal/pages/tree.go \
 mutate "a page purge keeps a new comment waiting for the page" internal/pages/tree.go \
   's.replace("ORDER BY id FOR NO KEY UPDATE\", tree)", "ORDER BY id FOR UPDATE\", tree)")' $app -run '^TestAPagePurgeWaitsForACommentOnAProposalThatCameFirst$'
 mutate "a page purge counts on pages that went meanwhile" internal/pages/tree.go \
-  's.replace("collab.HoldForPurge(ctx, tx, held)", "collab.HoldForPurge(ctx, tx, tree)")' $app -run '^TestAPagePurgeAndThePurgeOfAPageBelowBothEnd$'
+  's.replace("collab.HoldForPurge(ctx, tx, held)", "collab.HoldForPurge(ctx, tx, tree)")' $app -run '^TestAPagePurgeWaitsForThatOfAPageBelowByAnEarlierRelease$'
 mutate "a page purge does not hold the shared drafts" internal/pages/tree.go \
   's.replace("\tif err := collab.HoldForPurge(ctx, tx, held); err != nil {\n\t\treturn nil, err\n\t}\n", "").replace("\t\"github.com/kenwerk/kenwerk/internal/collab\"\n", "")' $app -run '^TestAPagePurgeWaitsForTheFirstStoreOfThePage$'
 mutate "a page purge misses a first shared draft" internal/collab/collab.go \
