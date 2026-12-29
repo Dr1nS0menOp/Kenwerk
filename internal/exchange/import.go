@@ -183,7 +183,7 @@ func (s *Service) storeImport(ctx context.Context, c identity.Caller, run Import
 	object := spaceText(run.SpaceID)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		run.JobID, err = s.jobs.Enqueue(ctx, tx, job, importPayload{RunID: run.ID}, c.UserID)
+		run.JobID, err = s.jobs.EnqueueFor(ctx, tx, job, importPayload{RunID: run.ID}, c)
 		if err != nil {
 			return err
 		}
@@ -299,7 +299,7 @@ func (s *Service) RunImport(ctx context.Context, c identity.Caller, id uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The job is queued first, so the change names it as the one job that may write the run
 		// (D49). A run that cannot start rolls the job back with it.
-		run.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindImport, importPayload{RunID: id}, c.UserID)
+		run.JobID, err = s.jobs.EnqueueFor(ctx, tx, JobKindImport, importPayload{RunID: id}, c)
 		if err != nil {
 			return err
 		}
@@ -496,7 +496,7 @@ func spaceText(id *uuid.UUID) string {
 func emptyResult() *ImportResult { return &ImportResult{Warnings: []string{}, Tree: []ReportPage{}} }
 
 func callerOf(user uuid.UUID, j jobs.Job) identity.Caller {
-	return identity.Caller{UserID: user, Meta: identity.RequestMeta{RequestID: "job-" + j.ID.String()}}
+	return identity.Caller{UserID: user, Meta: j.Meta()}
 }
 
 // readImport makes the report.

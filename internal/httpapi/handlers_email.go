@@ -44,8 +44,7 @@ type addressBody struct {
 
 func (s *Server) handleAddressChange(w http.ResponseWriter, r *http.Request) {
 	var in addressBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	c := s.caller(r)
@@ -91,8 +90,7 @@ func (s *Server) handleAddressConfirm(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token string `json:"token"`
 	}
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if !s.limitAccountLinks(w, r) {
@@ -127,8 +125,7 @@ func (s *Server) handleAddressPropose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in addressBody
-	if decodeJSON(w, r, 4<<10, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
 	if err := s.deps.Identity.ProposeEmail(r.Context(), s.caller(r), id, in.Email); err != nil {

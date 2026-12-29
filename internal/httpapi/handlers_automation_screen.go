@@ -58,8 +58,7 @@ func (s *Server) importRules(w http.ResponseWriter, r *http.Request, spaceID *uu
 	var in struct {
 		Rules []automation.Input `json:"rules"`
 	}
-	if decodeJSON(w, r, maxImportBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxImportBody, &in) {
 		return
 	}
 	made, err := s.deps.Automation.Import(r.Context(), s.caller(r), spaceID, in.Rules)

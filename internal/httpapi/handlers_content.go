@@ -162,18 +162,21 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 	return id, true
 }
 
-func badBody(w http.ResponseWriter) {
-	writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid.")
+// statedBase is the version a change says it was made on, and 0, which no version has, when it says none.
+func statedBase(base *int) int {
+	if base == nil {
+		return 0
+	}
+	return *base
 }
 
-// badOrLargeBody answers a body that could not be read: 413 when it was past the limit of its
-// route, 400 when it is not valid.
-func badOrLargeBody(w http.ResponseWriter, err error) {
-	if errors.Is(err, errBodyTooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "The request body is larger than this route takes.")
-		return
+// failBased is fail for a change made on a version. A change that states none clashes with every
+// version, and must not hear that someone else was there first.
+func (s *Server) failBased(w http.ResponseWriter, r *http.Request, base *int, err error) {
+	if e, ok := apperr.As(err); ok && base == nil && e.Code == "version_conflict" {
+		err = apperr.BaseVersionMissing()
 	}
-	badBody(w)
+	s.fail(w, r, err)
 }
 
 func optionalID(s string) (uuid.UUID, error) {
@@ -209,8 +212,7 @@ func (s *Server) handleSpaceList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSpaceCreate(w http.ResponseWriter, r *http.Request) {
 	var in spaceBody
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	var sp spaces.Space
@@ -290,8 +292,7 @@ func (s *Server) handleSpaceUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in spaceBody
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	sp, err := s.deps.Spaces.Update(r.Context(), s.caller(r), id, in.input())
@@ -437,8 +438,7 @@ func (s *Server) handleGrantsSet(w http.ResponseWriter, r *http.Request) {
 		Subject     permissions.Subject `json:"subject"`
 		Permissions []string            `json:"permissions"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Permissions.SetGrants(r.Context(), s.caller(r), id, in.Subject, in.Permissions); err != nil {
@@ -456,8 +456,7 @@ func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Preset string `json:"preset"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Permissions.ApplyPreset(r.Context(), s.caller(r), id, in.Preset); err != nil {
@@ -506,8 +505,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		Diagram string `json:"diagram"`
 	}
 	// A diagram is as large as a document.
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	c := s.caller(r)
@@ -565,8 +563,7 @@ func (s *Server) handlePageRename(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Title string `json:"title"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	p, err := s.deps.Pages.Rename(r.Context(), s.caller(r), id, in.Title)
@@ -585,7 +582,7 @@ func (s *Server) handlePageDelete(w http.ResponseWriter, r *http.Request) {
 type publishBody struct {
 	Title       string          `json:"title"`
 	Document    json.RawMessage `json:"document"`
-	BaseVersion int             `json:"base_version"`
+	BaseVersion *int            `json:"base_version"`
 	Summary     string          `json:"summary"`
 	Overwrite   bool            `json:"overwrite"`
 	Silent      bool            `json:"silent"`
@@ -600,7 +597,7 @@ type publishBody struct {
 // input is the publish asked for by a principal, which decides whether it may share proposals.
 func (in publishBody) input(p *identity.Principal) (pages.PublishInput, error) {
 	out := pages.PublishInput{Title: in.Title, Document: in.Document,
-		BaseVersion: in.BaseVersion, Summary: in.Summary, Overwrite: in.Overwrite, Silent: in.Silent}
+		BaseVersion: statedBase(in.BaseVersion), Summary: in.Summary, Overwrite: in.Overwrite, Silent: in.Silent}
 	if in.Stage != nil {
 		out.SetStage, out.StageText, out.StageColor = true, in.Stage.Text, in.Stage.Color
 	}
@@ -618,8 +615,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in publishBody
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	publish, err := in.input(PrincipalFrom(r.Context()))
@@ -629,7 +625,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.deps.Pages.Publish(r.Context(), s.caller(r), id, publish)
 	if err != nil {
-		s.fail(w, r, err)
+		s.failBased(w, r, in.BaseVersion, err)
 		return
 	}
 	if publish.SharedDraft {
@@ -654,8 +650,7 @@ func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
 		ParentID *uuid.UUID `json:"parent_id"`
 		BeforeID *uuid.UUID `json:"before_id"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	p, err := s.deps.Pages.Move(r.Context(), s.caller(r), id, pages.MoveInput{SpaceID: in.SpaceID, ParentID: in.ParentID, BeforeID: in.BeforeID})
@@ -682,8 +677,7 @@ func (s *Server) handleCopy(w http.ResponseWriter, r *http.Request) {
 		Find             string     `json:"find"`
 		Replace          string     `json:"replace"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	copyInput := pages.CopyInput{SpaceID: in.SpaceID, ParentID: in.ParentID, IncludeChildren: in.IncludeChildren,
@@ -734,15 +728,14 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Title       string          `json:"title"`
 		Document    json.RawMessage `json:"document"`
-		BaseVersion int             `json:"base_version"`
+		BaseVersion *int            `json:"base_version"`
 		// Level is the format level the browser states (spec 105, section 4.8).
 		Level int `json:"level"`
 		// What the draft knows of the shared proposals of the page (section 2.12).
 		ProposalGeneration *int                 `json:"proposal_generation"`
 		ProposalDecisions  *proposals.Decisions `json:"proposal_decisions"`
 	}
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	if in.ProposalDecisions != nil {
@@ -752,7 +745,7 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d, err := s.deps.Pages.SaveDraft(r.Context(), s.caller(r), id, pages.DraftInput{Title: in.Title, Document: in.Document,
-		BaseVersion: in.BaseVersion, Level: in.Level, ProposalGeneration: in.ProposalGeneration, ProposalDecisions: in.ProposalDecisions})
+		BaseVersion: statedBase(in.BaseVersion), NoBase: in.BaseVersion == nil, Level: in.Level, ProposalGeneration: in.ProposalGeneration, ProposalDecisions: in.ProposalDecisions})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -861,8 +854,7 @@ func (s *Server) handleRestrictionsSet(w http.ResponseWriter, r *http.Request) {
 		Kind     string                `json:"kind"`
 		Subjects []permissions.Subject `json:"subjects"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Permissions.SetRestrictions(r.Context(), s.caller(r), id, in.Kind, in.Subjects); err != nil {
@@ -972,7 +964,7 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 	parent, err := optionalID(r.URL.Query().Get("parent_id"))
 	if err != nil {
-		badBody(w)
+		badQueryID(w, "parent_id")
 		return
 	}
 	var parentID *uuid.UUID
@@ -1103,8 +1095,7 @@ func (s *Server) recover(w http.ResponseWriter, r *http.Request, act func(identi
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := act(s.caller(r), id, in.Reason); err != nil {
@@ -1171,8 +1162,7 @@ func (s *Server) handleSettingsSet(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := s.deps.Settings.Update(r.Context(), s.caller(r), in); err != nil {

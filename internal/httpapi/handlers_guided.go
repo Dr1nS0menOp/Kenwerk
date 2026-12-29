@@ -42,8 +42,7 @@ func (s *Server) handleTemplateEntry(w http.ResponseWriter, r *http.Request) {
 // entryInput reads an entry, which may hold a whole document.
 func entryInput(w http.ResponseWriter, r *http.Request) (templates.EntryInput, bool) {
 	var in templates.EntryInput
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return in, false
 	}
 	return in, true

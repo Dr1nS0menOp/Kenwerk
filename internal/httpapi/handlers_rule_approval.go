@@ -8,10 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/automation"
+	"github.com/kenwerk/kenwerk/internal/jsonfault"
 )
 
 // ruleSwitchOnWaits answers an assistant's request to switch on a rule with a dangerous step
@@ -35,8 +37,8 @@ func (s *Server) ruleSwitchOnWaits(w http.ResponseWriter, r *http.Request, id uu
 	// The save reads the body again, and so does the pending action: whatever was read stays.
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var in automation.Input
-	if json.Unmarshal(body, &in) != nil {
-		badBody(w)
+	if err := json.Unmarshal(body, &in); err != nil {
+		badBody(w, jsonfault.Explain(body, err, reflect.TypeFor[automation.Input]()))
 		return true
 	}
 	waits, err := s.deps.Automation.NeedsApproval(r.Context(), s.caller(r), id, in)
@@ -58,5 +60,5 @@ func answerUnreadableBody(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "The request body is too large.")
 		return
 	}
-	badBody(w)
+	badBody(w, err)
 }

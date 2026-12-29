@@ -169,8 +169,7 @@ func (s *Server) handleInstanceTemplates(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
 	var in templates.Input
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	t, err := s.deps.Templates.Create(r.Context(), s.caller(r), spaceID, in)
@@ -195,8 +194,7 @@ func (s *Server) handleInstanceTemplateCreate(w http.ResponseWriter, r *http.Req
 
 func (s *Server) importTemplate(w http.ResponseWriter, r *http.Request, spaceID *uuid.UUID) {
 	var in templates.Bundle
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	t, err := s.deps.Templates.Import(r.Context(), s.caller(r), spaceID, in)
@@ -257,8 +255,7 @@ func (s *Server) handleTemplateUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in templates.Input
-	if decodeJSON(w, r, maxDocumentBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
 	t, err := s.deps.Templates.Update(r.Context(), s.caller(r), id, in)

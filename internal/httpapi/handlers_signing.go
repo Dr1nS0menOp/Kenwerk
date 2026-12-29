@@ -120,8 +120,7 @@ func (s *Server) handleSigningConfirm(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSigningPasskey(w http.ResponseWriter, r *http.Request) {
 	var in passkeyFinish
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if !s.allowSigningTry(w, r) {

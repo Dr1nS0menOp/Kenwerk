@@ -517,7 +517,7 @@ func (s *Service) claimSiteSlot(ctx context.Context, tx pgx.Tx, id uuid.UUID) er
 // queueSiteRead inserts the run, queues its read and records both.
 func (s *Service) queueSiteRead(ctx context.Context, tx pgx.Tx, c identity.Caller, run *ImportRun) error {
 	var err error
-	if run.JobID, err = s.jobs.Enqueue(ctx, tx, JobKindSiteRead, importPayload{RunID: run.ID}, c.UserID); err != nil {
+	if run.JobID, err = s.jobs.EnqueueFor(ctx, tx, JobKindSiteRead, importPayload{RunID: run.ID}, c); err != nil {
 		return err
 	}
 	// The run names its job, as every import does, so only that job may write it (D49).
@@ -745,7 +745,7 @@ func (s *Service) settleSiteRead(ctx context.Context, tx pgx.Tx, j jobs.Job) err
 		return err
 	}
 	if tag.RowsAffected() == 1 {
-		return s.queueSiteResume(ctx, tx, in.RunID, createdBy)
+		return s.queueSiteResume(ctx, tx, in.RunID, callerOf(createdBy, j))
 	}
 	_, _, err = s.failSiteRun(ctx, tx, in.RunID, interruptedReason)
 	return err
@@ -753,8 +753,8 @@ func (s *Service) settleSiteRead(ctx context.Context, tx pgx.Tx, j jobs.Job) err
 
 // queueSiteResume queues the job that takes a read of a site up again after a rest, and names it as the
 // job that may write the run now (D49).
-func (s *Service) queueSiteResume(ctx context.Context, tx pgx.Tx, runID, createdBy uuid.UUID) error {
-	next, err := s.jobs.EnqueueIn(ctx, tx, JobKindSiteRead, importPayload{RunID: runID}, createdBy, resumeRest)
+func (s *Service) queueSiteResume(ctx context.Context, tx pgx.Tx, runID uuid.UUID, c identity.Caller) error {
+	next, err := s.jobs.EnqueueIn(ctx, tx, JobKindSiteRead, importPayload{RunID: runID}, c, resumeRest)
 	if err != nil {
 		return err
 	}

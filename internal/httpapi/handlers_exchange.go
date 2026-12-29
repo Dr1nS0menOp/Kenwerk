@@ -77,8 +77,7 @@ func (s *Server) handleExportFormats(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleExportStart(w http.ResponseWriter, r *http.Request) {
 	var in exchange.ExportRequest
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	run, err := s.deps.Exchange.StartExport(r.Context(), s.caller(r), in)
@@ -141,8 +140,7 @@ func (s *Server) handlePDFDesignSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in exchange.PDFDesign
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	if err := s.deps.Exchange.SetPDFDesign(r.Context(), s.caller(r), id, in); err != nil {
@@ -163,8 +161,7 @@ func (s *Server) handleExportPolicy(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleExportPolicySet(w http.ResponseWriter, r *http.Request) {
 	var in exchange.ExportPolicy
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	if err := s.deps.Exchange.SetPolicy(r.Context(), s.caller(r), in); err != nil {
@@ -206,8 +203,7 @@ func (s *Server) handleImportMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in exchange.ImportMapping
-	if err := decodeJSON(w, r, maxMappingBody, &in); err != nil {
-		badOrLargeBody(w, err)
+	if !readJSON(w, r, maxMappingBody, &in) {
 		return
 	}
 	run, err := s.deps.Exchange.SetMapping(r.Context(), s.caller(r), id, in)
@@ -285,8 +281,7 @@ func (s *Server) handleImportUndo(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Rest bool `json:"rest"`
 	}
-	if decodeJSON(w, r, maxExchangeBody, &in) != nil {
-		badBody(w)
+	if !readJSON(w, r, maxExchangeBody, &in) {
 		return
 	}
 	out, err := s.deps.Exchange.UndoImport(r.Context(), s.caller(r), id, in.Rest)

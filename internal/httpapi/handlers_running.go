@@ -75,8 +75,7 @@ func (s *Server) handleRestoreRequest(w http.ResponseWriter, r *http.Request) {
 		Confirm string `json:"confirm"`
 		Code    string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	installation := s.deps.Config.InstanceName
@@ -104,8 +103,7 @@ func (s *Server) handleRestoreCode(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Code string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	if err := restore.EnterCode(r.Context(), s.deps.Pool, s.caller(r), in.Code); err != nil {
@@ -121,8 +119,7 @@ func (s *Server) handleScheduleCode(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Code string `json:"code"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	code, ok := restore.CleanCode(in.Code)
@@ -158,8 +155,7 @@ func (s *Server) handleEndSessions(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 		All   bool   `json:"all"`
 	}
-	if decodeJSON(w, r, maxSmallBody, &in) != nil {
-		badBody(w)
+	if !body(w, r, &in) {
 		return
 	}
 	// Everyone needs all, so a missing address can never log everyone out by mistake.
