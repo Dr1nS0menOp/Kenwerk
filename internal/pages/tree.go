@@ -4,6 +4,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -517,6 +518,11 @@ func (s *Service) HoldTree(ctx context.Context, tx pgx.Tx, it trash.Item) error 
 
 // Restore implements trash.Handler. The trash holds the tree of the page.
 func (s *Service) Restore(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
+	if newer, err := newerItem(ctx, tx, it); err != nil {
+		return err
+	} else if newer != nil {
+		return apperr.Conflict("deleted_again", "This page was deleted again later. Restore that newer item first.")
+	}
 	p, err := load(ctx, tx, it.ObjectID)
 	if err != nil {
 		return err
@@ -579,6 +585,31 @@ func errInUse() error {
 	return apperr.Conflict("page_in_use", "A page of this item is in use, so it cannot be deleted for good. Restore the item instead.")
 }
 
+// newerItem gives the item that the page of another item is in the trash under by now, when there is one. A page
+// that was in use under its item can be deleted again, alone or with a page above it.
+func newerItem(ctx context.Context, tx pgx.Tx, it trash.Item) (*uuid.UUID, error) {
+	var newer uuid.UUID
+	err := tx.QueryRow(ctx, "SELECT trash_item_id FROM pages WHERE id = $1 AND status = 'trashed' AND trash_item_id <> $2",
+		it.ObjectID, it.ID).Scan(&newer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &newer, nil
+}
+
+// handOver gives the pages that are still under an item to a newer one, because the item goes and nothing would
+// bring them back after that.
+func handOver(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM pages WHERE trash_item_id = $1 ORDER BY id FOR NO KEY UPDATE", from); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "UPDATE pages SET trash_item_id = $2 WHERE trash_item_id = $1", from, to)
+	return err
+}
+
 // isUnder says whether the page of an item is in the trash under that item, and refuses an item whose page is in
 // use while others are in the trash under it. Only a restore of the item takes its pages from under it, and the
 // purge holds the item.
@@ -591,6 +622,19 @@ func isUnder(ctx context.Context, tx pgx.Tx, it trash.Item) (bool, error) {
 		err = errInUse()
 	}
 	return under, err
+}
+
+// settleForPurge says whether a purge of an item takes its page. When the page is in the trash under a newer item, it
+// does not, and what is still under this item goes to the newer one.
+func settleForPurge(ctx context.Context, tx pgx.Tx, it trash.Item) (bool, error) {
+	newer, err := newerItem(ctx, tx, it)
+	if err != nil {
+		return false, err
+	}
+	if newer != nil {
+		return false, handOver(ctx, tx, it.ID, *newer)
+	}
+	return isUnder(ctx, tx, it)
 }
 
 // refuseInUse refuses a purge when one of the pages, which tx holds, is not in the trash.
@@ -610,7 +654,7 @@ func refuseInUse(ctx context.Context, tx pgx.Tx, tree []uuid.UUID) error {
 // restriction it inherited. A page that is not in the trash under this item stays as it is, and one that is in
 // use keeps everything around it: the item then stays in the trash and can be restored.
 func (s *Service) Purge(ctx context.Context, tx pgx.Tx, c identity.Caller, it trash.Item) error {
-	if ours, err := isUnder(ctx, tx, it); err != nil || !ours {
+	if ours, err := settleForPurge(ctx, tx, it); err != nil || !ours {
 		return err
 	}
 	tree, err := subtree(ctx, tx, it.ObjectID)
