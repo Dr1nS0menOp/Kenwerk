@@ -74,7 +74,7 @@ resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
 
 // --- Network: the apps and the database share one private network. --------------------------
 
-resource network 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+resource network 'Microsoft.Network/virtualNetworks@2024-10-01' = {
   name: '${name}-net'
   location: location
   properties: {
