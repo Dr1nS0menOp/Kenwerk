@@ -4,8 +4,22 @@ package spelling
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
+
+// The regular expression of an excerpt stays small, whatever is typed, and still finds the first words.
+func TestAFinderIsBounded(t *testing.T) {
+	long := Sought{Word: strings.Repeat("aeioucn", 100), Ask: Ask{Forms: func(w string) []string { return []string{w, w + "s", w + "en"} }}}
+	marks := Marks{Words: []Sought{{Word: "plan"}}}
+	for range 20 {
+		marks.Words = append(marks.Words, long)
+	}
+	finder := marks.Finder()
+	if len(finder) > 16<<10 || !strings.HasPrefix(finder, `\m`+Pattern("plan")+`\M|`) {
+		t.Errorf("a finder of %d bytes that starts with %.40s", len(finder), finder)
+	}
+}
 
 func TestAWordWithoutItsAccents(t *testing.T) {
 	for typed, want := range map[string]string{

@@ -2,7 +2,11 @@
 
 package search
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/kenwerk/kenwerk/internal/spelling"
+)
 
 // minStem is the shortest stem worth searching on: below it a stem matches too many words.
 const minStem = 3
@@ -61,11 +65,11 @@ func forms(word string) []string {
 func formsTerm(word, suffix string) string {
 	all := forms(strings.ToLower(word))
 	if len(all) == 1 {
-		return "'" + all[0] + "'" + suffix
+		return spelling.Lexeme(all[0], suffix)
 	}
 	parts := make([]string, len(all))
 	for i, form := range all {
-		parts[i] = "'" + form + "'" + suffix
+		parts[i] = spelling.Lexeme(form, suffix)
 	}
 	return "(" + strings.Join(parts, " | ") + ")"
 }

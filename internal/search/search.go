@@ -398,9 +398,11 @@ func nilIfEmpty[T any](list []T) []T {
 }
 
 // holdsWords is the condition of a search by filters on the words of the page, in any spelling: $2
-// is empty for a query without words.
-const holdsWords = `
-	  AND ($2 = '' OR d.other_words @@ to_tsquery('simple', $2) OR (d.other_words IS NULL AND d.tsv @@ to_tsquery('simple', $2)))`
+// is empty for a query without words. held is the parameter with the words as typed (Parsed.held).
+func holdsWords(held string) string {
+	return `
+	  AND ($2 = '' OR COALESCE(d.other_words, d.tsv) @@ to_tsquery('simple', $2) OR d.tsv @@ to_tsquery('simple', ` + held + `))`
+}
 
 // excerptMarks are the marks of an excerpt for what a search asked.
 func (p Parsed) excerptMarks() spelling.Marks {
@@ -596,6 +598,7 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, q Query) (Result
 		return Results{Results: []Result{}}, err
 	}
 	defer leave()
+	q.Text = read(q.Text)
 	parsed := parse(q.Text, q.TitlesOnly, q.FromTemplates)
 	if q.Limit <= 0 || q.Limit > maxLimit {
 		q.Limit = defaultLimit
@@ -662,7 +665,7 @@ func (s *Service) Within(ctx context.Context, fn func(tx pgx.Tx) error) error {
 // match, and no snippets, count or spelling. It finds what Search finds for the same query. Run it
 // last in the transaction: a search that ran out of time leaves the transaction unusable.
 func (s *Service) Quick(ctx context.Context, tx pgx.Tx, userID uuid.UUID, q Query) (Results, error) {
-	q.Quick = true
+	q.Quick, q.Text = true, read(q.Text)
 	if q.Limit <= 0 || q.Limit > maxLimit {
 		q.Limit = defaultLimit
 	}

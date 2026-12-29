@@ -32,11 +32,11 @@ type MatchQuery struct {
 // singlePage is the statement of Matches: the conditions of a search by filters, with the words
 // of the query as a condition on the page's text, and the one page named first. The rule that
 // counts is perm_visible_pages, asked about that page only, as pickedRows does.
-const singlePage = `SELECT EXISTS (SELECT 1 FROM (SELECT $2::text) AS q(query)
+var singlePage = `SELECT EXISTS (SELECT 1 FROM (SELECT $2::text) AS q(query)
 	JOIN search_documents d ON d.page_id = $18
 	JOIN pages p ON p.id = d.page_id AND p.status = 'published'
 	JOIN (SELECT v.page_id FROM perm_visible_pages($1, $17) v WHERE v.page_id = $18) v ON v.page_id = p.id
-	JOIN spaces s ON s.id = p.space_id` + searchConditions + holdsWords + `)`
+	JOIN spaces s ON s.id = p.space_id` + searchConditions + holdsWords("$19") + `)`
 
 // Matches says whether the page is among the results of the query for this person, who sees only
 // what the permission rule lets them see: the answer for a page they may not see is no. It uses a
@@ -56,7 +56,7 @@ func (s *Service) Matches(ctx context.Context, userID uuid.UUID, q MatchQuery) (
 	}
 	defer leave()
 	filters := Query{IncludeArchived: q.IncludeArchived, MayNamePeople: q.MayNamePeople}
-	args := append(filterArgs(ctx, userID, filters, parsed), q.PageID)
+	args := append(filterArgs(ctx, userID, filters, parsed), q.PageID, parsed.held())
 	var found bool
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, statementTime); err != nil {

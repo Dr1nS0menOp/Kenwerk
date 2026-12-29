@@ -10,9 +10,10 @@
 -- hold them equal. Like every migration since 0049, it may run twice.
 
 -- Text in lower case without accents. Only Latin and Greek letters lose their marks: elsewhere a mark
--- makes another letter.
+-- makes another letter. Not STRICT, though NULL gives NULL: PostgreSQL writes a function into a query only
+-- without it, and lists that no index helps call this one for every row.
 CREATE OR REPLACE FUNCTION search_fold(t text) RETURNS text
-    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
     RETURN CASE WHEN octet_length(t) = char_length(t) THEN lower(t) ELSE
         replace(replace(replace(replace(replace(translate(normalize(regexp_replace(normalize(lower(t), NFD),
             '([a-zßæœøłđðħŧıþŋ\u0370-\u03ff])[\u0300-\u036f]+', '\1', 'g'), NFC),
@@ -26,26 +27,30 @@ CREATE OR REPLACE FUNCTION search_pairs(run text) RETURNS text
         FROM (SELECT m.part[1] AS sign, m.place, lead(m.part[1]) OVER (ORDER BY m.place) AS following
               FROM regexp_matches(run, '(.[\u0e31\u0e33-\u0e3a\u0e47-\u0e4e]*)', 'g') WITH ORDINALITY m (part, place)) s);
 
--- Text with every run of Chinese, Japanese, Korean and Thai signs written as pairs, and the rest as it is.
+-- Text with every run of Chinese, Japanese, Korean and Thai signs written as pairs, and the rest as it is,
+-- each letter with its marks as one sign.
 CREATE OR REPLACE FUNCTION search_split(t text) RETURNS text
     LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-    RETURN CASE WHEN octet_length(t) = char_length(t)
-        OR normalize(t, NFC) !~ '[\u0e01-\u0e3a\u0e40-\u0e4e\u3005-\u3007\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]'
-    THEN t ELSE
+    RETURN CASE WHEN octet_length(t) = char_length(t) THEN t
+        WHEN normalize(t, NFC) !~ '[\u0e01-\u0e3a\u0e40-\u0e4e\u3005-\u3007\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]'
+        THEN normalize(t, NFC) ELSE
         (SELECT string_agg(COALESCE(m.part[1], ' ' || search_pairs(m.part[2]) || ' '), '' ORDER BY m.place)
          FROM regexp_matches(normalize(t, NFC),
             '([^\u0e01-\u0e3a\u0e40-\u0e4e\u3005-\u3007\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]+)|([\u0e01-\u0e3a\u0e40-\u0e4e\u3005-\u3007\u3041-\u309f\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]+)',
             'g') WITH ORDINALITY m (part, place)) END;
 
 -- Words with, for each word that has accents, the word without them at the same places. The letter in
--- front keeps the two apart, so a search in quotes finds a word only as it is written.
+-- front keeps the two apart, so a search in quotes finds a word only as it is written. PostgreSQL takes
+-- words of at most 2,046 bytes, and here it answers a longer one with an error, which would refuse the
+-- comment or the page: the letter in front takes two, and a word that no longer fits is left out.
 CREATE OR REPLACE FUNCTION search_folded_beside(v tsvector) RETURNS tsvector
     LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
     RETURN (SELECT CASE WHEN f.others IS NULL THEN v ELSE (v::text || ' ' || f.others)::tsvector END
         FROM (SELECT string_agg('''ʬ' || replace(replace(search_fold(w.lexeme), '\', '\\'), '''', '''''') || ''':'
                 || (SELECT string_agg(p.place || p.weight, ',') FROM unnest(w.positions, w.weights) p (place, weight)), ' ') AS others
               FROM unnest(v) w
-              WHERE octet_length(w.lexeme) <> char_length(w.lexeme) AND search_fold(w.lexeme) <> w.lexeme) f);
+              WHERE octet_length(w.lexeme) <> char_length(w.lexeme) AND search_fold(w.lexeme) <> w.lexeme
+                AND octet_length(search_fold(w.lexeme)) <= 2044) f);
 
 -- The words of a short text in every spelling, for the indexes on names, files, comments and tasks.
 CREATE OR REPLACE FUNCTION search_vector(t text) RETURNS tsvector
@@ -97,9 +102,10 @@ CREATE OR REPLACE FUNCTION search_excerpt(t text, words tsquery, finder text) RE
               FROM (SELECT ts_headline('simple', t, words,
                 'StartSel=[[[, StopSel=]]], MaxFragments=2, MaxWords=25, MinWords=8, FragmentDelimiter=" … "') AS marked) h) f);
 
+-- In the order in which a save writes the three tables, so the two cannot wait for each other.
+ALTER TABLE search_pages ADD COLUMN IF NOT EXISTS other_words tsvector;
 ALTER TABLE search_documents ADD COLUMN IF NOT EXISTS other_words tsvector;
 ALTER TABLE search_working ADD COLUMN IF NOT EXISTS other_words tsvector;
-ALTER TABLE search_pages ADD COLUMN IF NOT EXISTS other_words tsvector;
 
 CREATE OR REPLACE FUNCTION search_entry_spellings() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

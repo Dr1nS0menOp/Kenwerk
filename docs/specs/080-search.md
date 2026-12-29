@@ -79,7 +79,16 @@ Two words that people take for the same one were two words to search. `coordinat
 | Pairs of signs instead of a dictionary per language | A dictionary needs an extension or a new dependency for each language, and misses names. Pairs find every word, and some that are none |
 | The indexes of the previous release stay | It reads them while both run. A later contract migration drops them |
 
-A page whose words would pass what a `tsvector` holds, 1 MB, keeps its words as written only; it is saved, and found by those.
+**The limits of PostgreSQL, and what they mean here.**
+
+- *A place in a text goes up to 16,383*, and in `other_words` each sign of a script without spaces takes one. Past that, neither a run of three signs or more nor a phrase in quotes can be found by its places. The words as written are therefore asked beside them, wherever they say what is found (`Parsed.held`), so a page is found by everything it was found by before. What stays missing past that place is a run inside a sentence. A search with `NOT` does not ask the words as written, because the page may hold what is left out in another spelling: so a phrase or a run behind `NOT` that stands past that place leaves the page in, and beside a `NOT` such a phrase is not found.
+- *A word keeps 256 places in one text.* A very common pair of signs, such as `しま`, loses its later ones, and a longer run through such a pair may then not be found that far on.
+- *A word is at most 2,046 bytes.* A word without accents that no longer fits behind its mark is left out of `other_words`. A typed word over the limit is on no page, and finds none.
+- *A `tsvector` holds 1 MB.* A page whose words would pass that keeps its words as written only; it is saved, and found by those.
+
+**The limits of a search.** It reads the first 1,000 characters of what was typed, as many as the query of a rule may hold, and the first 20 words. The regular expression that finds the part of a text to show holds 64 signs of a word and 16 KB in all: words past that are found, and the excerpt may start elsewhere. A word with a wildcard is checked on its first 64 signs.
+
+**Rules.** The query of an automation rule means the same as in the box (spec 121), so a rule that existed before this wave finds other spellings too, and its `NOT` leaves them out.
 
 ## Permissions and audit
 
