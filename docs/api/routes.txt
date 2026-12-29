@@ -89,6 +89,7 @@ GET /api/v1/admin/backups                                      permission:admini
 GET /api/v1/admin/bundles/key                                  permission:administrator scope:admin.content:read classic:admin:read
 GET /api/v1/admin/configuration                                permission:administrator scope:admin.system:read classic:admin:system
 GET /api/v1/admin/confluence-connections/{id}/spaces           permission:administrator scope:admin.content:read classic:admin:read
+GET /api/v1/admin/confluence-imports                           permission:administrator scope:admin.content:read classic:admin:read
 GET /api/v1/admin/confluence-scopes                            permission:administrator scope:admin.content:read classic:admin:read
 GET /api/v1/admin/connections                                  permission:administrator scope:admin.settings:read classic:admin:read
 GET /api/v1/admin/contact                                      permission:administrator scope:admin.settings:read classic:admin:read
@@ -652,6 +653,7 @@ PUT /api/v1/admin/analytics                                    session-only perm
 PUT /api/v1/admin/appearance/font                              session-only permission:administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/appearance/logo                              session-only permission:administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/automation                                   session-only permission:administrator scope:admin.automation:write classic:admin:write ask
+PUT /api/v1/admin/confluence-connections/{id}                  session-only permission:administrator scope:admin.content:write classic:admin:write ask
 PUT /api/v1/admin/connections/drawing                          sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/connections/identity-provider                sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask
 PUT /api/v1/admin/connections/metrics                          sensitive permission:system_administrator scope:admin.settings:write classic:admin:write ask

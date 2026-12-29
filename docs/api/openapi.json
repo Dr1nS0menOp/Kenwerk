@@ -1094,6 +1094,34 @@
         "x-ask": true,
         "x-classic-scope": "admin:write",
         "x-scope": "admin.content:write"
+      },
+      "put": {
+        "operationId": "put /api/v1/admin/confluence-connections/{id}",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "session-only permission:administrator scope:admin.content:write classic:admin:write ask",
+        "x-ask": true,
+        "x-classic-scope": "admin:write",
+        "x-scope": "admin.content:write"
       }
     },
     "/api/v1/admin/confluence-connections/{id}/imports": {
@@ -1156,6 +1184,24 @@
       }
     },
     "/api/v1/admin/confluence-imports": {
+      "get": {
+        "operationId": "get /api/v1/admin/confluence-imports",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Done. Most routes answer with JSON."
+          },
+          "default": {
+            "description": "An error, as {\"error\": {\"code\", \"message\"}}."
+          }
+        },
+        "tags": [
+          "admin"
+        ],
+        "x-access": "permission:administrator scope:admin.content:read classic:admin:read",
+        "x-classic-scope": "admin:read",
+        "x-scope": "admin.content:read"
+      },
       "post": {
         "operationId": "post /api/v1/admin/confluence-imports",
         "parameters": [],

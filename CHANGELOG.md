@@ -121,6 +121,26 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - **Check your automation rules that use a search.** They follow the same rule, so a rule on `coordinator` now also acts on pages with coördinator, and `NOT coordinator` now leaves those pages out. Put the word in quotes to keep a rule to exactly the accents you typed
 - Upgrade impact: nine migrations. Eight of them each build one index while people keep working; on a large installation that takes some minutes. After the upgrade the worker goes through the pages once, in the background. Until it has been at a page, that page is found by its words as written. Pages with accents or without spaces take more room in the database
 
+### Reading a space from Confluence Cloud: what is not known comes in closed (spec 125, wave CI2b)
+- An item whose restrictions cannot be read, or that has none to ask about (such as a smart link), comes in closed to everyone but the person importing. So does a page below an item that could not be read. The report counts each of these
+- The restrictions of whiteboards and databases are read too. The token needs the scopes it already lists
+- A list whose answer is very large is asked for in smaller parts. A page whose text is too large to read is noted and the rest of the space is read
+- An answer to a list must hold the list, also when it is empty. Any other answer is not taken for the end of the list
+- Upgrade impact: none. A space that was read before the upgrade can be read again
+
+### New: import a space read from Confluence Cloud (spec 125, wave CI2b)
+- Below the report of a space read from a site, give the token again and press **Import**. The new space gets the pages with their history, comments with replies, files, labels, restrictions and archived pages. Older versions of files come when you ask for them
+- What a page and its restrictions are is asked again while it is written, and the more closed of then and now counts. What changes on the site after a page was written is not followed
+- An import that stops goes on where it was, with nothing twice. Imports that wait are listed on the same screen
+- A file that comes slower than 1 KiB a second is given up, and an import stops when ten files in a row break off
+- Archived pages come back together: bringing one back brings back the archived pages below it
+- Imports, also of a backup or a bundle, leave out files of a blocked type and count them, and cut a long file name, keeping its extension
+- A page takes at most 1000 versions, comments with replies, and older versions of a file; the report counts the rest
+- An import from Confluence, from a site or from an uploaded backup, starts and makes its space only while the person who runs it is an administrator
+- One import from a site runs or is read at a time
+- The token is checked against the space, sealed, goes only to the address the space was read from and is wiped when it is no longer needed. What was fetched of a run that stopped is removed after a day
+- Upgrade impact: two new tables for the progress of an import and one column, all added. Nodes of the previous release keep running, but start no import from a site until every node runs this release
+
 ### Fixed: search keeps up when two people change a page at once (wave FX42)
 - When two people changed the files or labels of the same page at the same moment, search could keep a file name or label that was gone, or miss a new one, until the next change of that page. A change that waits for another one now keeps what that one did
 - The background work that brings older search entries up to date no longer puts back the text from before a publish at that same moment

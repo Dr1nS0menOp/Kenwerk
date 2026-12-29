@@ -721,6 +721,7 @@ Paths are relative to `/api/v1`.
 |---|---|---|---|
 | `GET /admin/bundles/key` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /admin/confluence-connections/{id}/spaces` | `admin.content:read` | `admin:read` | permission:administrator |
+| `GET /admin/confluence-imports` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /admin/confluence-scopes` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /admin/example-space` | `admin.content:read` | `admin:read` | permission:administrator |
 | `GET /admin/spaces` | `admin.content:read` | `admin:read` | permission:administrator, session |
@@ -730,6 +731,7 @@ Paths are relative to `/api/v1`.
 | `POST /admin/bundles` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/confluence-connections` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/confluence-connections/{id}` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
+| `PUT /admin/confluence-connections/{id}` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/confluence-connections/{id}/imports` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `POST /admin/confluence-imports` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
 | `DELETE /admin/example-space` | `admin.content:write` | `admin:write` | permission:administrator, session, ask |
