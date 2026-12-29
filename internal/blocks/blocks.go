@@ -190,9 +190,9 @@ func Kinds() []string {
 // Answer answers one block for this reader, as a page in the browser asks for it. A block that shows
 // more of other pages than one request reads is refused.
 func (s *Service) Answer(ctx context.Context, c identity.Caller, in Request) (Answer, error) {
-	in.left = &budget{cost: blockPages, memory: requestMemory}
+	in.left = &budget{cost: blockPages, memory: requestMemory, whole: true}
 	out, err := s.answer(ctx, c, in)
-	if err == nil && in.left.past {
+	if errors.Is(err, errPastBudget) {
 		return Answer{}, apperr.TooLarge("This block could not be shown.")
 	}
 	return out, err
