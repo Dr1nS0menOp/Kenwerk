@@ -316,7 +316,7 @@ func (s *Service) UndoDelete(ctx context.Context, c identity.Caller, objectType 
 	return s.inPlace(ctx, func(tx pgx.Tx) error {
 		may := func(it Item) error { return s.perms.RequireSpace(ctx, tx, c.UserID, it.SpaceID, permissions.SpaceView) }
 		it, err := s.hold(ctx, tx, may, `object_id = $1 AND object_type = $4 AND deleted_by = $2
-			AND deleted_at > now() - make_interval(secs => $3)`, objectID, c.UserID, undoWindow.Seconds(), objectType)
+			AND deleted_at > now() - make_interval(secs => $3) ORDER BY id DESC LIMIT 1`, objectID, c.UserID, undoWindow.Seconds(), objectType)
 		if err != nil {
 			return err
 		}
@@ -389,9 +389,12 @@ func (s *Service) PurgeExpired(ctx context.Context) (int, error) {
 			if err := s.holdTree(ctx, tx, it); err != nil {
 				return err
 			}
-			// The item may already be gone when its parent was purged first.
-			tag, err := tx.Exec(ctx, "DELETE FROM trash_items WHERE id = $1", it.ID)
-			if err != nil || tag.RowsAffected() == 0 {
+			// The item may already be gone when its parent was purged first, or in another space after a move.
+			err := tx.QueryRow(ctx, "DELETE FROM trash_items WHERE id = $1 RETURNING space_id", it.ID).Scan(&it.SpaceID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
 				return err
 			}
 			h, ok := s.handlers[it.ObjectType]

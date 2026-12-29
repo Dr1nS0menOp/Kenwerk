@@ -9860,6 +9860,18 @@ mutate "a purge when its time ends does not hold the tree" internal/trash/trash.
   's.replace("\t\t\tif err := s.holdTree(ctx, tx, it); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n", "")' $app -run '^TestAMoveAndTheTrashOfItsPageInUseBothEnd$/^expiry$'
 mutate "a restore waits before it checks the rights" internal/trash/trash.go \
   's.replace("\t\treturn it, may(it)\n", "\t\tif lock == \"\" {\n\t\t\treturn it, nil\n\t\t}\n\t\treturn it, may(it)\n")' $app -run '^TestARestoreWithoutTheRightDoesNotWait$'
+mutate "a purge leaves the pages of an older item without one" internal/pages/tree.go \
+  's.replace("return false, handOver(ctx, tx, it.ID, *newer)", "return false, nil")' $app -run '^TestThePagesOfAnOlderItemStayWithTheNewerOne$'
+mutate "a restore of an older item brings pages back below one in the trash" internal/pages/tree.go \
+  's.replace(/(\) Restore\([^\n]*\n)\tif newer, err := newerItem[^]*?\n\t}\n/, "$1")' $app -run '^TestAnOlderItemIsRestoredAfterTheNewerOne$'
+mutate "an undo takes back an older delete" internal/trash/trash.go \
+  's.replace("ORDER BY id DESC LIMIT 1", "ORDER BY id LIMIT 1")' $app -run '^TestAnUndoTakesBackTheLastDelete$'
+mutate "a purge names the space from before a move" internal/trash/trash.go \
+  's.replace("RETURNING space_id\", it.ID).Scan(\x26it.SpaceID)", "RETURNING space_id\", it.ID).Scan(new(uuid.UUID))")' $app -run '^TestAPurgeAfterAMoveNamesTheNewSpace$'
+mutate "a page becomes a post without the tree" internal/pages/kinds.go \
+  's.replace("\tif kind == KindPost {\n\t\tif _, err := s.holdInTree", "\tif kind == \"\" {\n\t\tif _, err := s.holdInTree")' $app -run '^TestAPageThatBecomesAPostAndItsMoveBothEnd$'
+mutate "a comment is deleted with the rights from before the wait" internal/comments/comments.go \
+  's.replace("\tif err := s.perms.RequirePage(ctx, tx, c.UserID, v.PageID, permissions.ActionCommentDelete, v.AuthorID); err != nil {\n\t\treturn err\n\t}\n\treturn record", "\treturn record")' $app -run '^TestADeleteOfAPartThatWaitedWhileItsPageWentToTheTrashIsRefused$'
 
 # Wave FX42: the names in the search after a change of a file that waited for another.
 mutate "a change that waited writes the names from before the wait" internal/search/search.go \

@@ -6,6 +6,8 @@ import (
 	"context"
 	"net/http"
 	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/audit"
 )
 
 // A move holds the tree of the space and then takes what its pages have in the trash. Whoever restores or purges
@@ -77,4 +79,33 @@ func TestAnItemWhosePageIsGoneGoesWhenItsTimeEnds(t *testing.T) {
 		t.Errorf("%d item(s) went, %v", n, err)
 	}
 	c.e.wantRows(0, "SELECT count(*) FROM trash_items")
+}
+
+// A purge that waited for a move names the space that the item is in by then.
+func TestAPurgeAfterAMoveNamesTheNewSpace(t *testing.T) {
+	c := newCollabTeam(t)
+	target, _ := c.editor.space("DST")
+	c.trashedComment("Words.")
+	c.e.sql("UPDATE trash_items SET purge_after = now() - interval '1 second'")
+	tx, pid := c.e.holding("LOCK TABLE access_requests IN SHARE MODE")
+	moved := c.movesTo(target)
+	mover := c.e.blockedBy(pid)
+	purged := inBackground(func() int {
+		n, err := c.e.app.Trash().PurgeExpired(context.Background())
+		if err != nil {
+			return -1
+		}
+		return n
+	})
+	c.e.waitsFor(mover, "")
+	c.e.letGo(tx)
+	awaitStatus(t, moved, "the move", http.StatusOK)
+	awaitStatus(t, purged, "the purge", 1)
+	events, err := audit.List(t.Context(), c.e.app.Pool(), audit.Filter{Action: "comment.purged", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].SpaceID != target {
+		t.Errorf("the audit log has %v, want one event of the new space", events)
+	}
 }
