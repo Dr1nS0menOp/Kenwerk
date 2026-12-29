@@ -156,6 +156,21 @@ func TestAnUpgradeBuildsItsIndexesOverAWordAtTheLimit(t *testing.T) {
 	}
 }
 
+// A restore sets no search path, and calls the functions that stand in indexes for every row.
+func TestTheIndexesCanBeBuiltWithoutASearchPath(t *testing.T) {
+	err := pgx.BeginFunc(context.Background(), testutil.Database(t).Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(context.Background(), "SET LOCAL search_path = ''"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(context.Background(), `SELECT public.search_vector(public.search_comment_text(jsonb_build_object('text', n))), public.search_fold(n)
+			FROM unnest('{coördinator,東京タワー}'::text[]) n`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A list that no index helps calls search_fold for every row, so PostgreSQL has to write it into the query.
 func TestFoldingANameIsPartOfTheQuery(t *testing.T) {
 	rows, err := testutil.Database(t).Pool.Query(context.Background(), "EXPLAIN (VERBOSE, COSTS OFF) SELECT 1 FROM users WHERE search_fold(display_name) = 'x'")

@@ -176,7 +176,7 @@ func TestTheIndexOfOtherWordsIsAskedOnce(t *testing.T) {
 		args["spaces"], args["hidden"], args["need"] = []uuid.UUID{space}, []uuid.UUID{}, totalLimit+1
 		s.exec("WITH " + searchSettings + " SELECT * FROM cfg")
 		s.exec("SET LOCAL statement_timeout = 0")
-		step := sqlOf{accented: parsed.Accented}.every(otherTextTier)
+		step := sqlOf{apart: apart(parsed)}.every(otherTextTier)
 		var out []byte
 		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+step, args).Scan(&out); err != nil {
 			t.Fatal(err)

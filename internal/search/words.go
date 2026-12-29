@@ -53,9 +53,11 @@ const (
 	matchesHeld = `to_tsquery('simple', @held)`
 	notAsTyped  = ` AND lower(w.title) <> lower(@text)`
 	// titleHolds and textHolds say whether a title or a page holds the words in any spelling. A title
-	// is too short to need the words as typed beside it.
+	// is too short to need the words as typed beside it. The words of a page are asked once where that
+	// says enough (sqlOf.apart), because unpacking them is most of the work. Never NULL: NOT stands in
+	// front of both.
 	titleHolds = `COALESCE(w.other_words, w.words) @@ ` + matchesWide
-	textHolds  = `(COALESCE(d.other_words, d.tsv) @@ ` + matchesWide + ` OR d.tsv @@ ` + matchesHeld + `)`
+	textHolds  = `(d.tsv @@ ` + matchesHeld + ` OR (d.other_words IS NOT NULL AND d.other_words @@ ` + matchesWide + `) OR (@apart AND d.other_words IS NULL AND d.tsv @@ ` + matchesWide + `))`
 )
 
 var (
@@ -177,16 +179,18 @@ const (
 type sqlOf struct {
 	pageFilter bool
 	wildcards  bool
-	// negated and accented are what the typed words say (Parsed).
-	negated  bool
-	accented bool
+	// negated is what the typed words say (Parsed), and apart what follows from them.
+	negated bool
+	apart   bool
 }
 
+// apart says whether a page without other spellings can match in any spelling and not as typed: it can
+// only hold a word that was typed with an accent, or meet a NOT inside a NOT.
+func apart(parsed Parsed) bool { return parsed.Accented || parsed.Negated }
+
 // holdsOthers is the condition for another spelling, in the shape the index of other words serves.
-// A page without other spellings can only hold a word that was typed with an accent, or meet a NOT
-// inside a NOT that the words as typed do not.
 func (s sqlOf) holdsOthers(others, words string) string {
-	if !s.accented && !s.negated {
+	if !s.apart {
 		return others + ` @@ ` + matchesWide
 	}
 	return s.holdsAny(others, words)
@@ -194,7 +198,11 @@ func (s sqlOf) holdsOthers(others, words string) string {
 
 // holdsAny is the condition for any spelling, in a shape that both indexes of words serve.
 func (s sqlOf) holdsAny(others, words string) string {
-	return `(` + others + ` @@ ` + matchesWide + ` OR ` + words + ` @@ ` + matchesHeld + ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `))`
+	holds := others + ` @@ ` + matchesWide + ` OR ` + words + ` @@ ` + matchesHeld
+	if s.apart {
+		holds += ` OR (` + others + ` IS NULL AND ` + words + ` @@ ` + matchesWide + `)`
+	}
+	return `(` + holds + `)`
 }
 
 func (s sqlOf) readsText(t tier) bool {
@@ -479,7 +487,7 @@ func wordArgs(userID uuid.UUID, q Query, parsed Parsed) pgx.NamedArgs {
 		finder = parsed.excerptMarks().Finder()
 	}
 	return pgx.NamedArgs{
-		"user": userID, "words": parsed.TSQuery, "wide": parsed.Wide, "held": parsed.held(), "names": parsed.AnyTerm, "text": strings.TrimSpace(q.Text),
+		"user": userID, "words": parsed.TSQuery, "wide": parsed.Wide, "held": parsed.held(), "apart": apart(parsed), "names": parsed.AnyTerm, "text": strings.TrimSpace(q.Text),
 		"folded": FoldedText(q.Text), "finder": finder,
 		"space": optID(q.SpaceID), "author": optID(q.AuthorID), "since": optTime(q.Since), "until": optTime(q.Until),
 		"archived": q.IncludeArchived, "kinds": nilIfEmpty(q.Kinds), "labels": nilIfEmpty(allLabels(q, parsed)),
@@ -650,7 +658,7 @@ func (s *Service) pickAndRead(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 		return out, err
 	}
 	p := &picking{tx: tx, args: args, page: offset + q.Limit, want: want,
-		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0, negated: parsed.Negated, accented: parsed.Accented}}
+		sql: sqlOf{pageFilter: hasPageFilter(q, parsed), wildcards: len(parsed.Patterns) > 0, negated: parsed.Negated, apart: apart(parsed)}}
 	if err := p.pick(ctx, q, parsed); err != nil {
 		return out, err
 	}
