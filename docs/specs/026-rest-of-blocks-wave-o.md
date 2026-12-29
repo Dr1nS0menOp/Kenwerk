@@ -50,7 +50,7 @@ Chapter 5 still has 31 open lines. Reports miss the filters a person expects. Wh
 | D9 | Create from template calls the existing `POST /templates/{id}/use`, which decides. A template with required fields opens no form here: the error says so | No second way to start a page |
 | D10 | Section contents takes two anchors, or the title of a collapsible section | BLK-014 says markers, and anchors are our markers |
 | D11 | A timeline is a dynamic block with lines of text: lane, label, start, end. No end means a marker. It runs in the browser and the settings hold its data | No new node, and the gate already limits size: 50 lines of 200 bytes |
-| D12 | Snippet variables: `{{name}}` in the source, and `name=value` lines in the block that shows it. The server fills them in text only, after every permission check | Text never becomes markup, so a value cannot inject anything |
+| D12 | Snippet variables: `{{name}}` in the source, and `name=value` lines in the block that shows it. The server fills them in text only, after every permission check, and once: a blank inside a value stays as it is. The filled texts of one block hold at most 1 MB | Text never becomes markup, so a value cannot inject anything |
 | D13 | A synced block is `synced_block`, the same path as `show_excerpt`, so every level is checked, loops stop, and "used by" lists it. The source link says Edit only if the reader may edit | One rule for reuse |
 | D14 | Settings open in a panel at the side, which leaves the page in view | BLK-001 and BLK-002 |
 | D15 | The letter bar filters in the browser. Index and labels list already load at most 500 rows | BLK-021 and BLK-033 |
