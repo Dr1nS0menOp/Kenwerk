@@ -1903,7 +1903,7 @@ mutate "get_page does not say what its Markdown leaves out" internal/mcp/catalog
 mutate "code in the language of a live block becomes one" internal/document/live_blocks.go \
   's.replace("return Node{Type: TypeCodeBlock, Content: n.Content}", "return n")' ./internal/document -run '^TestCodeAPersonWroteDoesNotBecomeALiveBlock$'
 mutate "an assistant adds a button that starts a rule" internal/document/live_blocks.go \
-  's.replace("if given.Kind == KindRuleButton \x26\x26 !slices.Contains(r.rules, ruleOf(block)) {", "if false {")' ./internal/document -run '^TestOnlyAButtonThePageHadComesBack$'
+  's.replace("!slices.Contains(r.rules, ruleOf(block)) {", "!slices.Contains(r.rules, ruleOf(block)) \x26\x26 false {")' ./internal/document -run '^TestOnlyAButtonThePageHadComesBack$'
 mutate "a live block of a page answers without its scope" internal/blocks/on_page.go \
   's.replace("if !holds(scope) {", "if false {")' $app -run '^TestBlockAnswersStayInsideTheCredential$'
 mutate "a kind of block without a scope is answered" internal/blocks/on_page.go \
@@ -1947,7 +1947,7 @@ mutate "code typed in a cell becomes a live block" internal/document/live_blocks
 mutate "a page written by an assistant loses its live blocks" internal/mcp/markdown.go \
   's.replace("doc, untaken := document.LiveBlocksFromCode(doc, was)", "var untaken []string")' ./internal/mcp -run '^TestAPageWrittenBackKeepsItsLiveBlocks$'
 mutate "a fault in the live blocks goes without a word" internal/mcp/live_blocks.go \
-  's.replace("return \"What the live blocks show could not be read: \" + err.Error()", "return nil")' ./internal/mcp -run '^TestAFaultInTheAnswersLeavesThePageReadable$'
+  's.replace("answer[\"live_blocks\"] = \"What the live blocks show could not be read: \" + err.Error()", "_ = answer")' ./internal/mcp -run '^TestAFaultInTheAnswersLeavesThePageReadable$'
 mutate "add_comment does not say what it could not keep" internal/mcp/catalogue_pages.go \
   's.replace("withList(comment, \"warnings\", warnings)", "withList(comment, \"warnings\", warnings[:0])")' ./internal/mcp -run '^TestACommentSaysWhatCouldNotBeKept$'
 mutate "a paste does not say what it could not keep" internal/httpapi/handlers_organising.go \
