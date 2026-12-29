@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
 // TestSearchCostOnGeneratedPages measures searches and saves on KENWERK_SEARCH_COST_PAGES generated
@@ -21,21 +23,29 @@ func TestSearchCostOnGeneratedPages(t *testing.T) {
 		t.Skip("KENWERK_SEARCH_COST_PAGES is not set")
 	}
 	e := newEnv(t)
-	owner, _, viewer, space := e.team("GEN")
+	owner, editor, viewer, space := e.team("GEN")
+	root := e.user("root@example.com", identity.AllGlobalPermissions...)
 	model := owner.page(space, nil, "Model", "the model page")
+	began := time.Now()
 	generatePages(e, model, count)
+	t.Logf("%d pages written in %v", count, time.Since(began).Round(time.Second))
 	generateNames(e)
 	e.sql("ANALYZE")
-	logSearches(t, viewer)
+	t.Logf("with their files, comments, tasks and people in %v", time.Since(began).Round(time.Second))
+	logSearches(t, owner, editor, viewer)
+	logLists(t, viewer, root, space)
 	logWriting(t, e)
+	logLongTexts(t, e, viewer)
 	logIndexes(t, e)
 }
 
-func logSearches(t *testing.T, viewer *user) {
-	cost := func(path string) time.Duration {
-		return medianOf(viewer, "GET", path, nil).Round(100 * time.Microsecond)
-	}
-	for _, s := range []struct{ name, text string }{
+func timeOf(u *user, path string) time.Duration {
+	return medianOf(u, "GET", path, nil).Round(100 * time.Microsecond)
+}
+
+// logSearches takes turns between people, as one may search only so often in a minute.
+func logSearches(t *testing.T, people ...*user) {
+	for i, s := range []struct{ name, text string }{
 		{"a word on every page", "report"},
 		{"a word on a fifth", "coördinatie"},
 		{"the same, no accent", "coordinatie"},
@@ -47,15 +57,26 @@ func logSearches(t *testing.T, viewer *user) {
 		{"with NOT", "woord500 NOT coordinatie"},
 		{"Japanese", "東京"},
 	} {
-		query := url.QueryEscape(s.text)
+		query, u := url.QueryEscape(s.text), people[i%len(people)]
 		t.Logf("%-22s results %8v, newest first %8v, box %8v", s.name,
-			cost("/api/v1/search?q="+query), cost("/api/v1/search?sort=date&q="+query), cost("/api/v1/search/quick?q="+query))
+			timeOf(u, "/api/v1/search?q="+query), timeOf(u, "/api/v1/search?sort=date&q="+query), timeOf(u, "/api/v1/search/quick?q="+query))
 	}
-	for name, path := range map[string]string{
-		"comments": "/api/v1/search?kind=comment&q=coordinatie", "tasks": "/api/v1/search?kind=task&q=coordinatie", "people": "/api/v1/people?q=naam7",
-	} {
-		t.Logf("%-22s %8v", name, cost(path))
-	}
+}
+
+// logLists measures what reads names: comments and tasks by an index, the last two row by row.
+func logLists(t *testing.T, viewer, root *user, space string) {
+	t.Logf("comments %v, tasks %v, people %v", timeOf(viewer, "/api/v1/search?kind=comment&q=coordinatie"),
+		timeOf(viewer, "/api/v1/search?kind=task&q=coordinatie"), timeOf(viewer, "/api/v1/people?q=naam7"))
+	t.Logf("the filter of the page tree %v, the list of users %v", timeOf(viewer, "/api/v1/spaces/"+space+"/tree/find?q=zqxjvwkq"),
+		timeOf(root, "/api/v1/admin/users?q=zqxjvwkq"))
+}
+
+// logLongTexts measures a word that stands in the titles of 25 pages with the largest text only.
+func logLongTexts(t *testing.T, e *env, viewer *user) {
+	e.sql(`UPDATE search_documents SET title = 'Zebra', body = repeat('filler wórds and more ', 17000)
+		WHERE page_id IN (SELECT page_id FROM search_documents WHERE title LIKE 'Generated%' ORDER BY page_id LIMIT 25)`)
+	e.sql("UPDATE pages SET title = 'Zebra' WHERE id IN (SELECT page_id FROM search_documents WHERE title = 'Zebra')")
+	t.Logf("a word in the titles of 25 long pages %v", timeOf(viewer, "/api/v1/search?q=zebra"))
 }
 
 func logWriting(t *testing.T, e *env) {
@@ -65,6 +86,10 @@ func logWriting(t *testing.T, e *env) {
 			WHERE title LIKE 'Generated%' AND (body LIKE '%coördinatie%') = ($1 = 'coördinatie') ORDER BY page_id LIMIT 500)`, kind)
 		t.Logf("writing an entry with %-12s %v", kind, (time.Since(began) / 500).Round(10*time.Microsecond))
 	}
+	began := time.Now()
+	e.sql(`UPDATE search_documents SET body = body || ' “quoted”' WHERE page_id IN (SELECT page_id FROM search_documents
+		WHERE title LIKE 'Generated%' AND body NOT LIKE '%coördinatie%' ORDER BY page_id LIMIT 500)`)
+	t.Logf("writing an entry with a curly quote %v", (time.Since(began) / 500).Round(10*time.Microsecond))
 	// The largest text an entry holds is 400,000 bytes (maxBodyBytes of package search).
 	for name, body := range map[string]string{
 		"plain words": "'woord' || n || ' '", "words with accents": "'coördinatie' || n || ' '", "Japanese": "chr(19968 + n % 5000) || '東'",
@@ -105,7 +130,7 @@ func generatePages(e *env, model string, count int) {
 }
 
 // generateNames gives each generated page one file, one comment and one task, one in five with an
-// accent, and adds 5,000 people.
+// accent, and adds 20,000 people.
 func generateNames(e *env) {
 	const about = `CASE WHEN p.position::int % 5 = 0 THEN 'coördinatie ' ELSE 'planning ' END || p.position::int`
 	e.sql(`INSERT INTO attachments (id, origin_instance_id, space_id, page_id, filename, status, created_by)
@@ -120,5 +145,5 @@ func generateNames(e *env) {
 		SELECT gen_random_uuid(), p.id, p.space_id, 'finish the ' || ` + about + `, p.created_by, 0 FROM pages p WHERE p.title LIKE 'Generated %'`)
 	e.sql(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
 		SELECT gen_random_uuid(), (SELECT origin_instance_id FROM users LIMIT 1), 'member', 'active', 'cost' || n || '@example.com', 'Jörg Naam' || n
-		FROM generate_series(1, 5000) n`)
+		FROM generate_series(1, 20000) n`)
 }

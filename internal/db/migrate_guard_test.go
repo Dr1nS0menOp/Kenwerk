@@ -34,6 +34,46 @@ func TestAMigrationThatRunsTooLongIsStoppedAndRolledBack(t *testing.T) {
 	}
 }
 
+// A save that holds the second table and wants the first ends in a deadlock with a migration that takes
+// them the other way round. PostgreSQL ends the one that waited first, here the migration, which then
+// runs again once the save is through.
+func TestAMigrationInADeadlockWithASaveRunsAgain(t *testing.T) {
+	tdb := testutil.EmptyDatabase(t)
+	ctx := context.Background()
+	if _, err := tdb.Pool.Exec(ctx, "CREATE TABLE a (x int); CREATE TABLE b (x int)"); err != nil {
+		t.Fatal(err)
+	}
+	save, err := tdb.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = save.Rollback(ctx) }()
+	if _, err := save.Exec(ctx, "INSERT INTO b VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		m := []db.Migration{{Version: 1, Name: "both", Phase: db.PhaseExpand, Checksum: "x", SQL: "ALTER TABLE a ADD y int; ALTER TABLE b ADD y int;"}}
+		_, err := db.Migrate(ctx, tdb.Pool, m, db.Options{})
+		done <- err
+	}()
+	waiting := false
+	for deadline := time.Now().Add(30 * time.Second); !waiting && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if err := tdb.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'b'::regclass AND NOT granted)").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := save.Exec(ctx, "INSERT INTO a (x) VALUES (1)"); err != nil {
+		t.Fatalf("the save was ended, not the migration: %v", err)
+	}
+	if err := save.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the migration did not run again: %v", err)
+	}
+}
+
 // A migration that needs more time says so in its header, with the reason.
 func TestTheHeaderGivesAMigrationMoreTime(t *testing.T) {
 	tdb := testutil.EmptyDatabase(t)

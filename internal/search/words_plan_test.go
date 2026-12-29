@@ -5,6 +5,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -125,6 +126,34 @@ func TestTheIndexOfWordsIsAskedOnceWhateverTheStatistics(t *testing.T) {
 		found, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 		if err != nil || len(found) != 1 {
 			t.Fatalf("with statistics %s, the old page: %v %v", stats, found, err)
+		}
+	}
+}
+
+// An index on an expression serves a search only while both write that expression the same way.
+func TestTheIndexesOnExpressionsServeTheirSearches(t *testing.T) {
+	ctx := context.Background()
+	tx, err := testutil.Database(t).Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	searchTables{t: t, tx: tx}.exec("SET LOCAL enable_seqscan = off")
+	for _, c := range []struct{ index, statement, table, expression, condition string }{
+		{"comments_other_words_idx", commentsFrom, "comments c", "search_vector(search_comment_text(c.body))", " @@ 'x'::tsquery"},
+		{"page_tasks_other_words_idx", tasksFrom, "page_tasks t", "search_vector(t.text)", " @@ 'x'::tsquery"},
+		{"search_pages_folded_title_trgm_idx", containsTier.match, "search_pages w", "search_fold(w.title)", " LIKE '%report%'"},
+	} {
+		if !strings.Contains(c.statement, c.expression) {
+			t.Errorf("the search does not ask for %s", c.expression)
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN SELECT 1 FROM "+c.table+" WHERE "+c.expression+c.condition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil || !strings.Contains(strings.Join(plan, "\n"), c.index) {
+			t.Errorf("%s is not used: %v %v", c.index, plan, err)
 		}
 	}
 }
