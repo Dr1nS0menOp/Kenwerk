@@ -44,7 +44,7 @@ type tier struct {
 }
 
 // other_words holds every word of a page in all its spellings, where there are any: with and
-// without accents, and the signs of a script without spaces two by two (migration 0146). Where it
+// without accents, and the signs of a script without spaces two by two (migration 0151). Where it
 // is empty, tsv and words are all there is.
 const (
 	matchesWords = `to_tsquery('simple', @words)`

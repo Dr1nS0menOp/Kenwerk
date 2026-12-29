@@ -61,6 +61,24 @@ func TestAWordIsFoundWithAndWithoutItsAccents(t *testing.T) {
 	}
 }
 
+// A whiteboard and a shared draft are saved in ways of their own; both are found in every spelling.
+func TestAWhiteboardAndASharedDraftAreFoundWithAndWithoutAccents(t *testing.T) {
+	b := newBoardSetup(t)
+	token := b.take(b.editor)
+	b.save(b.editor, token, "coördinator 東京タワー")
+	b.release(b.editor, token)
+	c := newCollabTeam(t)
+	c.mustPublishShared(c.page, "vraag de coördinator in 東京タワー", 1, snapshotOf(aBrowser, 5))
+	for _, typed := range []string{"coordinator", "coördinator", "京タ"} {
+		if found, _ := searchFinds(b.viewer, b.id, url.QueryEscape(typed)); !found {
+			t.Errorf("%q does not find the whiteboard", typed)
+		}
+		if found, _ := searchFinds(c.reader, c.page, url.QueryEscape(typed)); !found {
+			t.Errorf("%q does not find what was published from the shared draft", typed)
+		}
+	}
+}
+
 func TestCommentsAndTasksAreFoundWithAndWithoutAccents(t *testing.T) {
 	e := newEnv(t)
 	owner, _, viewer, space := e.team("ENG")
