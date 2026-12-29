@@ -37,11 +37,10 @@ func liveAsCode(n Node, inCell bool) Node {
 	switch {
 	case n.Type == TypeDynamic:
 		return liveBlockCode(n, inCell)
-	case n.Type == TypeCodeBlock && n.Attrs["language"] == LiveBlockLanguage:
-		// Code a person wrote in this language stays code.
-		return Node{Type: TypeCodeBlock, Content: n.Content}
+	case n.Type == TypeCodeBlock:
+		return typedCode(n, inCell)
 	case inCell && looksLive(n):
-		n.Text = liveBlockInCell + n.Text[len(LiveBlockLanguage):]
+		n.Text = withSpace(n.Text)
 		return n
 	case len(n.Content) == 0:
 		return n
@@ -54,6 +53,28 @@ func liveAsCode(n Node, inCell bool) Node {
 	n.Content = content
 	return n
 }
+
+// typedCode keeps code that a person wrote as code, also in the language of live blocks. In a cell it
+// has no language, and each of its lines becomes a piece of code.
+func typedCode(n Node, inCell bool) Node {
+	if n.Attrs["language"] == LiveBlockLanguage {
+		n.Attrs = nil
+	}
+	if !inCell || len(n.Content) == 0 {
+		return n
+	}
+	lines := strings.Split(BlockText(n), "\n")
+	for i, line := range lines {
+		if typedLive.MatchString(line) {
+			lines[i] = withSpace(line)
+		}
+	}
+	n.Content = textNode(strings.Join(lines, "\n"), nil)
+	return n
+}
+
+// withSpace adds the space that tells typed code from a live block.
+func withSpace(code string) string { return liveBlockInCell + code[len(LiveBlockLanguage):] }
 
 func liveBlockCode(n Node, inCell bool) Node {
 	var b bytes.Buffer
