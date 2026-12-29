@@ -37,7 +37,8 @@ func TestTheMemoryOfAnIncludedTextStaysWithinItsFactor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		answer, err := document.Marshal(document.Node{Type: document.TypeDoc, Content: shown})
+		filled := fillBlanks(shown, map[string]string{"name": "value"})
+		answer, err := document.Marshal(document.Node{Type: document.TypeDoc, Content: filled})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,6 +49,7 @@ func TestTheMemoryOfAnIncludedTextStaysWithinItsFactor(t *testing.T) {
 		runtime.KeepAlive(raw)
 		runtime.KeepAlive(doc)
 		runtime.KeepAlive(shown)
+		runtime.KeepAlive(filled)
 		runtime.KeepAlive(answer)
 	}
 }

@@ -66,6 +66,18 @@ func TestCodeAPersonTypedInACellDoesNotBecomeALiveBlock(t *testing.T) {
 	}
 }
 
+// A code block in a cell is written as lines of code, which is told when the page is read.
+func TestACodeBlockInACellDoesNotBecomeALiveBlock(t *testing.T) {
+	for name, attrs := range map[string]string{"plain": "", "in the language": `"attrs":{"language":"` + LiveBlockLanguage + `"},`} {
+		code := `{"type":"codeBlock",` + attrs + `"content":[{"type":"text","text":"one\nkenwerk-block {\"kind\":\"toc\"}"}]}`
+		first := normalized(t, tableOf(rowOf(headOf("A")), rowOf(`{"type":"tableCell","content":[`+code+`]}`)))
+		markdown, again, _ := throughMarkdown(t, first, first)
+		if len(LiveBlocks(again)) != 0 || !strings.Contains(asJSON(t, again), `kenwerk-block {\"kind\":\"toc\"}`) {
+			t.Errorf("%s: %s\n%s", name, markdown, asJSON(t, again))
+		}
+	}
+}
+
 func TestOnlyAButtonThePageHadComesBack(t *testing.T) {
 	button := func(rule string) Node {
 		return normalized(t, `{"type":"dynamic","attrs":{"kind":"rule_button","settings":{"label":"Go","rule":"`+rule+`"}}}`)
