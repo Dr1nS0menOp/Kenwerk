@@ -230,7 +230,7 @@ func (r reader) textOf(ctx context.Context, in document.Include) ([]document.Nod
 	var raw []byte
 	source := &Row{ID: in.Page}
 	// The database measures the text, so one that does not fit never gets here.
-	err := r.s.pool.QueryRow(ctx, `SELECT CASE WHEN $2::bigint IS NULL OR octet_length(v.document::text) <= $2::bigint THEN v.document END, p.title
+	err := r.s.pool.QueryRow(ctx, `SELECT CASE WHEN octet_length(v.document::text) <= $2::bigint THEN v.document END, p.title
 		FROM pages p JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version WHERE p.id = $1`,
 		in.Page, r.left.longestDocument()).Scan(&raw, &source.Title)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -240,6 +240,7 @@ func (r reader) textOf(ctx context.Context, in document.Include) ([]document.Nod
 		return nil, nil, err
 	}
 	if raw == nil {
+		r.left.past = true
 		return messageBlock("The pages shown here hold more text than one answer reads."), source, nil
 	}
 	r.left.takeDocument(len(raw))

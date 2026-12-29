@@ -23,7 +23,6 @@ const (
 	pageRows   = 20
 	pageCost   = 40
 	pageBytes  = 256 << 10
-	pageMemory = 40 << 20
 	pageTime   = 5 * time.Second
 )
 
@@ -57,7 +56,7 @@ type PageAnswers struct {
 func (s *Service) OfPage(ctx context.Context, c identity.Caller, pageID uuid.UUID, doc document.Node, holds func(scope string) bool) (PageAnswers, error) {
 	inTime, cancel := context.WithTimeout(ctx, pageTime)
 	defer cancel()
-	left := budget{cost: pageCost, bytes: pageBytes, memory: pageMemory}
+	left := budget{cost: pageCost, bytes: pageBytes, memory: requestMemory}
 	found := document.LiveBlocks(doc)
 	answered := found[:min(len(found), pageBlocks)]
 	out := PageAnswers{Blocks: make([]OnPage, 0, len(answered)), LeftOut: len(found) - len(answered)}
@@ -105,7 +104,7 @@ func (s *Service) onPage(ctx context.Context, c identity.Caller, in Request, hol
 	}
 	left.cost -= 1 + people
 	in.left = left
-	answer, err := s.Answer(ctx, c, in)
+	answer, err := s.answer(ctx, c, in)
 	var refused *apperr.Error
 	if errors.As(err, &refused) {
 		out.NoAnswer = NoAnswerRefused

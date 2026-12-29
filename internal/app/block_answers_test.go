@@ -187,6 +187,35 @@ func TestTheTextsOfIncludedPagesAreBoundedTogether(t *testing.T) {
 	}
 }
 
+// The browser asks for one block at a time, and that block has the same limit on the pages in it.
+func TestABlockThatShowsTooMuchOfOtherPagesIsRefused(t *testing.T) {
+	const notShown = "This block could not be shown."
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, home := owner.space("ENG")
+	large, small := owner.pageOfBlocks(space, home, "Large", largeText(8)...), owner.pageOfBlocks(space, home, "Small", largeText(0)...)
+	holding := func(title, page string, times int) map[string]any {
+		var content []any
+		for range times {
+			content = append(content, liveBlock("show_excerpt", map[string]any{"page": page, "name": "intro"}))
+		}
+		return map[string]any{"page_id": home, "settings": map[string]any{"page": owner.pageOfBlocks(space, home, title, content...)}}
+	}
+	const path = "/api/v1/blocks/embedded_page"
+	if got := owner.want(200, "POST", path, holding("Two", large, 2)); strings.Count(got, "kept words") != 2 {
+		t.Errorf("two large pages: %.300s", got)
+	}
+	if got := owner.want(413, "POST", path, holding("Three", large, 3)); !strings.Contains(got, notShown) {
+		t.Errorf("three large pages: %.300s", got)
+	}
+	if got := owner.want(200, "POST", path, holding("Many", small, 199)); strings.Count(got, "kept words") != 199 {
+		t.Errorf("199 small pages: %.300s", got)
+	}
+	if got := owner.want(413, "POST", path, holding("Too many", small, 200)); !strings.Contains(got, notShown) {
+		t.Errorf("200 small pages and the one around them: %.300s", got)
+	}
+}
+
 // A page can hold more blocks than an answer names, and more people than it looks up.
 func TestBlockAnswersNameTheFirstBlocksAndPeople(t *testing.T) {
 	e := newEnv(t)

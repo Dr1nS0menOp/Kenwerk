@@ -301,7 +301,7 @@ The filter is one Go type, `blocks.Filter`, shared with the reports, so a later 
 
 | Route | Rule | What |
 |---|---|---|
-| `POST /blocks/{kind}` | authenticated | The answer of one block for this reader. List only: the module decides, through `perm_visible_pages` |
+| `POST /blocks/{kind}` | authenticated | The answer of one block for this reader. List only: the module decides, through `perm_visible_pages`. A block shows at most 200 other pages and about 2 MB of their text; past that the answer is `413 too_large` (wave FX56) |
 | `GET /block-kinds` | authenticated | Which kinds this instance has, and their limits |
 | `POST /pages/resolve` | authenticated | Titles and states for links, tags and cards. At most 500 ids |
 | `POST /attachments/lookup` | authenticated | Live facts for tiles. Unknown and hidden ids answer the same |
