@@ -23,6 +23,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - While Suggest changes is on, both wait, as restoring a version does
 - Upgrade impact: none
 
+### Added: assistants see what live blocks show (wave FX56)
+- An assistant that read a page got only the name of a report, a list of pages or another live block. It now gets the settings, and beside the text what the block shows at that moment, limited to what you may see and to the permissions of the connection. When the assistant writes the page back, the block stays live
+- New route: `GET /api/v1/pages/{id}/block-answers`, with `page:read`. Blocks with tasks, people, files, labels, comments or favourites also need the scope for those
+- Upgrade impact: none
+
 ### Fixed: Markdown keeps values in their column and says what it cannot hold (wave FX56)
 - In a table with merged cells, an assistant and an export saw values under the wrong column. Each value now stays in its own place. An export leaves the other places of a merged cell empty; an assistant sees `{merged left}` or `{merged up}` there, and the cells stay merged when it writes the page back
 - A footnote of one word or one address lost its text when Markdown was read. The text of every footnote is now kept, as a paragraph after its mark
