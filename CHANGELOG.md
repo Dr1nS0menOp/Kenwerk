@@ -4,6 +4,14 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: the audit log says what a change came through, and answers of the API say what is wrong (wave FX57)
+- The audit log of a space and that of the installation now show the app or API token beside the person, such as "through Claude". The name of a token shows to its owner and to administrators; others read that it was a token. Changes in the background and planned publishes name it too. The CSV export has a new last column, `via`
+- Publishing or saving through the API without `base_version` said that somebody else had published. It now says that `base_version` is missing
+- The answer after placing or changing a comment now holds what you may do with it, its replies and its reactions, as the list of comments does
+- The preview of giving access to all members or all guests always said that it reaches one person. It now counts them. Accounts that are disabled or past their end date no longer count, in a group too
+- A request the server cannot read now says which field is wrong and what belongs there, or where the JSON goes wrong
+- Upgrade impact: a migration adds an empty column to two tables. Entries that are in the log already stay as they are; those made through an app or token show it, except for background work from before the upgrade. For users of the API: saving a draft without `base_version` on a page that has a version is now refused (`400 base_version_missing`), a request body past its limit is `413 too_large` on every route instead of `400` on some, a console setting with JSON that does not parse is `400 bad_request`, and a preview of access for an unknown kind of subject is refused
+
 ### Changed: blanks in included text are filled once (wave FX58)
 - A value for a blank such as `{{name}}` in a block that shows text from another page is put in as it is: a blank inside a value is no longer filled as well. One block fills at most 1 MB of text; blanks past that stay as they are
 - Upgrade impact: none, unless a value of yours names another blank
