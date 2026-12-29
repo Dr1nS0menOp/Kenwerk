@@ -3,11 +3,14 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/search"
@@ -194,6 +197,142 @@ func TestQuotesAndTheSyntaxKeepTheirMeaningWithAccents(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s finds %v, want %v", typed, got, want)
+		}
+	}
+}
+
+// A page may leave out a word only the whole search leaves out, and a NOT inside a NOT may ask for it.
+func TestANotInsideANotFindsAnotherSpelling(t *testing.T) {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	owner.page(space, nil, "Budget", "plan coördinator")
+	owner.page(space, nil, "Budget too", "plan")
+	if got := fullTitles(viewer, "budget NOT (plan NOT coordinator)"); !slices.Equal(got, []string{"Budget"}) {
+		t.Errorf("found %v", got)
+	}
+}
+
+func TestPagesOfResultsCrossFromTheTypedToAnotherSpelling(t *testing.T) {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	var want []string
+	for _, word := range []string{"coordinator", "coördinator"} {
+		for n := 3; n > 0; n-- {
+			want = append(want, fmt.Sprintf("%s %d", word, n))
+		}
+	}
+	for _, title := range slices.Backward(want) {
+		owner.page(space, nil, title, "x")
+	}
+	var got []string
+	for offset := 0; offset < 8; offset += 2 {
+		total, _, rows := searchAnswer(viewer, fmt.Sprintf("q=coordinator&limit=2&offset=%d", offset))
+		if total != 6 {
+			t.Errorf("from %d: %v in all", offset, total)
+		}
+		for _, row := range rows {
+			got = append(got, row["title"].(string))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("page after page: %v, want %v", got, want)
+	}
+}
+
+func TestATokenLimitedToSpacesFindsAnotherSpellingInsideThemOnly(t *testing.T) {
+	e := newEnv(t)
+	w := e.twoSpaces()
+	inside := w.owner.page(w.inside, nil, "Inside", "de coördinator van 東京タワー")
+	outside := w.owner.page(w.outside, nil, "Outside", "de coördinator van 東京タワー")
+	limited := w.owner.ok("POST", "/api/v1/me/tokens", map[string]any{"name": "one space", "scopes": []string{"read"}, "spaces": []string{w.inside}})["secret"].(string)
+	for _, typed := range []string{"coordinator", "京タ", "coordinator NOT plan"} {
+		for _, path := range []string{"/api/v1/search?q=", "/api/v1/search?sort=date&q=", "/api/v1/search/quick?q="} {
+			_, found := e.bearer("GET", path+url.QueryEscape(typed), limited, "")
+			if !strings.Contains(found, inside) || strings.Contains(found, outside) {
+				t.Errorf("%s%s: %s", path, typed, found)
+			}
+		}
+	}
+}
+
+// ruleFinds says whether the query of a rule finds a page, asked about that page and in a sweep.
+func ruleFinds(e *env, u *user, query, page string) (matches, sweeps bool) {
+	e.t.Helper()
+	id := uuid.MustParse(page)
+	matches, err := e.matches(u.id, search.MatchQuery{Text: query, PageID: id})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	swept, err := e.app.Search().SweepBatch(context.Background(), uuid.MustParse(u.id), search.SweepQuery{Text: query, Limit: 100})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return matches, slices.Contains(swept, id)
+}
+
+func TestTheQueryOfARuleFindsAnotherSpelling(t *testing.T) {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	accented := owner.page(space, nil, "Accented", "plan van de coördinator in 東京タワー")
+	plain := owner.page(space, nil, "Plain", "plan of the coordinator")
+	hidden := owner.page(space, nil, "Hidden", "plan van de coördinator")
+	owner.restrict(hidden, "view", owner.id)
+	for query, want := range map[string][2]bool{
+		"coordinator": {true, true}, "coördinator": {true, true}, `"coordinator"`: {false, true}, `"coördinator"`: {true, false},
+		"京タ": {true, false}, "plan NOT coordinator": {false, false}, `plan NOT "coordinator"`: {true, false},
+	} {
+		for i, page := range []string{accented, plain, hidden} {
+			expect := i < 2 && want[min(i, 1)]
+			if matches, sweeps := ruleFinds(e, viewer, query, page); matches != expect || sweeps != expect {
+				t.Errorf("%s on page %d: matches %v, sweeps %v, want %v", query, i, matches, sweeps, expect)
+			}
+		}
+	}
+}
+
+// A page has places for 16,383 words, and in Korean each sign takes one. Past that the words as
+// written still say what stands next to each other.
+func TestALongTextWithoutSpacesIsFoundToItsEnd(t *testing.T) {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	page := owner.page(space, nil, "Long", strings.Repeat("가나다라 ", 4200)+"대학교에서 the annual report coördinator")
+	for _, typed := range []string{"대학교", `"annual report"`, "coordinator", `"annual report" OR nothing`} {
+		query := url.QueryEscape(typed)
+		for _, sort := range []string{"", "&sort=date"} {
+			if found, _ := searchFinds(viewer, page, query+sort); !found {
+				t.Errorf("%s%s does not find it", typed, sort)
+			}
+		}
+		if matches, sweeps := ruleFinds(e, viewer, typed, page); !matches || !sweeps {
+			t.Errorf("a rule with %s: matches %v, sweeps %v", typed, matches, sweeps)
+		}
+	}
+}
+
+// Typed text of any length gets an answer (ORG-032): no regular expression too large to run, and a
+// word no page can hold is found nowhere.
+func TestAVeryLongQueryGetsAnAnswer(t *testing.T) {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	page := owner.page(space, nil, "Budget", strings.Repeat("filler words ", 200))
+	longWord := strings.Repeat("𐐨", 700)
+	for name, c := range map[string]struct {
+		typed string
+		found bool
+	}{
+		"many long words":      {"budget OR " + strings.Repeat(strings.Repeat("aeioucn", 140)+" ", 20), true},
+		"many words":           {"budget OR " + strings.Repeat("(aeioucn iouaecn) OR ", 9) + "nothing", true},
+		"a long wildcard":      {"budget OR b*" + strings.Repeat("aeioucn", 140), false},
+		"a word past an index": {longWord, false},
+		"beside another":       {"budget " + longWord, false},
+		"in quotes":            {`"` + longWord + `"`, false},
+		"left out":             {"budget NOT " + longWord, true},
+	} {
+		for _, path := range []string{"/api/v1/search?q=", "/api/v1/search?sort=date&q=", "/api/v1/search/quick?q="} {
+			out := viewer.ok("GET", path+url.QueryEscape(c.typed), nil)
+			if found := strings.Contains(fmt.Sprint(out), page); found != c.found || out["timed_out"] == true {
+				t.Errorf("%s, %s: found %v, want %v, timed out %v", name, path, found, c.found, out["timed_out"])
+			}
 		}
 	}
 }

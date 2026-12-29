@@ -33,8 +33,8 @@ type SweepQuery struct {
 // sweepPages is the statement of SweepBatch: the conditions of a search by filters, with the words
 // of the query as a condition on the page's text, read in the order of the page ids. The rule that
 // counts is perm_visible_pages, as for a person searching.
-const sweepPages = `SELECT p.id FROM (SELECT $2::text) AS q(query)
-	JOIN search_documents d ON true` + searchFilters + holdsWords + `
+var sweepPages = `SELECT p.id FROM (SELECT $2::text) AS q(query)
+	JOIN search_documents d ON true` + searchFilters + holdsWords("$22") + `
 	  AND (cardinality($18::uuid[]) = 0 OR p.space_id = ANY($18))
 	  AND ($19::uuid IS NULL OR p.id > $19)
 	  AND ($20::uuid IS NULL OR p.id <= $20)
@@ -81,7 +81,7 @@ func (s *Service) SweepBatch(ctx context.Context, userID uuid.UUID, q SweepQuery
 }
 
 // sweepArgs are the arguments of sweepPages: those of a search by filters as this person, then the
-// spaces, the place and the size of the batch.
+// spaces, the place and the size of the batch, and the words as typed.
 func sweepArgs(ctx context.Context, userID uuid.UUID, q SweepQuery, parsed Parsed) []any {
 	filters := Query{MayNamePeople: q.MayNamePeople, Kinds: q.Kinds}
 	if q.SpaceID != nil {
@@ -91,5 +91,5 @@ func sweepArgs(ctx context.Context, userID uuid.UUID, q SweepQuery, parsed Parse
 	if spaces == nil {
 		spaces = []uuid.UUID{}
 	}
-	return append(filterArgs(ctx, userID, filters, parsed), spaces, q.After, q.Upto, q.Limit)
+	return append(filterArgs(ctx, userID, filters, parsed), spaces, q.After, q.Upto, q.Limit, parsed.held())
 }

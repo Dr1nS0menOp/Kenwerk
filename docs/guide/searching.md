@@ -16,7 +16,9 @@ Every word you type must appear, in any order. A title that holds a word counts 
 
 Accents do not matter: `coordinator` also finds coördinator, and `Straße` also finds Strasse. Pages with the word as you typed it come first. Put a word in quotes to find it with exactly the accents you typed.
 
-In Chinese, Japanese, Korean and Thai, a word is also found in the middle of a sentence. Search looks for the signs in the order you typed them and does not know where a word begins, so it can also find them as part of another word.
+In Chinese, Japanese, Korean and Thai, a word is also found in the middle of a sentence. Search looks for the signs in the order you typed them and does not know where a word begins, so it can also find them as part of another word. In a very long page of such text, past about 16,000 signs, search no longer knows which signs stand next to each other. It can then miss a word of three signs or more that stands inside a sentence there, and `NOT` with such a word, or with words in quotes, can leave the page in the results.
+
+A search reads the first 20 words, and the first 1,000 characters of what you type.
 
 `AND`, `OR` and `NOT` are written in capitals. Signs between letters split a word, so `foo:bar` looks for foo and bar.
 
