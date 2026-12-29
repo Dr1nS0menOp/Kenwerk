@@ -79,20 +79,26 @@ func (s Sought) is(written string) bool {
 		if r.unspaced {
 			continue
 		}
-		have, asked := Normal(written), []string{r.text}
-		if !s.Ask.AsTyped {
-			have, asked[0] = Fold(written), Fold(r.text)
-			if s.Ask.Forms != nil && len(runs) == 1 {
-				asked = s.Ask.Forms(asked[0])
-			}
-		}
-		for _, form := range asked {
-			if have == form || (s.Ask.Prefix && i == len(runs)-1 && strings.HasPrefix(have, form)) {
-				return true
-			}
+		have, asked := s.compared(written, r.text, len(runs) == 1)
+		mayGoOn := s.Ask.Prefix && i == len(runs)-1
+		if slices.Contains(asked, have) || (mayGoOn && slices.ContainsFunc(asked, func(form string) bool { return strings.HasPrefix(have, form) })) {
+			return true
 		}
 	}
 	return false
+}
+
+// compared is a written word, and what the sought one may be, both in the spelling to compare them
+// in. The forms are those of a whole word, so they need the sought text to be one.
+func (s Sought) compared(written, sought string, whole bool) (have string, asked []string) {
+	if !s.Ask.AsTyped {
+		have, asked = Fold(written), []string{Fold(sought)}
+		if s.Ask.Forms != nil && whole {
+			asked = s.Ask.Forms(asked[0])
+		}
+		return have, asked
+	}
+	return Normal(written), []string{sought}
 }
 
 // inSigns marks the sought runs inside a run of signs without spaces.

@@ -91,11 +91,6 @@ func TestNamesAreFoundWithAndWithoutAccents(t *testing.T) {
 	e.rename(joerg, "Jörg Müller")
 	e.rename(zoe, "Zoe Strasser")
 	root.ok("POST", "/api/v1/admin/groups", map[string]any{"name": "Coördinatie"})
-	space, _ := root.space("PPL")
-	page := root.page(space, nil, "Mentions", "x")
-	root.publish(page, "Mentions", 1, map[string]any{"type": "doc", "content": []any{
-		map[string]any{"type": "paragraph", "content": []any{mention(joerg.id, "Jörg")}}}})
-
 	for typed, want := range map[string][]string{
 		"jorg":     {"Jörg Müller"},
 		"muller j": {"Jörg Müller"},
@@ -116,6 +111,17 @@ func TestNamesAreFoundWithAndWithoutAccents(t *testing.T) {
 	if out := root.want(200, "GET", "/api/v1/admin/users?q=muller", nil); !strings.Contains(out, "Jörg Müller") {
 		t.Errorf("the list of users: %s", out)
 	}
+}
+
+func TestAPageIsFoundByTheNamesOnItWithoutTheirAccents(t *testing.T) {
+	e := newEnv(t)
+	root := e.user("root@example.com", identity.AllGlobalPermissions...)
+	joerg := e.user("jm@example.com", identity.PermUseProduct)
+	e.rename(joerg, "Jörg Müller")
+	space, _ := root.space("PPL")
+	page := root.page(space, nil, "Mentions", "x")
+	root.publish(page, "Mentions", 1, map[string]any{"type": "doc", "content": []any{
+		map[string]any{"type": "paragraph", "content": []any{mention(joerg.id, "Jörg")}}}})
 	if found, _ := searchFinds(root, page, "muller"); !found {
 		t.Error("a page is not found by the name it mentions")
 	}
@@ -149,6 +155,17 @@ func TestAWordAsTypedStandsBeforeTheSameWordWithOtherAccents(t *testing.T) {
 	}
 	if _, _, rows := searchAnswer(viewer, "q=coordinator&sort=date"); len(rows) != 4 || rows[0]["title"] != "Second text" {
 		t.Errorf("by date: %v", rows)
+	}
+}
+
+func TestATitleInAnotherSpellingIsFoundBesideTheWordAsTypedInTheText(t *testing.T) {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	owner.page(space, nil, "De coördinator", "ask the coordinator")
+	for _, typed := range []string{"coordinator", "coördinator"} {
+		if got := fullTitles(viewer, typed); !slices.Equal(got, []string{"De coördinator"}) {
+			t.Errorf("%q finds %v", typed, got)
+		}
 	}
 }
 
@@ -267,6 +284,49 @@ func TestAPartOfATitleAndATypoAreFoundWithoutAccents(t *testing.T) {
 	}
 }
 
+// sentencePages are pages that hold one sentence, each in a place of its own.
+type sentencePages struct {
+	viewer *user
+	file   string
+	// text is the page with the sentence in its text; places has that one and the others.
+	text   string
+	places map[string]string
+}
+
+func pagesWithSentence(t *testing.T, sentence string) sentencePages {
+	e := newEnv(t)
+	owner, _, viewer, space := e.team("ENG")
+	pages := sentencePages{viewer: viewer, file: sentence + ".txt", text: owner.page(space, nil, "Notes", "x "+sentence)}
+	onFile := owner.page(space, nil, "Files", "x")
+	owner.file(onFile, pages.file, "x")
+	tasked := owner.page(space, nil, "Task", "x")
+	owner.publish(tasked, "Task", 1, taskDoc(map[string]any{"checked": false}, sentence))
+	owner.comment(tasked, sentence)
+	pages.places = map[string]string{"title": owner.page(space, nil, sentence, "x"), "text": pages.text, "file name": onFile, "task": tasked}
+	return pages
+}
+
+func (p sentencePages) checkFound(t *testing.T, typed string) {
+	t.Helper()
+	query := url.QueryEscape(typed)
+	for place, page := range p.places {
+		if found, _ := searchFinds(p.viewer, page, query); !found {
+			t.Errorf("%s does not find the %s", typed, place)
+		}
+	}
+	if found, _ := searchFinds(p.viewer, p.text, url.QueryEscape(`"`+typed+`"`)); !found {
+		t.Errorf("%s in quotes does not find the text", typed)
+	}
+	if got := quickFiles(p.viewer, typed); !has(got, p.file) {
+		t.Errorf("%s does not find the file in the box: %v", typed, got)
+	}
+	for _, kind := range []string{"task", "comment", "page"} {
+		if out := snippetsOf(p.viewer, "kind="+kind+"&q="+query); !strings.Contains(out, "[[["+typed) {
+			t.Errorf("%s is not marked in a %s: %s", typed, kind, out)
+		}
+	}
+}
+
 // Text without spaces between words: a word in the middle of a sentence is found, marked, and
 // never taken for the same signs further apart (spec 080, FX55).
 func TestAWordInsideASentenceWithoutSpacesIsFound(t *testing.T) {
@@ -274,6 +334,7 @@ func TestAWordInsideASentenceWithoutSpacesIsFound(t *testing.T) {
 		language, sentence string
 		finds, not         []string
 	}{
+		{"Latin letters in Japanese", "明日はCRMを使います。", []string{"CRM"}, []string{"CRN"}},
 		{"Japanese", "明日は東京タワーに行きました。", []string{"東京", "タワー", "東京タワー", "京", "行きました", "明日は東京タワーに行きました"}, []string{"東タワ", "京都", "行東"}},
 		{"Chinese", "我们在北京大学学习。", []string{"北京", "大学", "北京大学", "学"}, []string{"京北", "北大", "大京"}},
 		{"Korean", "저는 서울대학교에서 공부합니다", []string{"서울", "대학교", "서울대학교"}, []string{"울서", "서대"}},
@@ -281,36 +342,12 @@ func TestAWordInsideASentenceWithoutSpacesIsFound(t *testing.T) {
 	} {
 		t.Run(text.language, func(t *testing.T) {
 			// A world for each language: one person may search only so often in a minute.
-			e := newEnv(t)
-			owner, _, viewer, space := e.team("ENG")
-			inTitle := owner.page(space, nil, text.sentence, "x")
-			inText := owner.page(space, nil, "Notes", "x "+text.sentence)
-			onFile := owner.page(space, nil, "Files", "x")
-			owner.file(onFile, text.sentence+".txt", "x")
-			tasked := owner.page(space, nil, "Task", "x")
-			owner.publish(tasked, "Task", 1, taskDoc(map[string]any{"checked": false}, text.sentence))
-			owner.comment(tasked, text.sentence)
+			pages := pagesWithSentence(t, text.sentence)
 			for _, typed := range text.finds {
-				query := url.QueryEscape(typed)
-				for place, page := range map[string]string{"title": inTitle, "text": inText, "file name": onFile, "task": tasked} {
-					if found, _ := searchFinds(viewer, page, query); !found {
-						t.Errorf("%s does not find the %s", typed, place)
-					}
-				}
-				if found, _ := searchFinds(viewer, inText, url.QueryEscape(`"`+typed+`"`)); !found {
-					t.Errorf("%s in quotes does not find the text", typed)
-				}
-				if got := quickFiles(viewer, typed); !has(got, text.sentence+".txt") {
-					t.Errorf("%s does not find the file in the box: %v", typed, got)
-				}
-				for _, kind := range []string{"task", "comment", "page"} {
-					if out := snippetsOf(viewer, "kind="+kind+"&q="+query); !strings.Contains(out, "[[["+typed) {
-						t.Errorf("%s is not marked in a %s: %s", typed, kind, out)
-					}
-				}
+				pages.checkFound(t, typed)
 			}
 			for _, typed := range text.not {
-				if found, _ := searchFinds(viewer, inText, url.QueryEscape(typed)); found {
+				if found, _ := searchFinds(pages.viewer, pages.text, url.QueryEscape(typed)); found {
 					t.Errorf("%s finds a text that does not hold it", typed)
 				}
 			}

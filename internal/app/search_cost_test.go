@@ -24,6 +24,17 @@ func TestSearchCostOnGeneratedPages(t *testing.T) {
 	owner, _, viewer, space := e.team("GEN")
 	model := owner.page(space, nil, "Model", "the model page")
 	generatePages(e, model, count)
+	generateNames(e)
+	e.sql("ANALYZE")
+	logSearches(t, viewer)
+	logWriting(t, e)
+	logIndexes(t, e)
+}
+
+func logSearches(t *testing.T, viewer *user) {
+	cost := func(path string) time.Duration {
+		return medianOf(viewer, "GET", path, nil).Round(100 * time.Microsecond)
+	}
 	for _, s := range []struct{ name, text string }{
 		{"a word on every page", "report"},
 		{"a word on a fifth", "coördinatie"},
@@ -38,21 +49,34 @@ func TestSearchCostOnGeneratedPages(t *testing.T) {
 	} {
 		query := url.QueryEscape(s.text)
 		t.Logf("%-22s results %8v, newest first %8v, box %8v", s.name,
-			medianOf(viewer, "GET", "/api/v1/search?q="+query, nil).Round(100*time.Microsecond),
-			medianOf(viewer, "GET", "/api/v1/search?sort=date&q="+query, nil).Round(100*time.Microsecond),
-			medianOf(viewer, "GET", "/api/v1/search/quick?q="+query, nil).Round(100*time.Microsecond))
+			cost("/api/v1/search?q="+query), cost("/api/v1/search?sort=date&q="+query), cost("/api/v1/search/quick?q="+query))
 	}
+	for name, path := range map[string]string{
+		"comments": "/api/v1/search?kind=comment&q=coordinatie", "tasks": "/api/v1/search?kind=task&q=coordinatie", "people": "/api/v1/people?q=naam7",
+	} {
+		t.Logf("%-22s %8v", name, cost(path))
+	}
+}
+
+func logWriting(t *testing.T, e *env) {
 	for _, kind := range []string{"woord", "coördinatie"} {
 		began := time.Now()
 		e.sql(`UPDATE search_documents SET title = title || ' ' WHERE page_id IN (SELECT page_id FROM search_documents
 			WHERE title LIKE 'Generated%' AND (body LIKE '%coördinatie%') = ($1 = 'coördinatie') ORDER BY page_id LIMIT 500)`, kind)
 		t.Logf("writing an entry with %-12s %v", kind, (time.Since(began) / 500).Round(10*time.Microsecond))
 	}
-	for name, path := range map[string]string{
-		"comments": "/api/v1/search?kind=comment&q=coordinatie", "tasks": "/api/v1/search?kind=task&q=coordinatie", "people": "/api/v1/people?q=naam7",
+	// The largest text an entry holds is 400,000 bytes (maxBodyBytes of package search).
+	for name, body := range map[string]string{
+		"plain words": "'woord' || n || ' '", "words with accents": "'coördinatie' || n || ' '", "Japanese": "chr(19968 + n % 5000) || '東'",
 	} {
-		t.Logf("%-22s %8v", name, medianOf(viewer, "GET", path, nil).Round(100*time.Microsecond))
+		began := time.Now()
+		e.sql(`UPDATE search_documents SET body = (SELECT left(string_agg(` + body + `, ''), 390000) FROM generate_series(1, 60000) n)
+			WHERE page_id = (SELECT min(page_id::text)::uuid FROM search_documents WHERE title LIKE 'Generated%')`)
+		t.Logf("writing the largest entry, %-20s %v", name, time.Since(began).Round(time.Millisecond))
 	}
+}
+
+func logIndexes(t *testing.T, e *env) {
 	for _, index := range strings.Fields(e.scalar(`SELECT COALESCE(string_agg(c.relname, ' ' ORDER BY c.relname), '') FROM pg_class c
 		WHERE c.relkind = 'i' AND c.relname ~ '(_words_idx|_trgm_idx|tsv_idx)$'`)) {
 		began := time.Now()
@@ -78,7 +102,11 @@ func generatePages(e *env, model string, count int) {
 			|| CASE WHEN p.position::int % 50 = 0 THEN '明日は東京タワーに行きました。会議の資料を確認してください。' ELSE '' END
 			|| (SELECT string_agg('woord' || (20000 * power(random(), 3))::int, ' ') FROM generate_series(1, 300) i WHERE p.id IS NOT NULL)
 		FROM pages p WHERE p.title LIKE 'Generated %'`)
-	// One file, one comment and one task for each page, one in five with an accent, and 5,000 people.
+}
+
+// generateNames gives each generated page one file, one comment and one task, one in five with an
+// accent, and adds 5,000 people.
+func generateNames(e *env) {
 	const about = `CASE WHEN p.position::int % 5 = 0 THEN 'coördinatie ' ELSE 'planning ' END || p.position::int`
 	e.sql(`INSERT INTO attachments (id, origin_instance_id, space_id, page_id, filename, status, created_by)
 		SELECT gen_random_uuid(), p.origin_instance_id, p.space_id, p.id, ` + about + ` || '.txt', 'active', p.created_by
@@ -93,5 +121,4 @@ func generatePages(e *env, model string, count int) {
 	e.sql(`INSERT INTO users (id, origin_instance_id, type, status, email, display_name)
 		SELECT gen_random_uuid(), (SELECT origin_instance_id FROM users LIMIT 1), 'member', 'active', 'cost' || n || '@example.com', 'Jörg Naam' || n
 		FROM generate_series(1, 5000) n`)
-	e.sql("ANALYZE")
 }
