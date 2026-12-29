@@ -121,3 +121,27 @@ func TestAListInACellIsNamedWhenItIsReadAndWhenItIsLost(t *testing.T) {
 		t.Errorf("warnings: %s", lost)
 	}
 }
+
+// A text that cannot be read would become one block of code over the page, or an empty new page.
+func TestAPageTextPastALimitIsRefusedBeforeAnythingIsSent(t *testing.T) {
+	table := strings.Repeat("a|", 999) + "a\n" + strings.Repeat("-|", 999) + "-\n" + strings.Repeat("a\n", 99)
+	for limit, markdown := range map[string]string{
+		"100000 cells": table,
+		"100 levels":   strings.Repeat(">", 101) + " a",
+		"16384":        strings.Repeat("[", 16385),
+		"512 kB":       strings.Repeat("x", maxMarkdownIn+1),
+	} {
+		for tool, arguments := range map[string]map[string]any{
+			"update_page": {"page_id": pageID1, "base_version": 3, "markdown": markdown},
+			"create_page": {"space_id": pageID1, "title": "New", "markdown": markdown},
+		} {
+			api := &fakeAPI{answer: aRichPage}
+			if text, failed := callTool(t, connect(t, api, everyScope), tool, arguments); !failed || !strings.Contains(text, limit) {
+				t.Errorf("%s past %s: %.300s", tool, limit, text)
+			}
+			if sent := api.requests(); len(sent) != 0 {
+				t.Errorf("%s past %s sent %d requests, the first %s %s", tool, limit, len(sent), sent[0].Method, sent[0].Path)
+			}
+		}
+	}
+}

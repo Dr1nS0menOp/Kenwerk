@@ -407,6 +407,23 @@ func TestAnAssistantWritesPagesThroughMCPAndTheAuditNamesItsToken(t *testing.T) 
 	}
 }
 
+// A text that cannot be read as Markdown changes nothing: the page and its version stay as they were.
+func TestATextPastALimitLeavesThePageOfAnAssistantAsItWas(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("owner@example.com", identity.PermUseProduct, identity.PermCreateSpace)
+	space, home := owner.space("LIM")
+	page := owner.page(space, home, "Notes", "words that stay")
+	scopes := []string{"content:read", "content:write"}
+	c := e.mcpClient(assistantToken(owner, scopes, ""), scopes)
+	before := mustJSON(t, owner.ok("GET", "/api/v1/pages/"+page, nil))
+	if text, failed := c.call("update_page", map[string]any{"page_id": page, "base_version": 1, "markdown": strings.Repeat(">", 101) + " a"}); !failed || !strings.Contains(text, "100 levels") {
+		t.Errorf("update_page took it: %s", text)
+	}
+	if after := mustJSON(t, owner.ok("GET", "/api/v1/pages/"+page, nil)); after != before {
+		t.Errorf("the page changed\nbefore: %s\nafter:  %s", before, after)
+	}
+}
+
 // madeThroughMCP makes an item with create_page and returns its id; a refusal fails the test.
 func (c *mcpClient) madeThroughMCP(t *testing.T, arguments map[string]any) string {
 	t.Helper()
