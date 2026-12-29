@@ -1861,7 +1861,7 @@ mutate "a file in a cell also stays as words" internal/document/markdown.go \
 mutate "a file loses its name to its address" internal/document/markdown.go \
   's.replace("said != \"\" \x26\x26 strings.Contains(name, id.String())", "false")' ./internal/document -run '^TestFilesAndImagesInACellKeepTheirPlaceEveryRound$'
 mutate "a list in a cell goes without a word" internal/document/markdown_losses.go \
-  's.replace("oneIf(!live \x26\x26 slices.Contains(plainInCell, block.Type))", "0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
+  's.replace("oneIf(!live \x26\x26 slices", "oneIf(false \x26\x26 !live \x26\x26 slices")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
 mutate "two paragraphs of a cell become one without a word" internal/document/markdown_losses.go \
   's.replace("lost += oneIf(text)", "lost += oneIf(text \x26\x26 false)")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
 mutate "merges over the limit are not named" internal/document/markdown_losses.go \
