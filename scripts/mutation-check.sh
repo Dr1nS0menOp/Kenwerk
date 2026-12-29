@@ -1857,7 +1857,7 @@ mutate "a file loses its name to its address" internal/document/markdown.go \
 mutate "a list in a cell goes without a word" internal/document/markdown_losses.go \
   's.replace("oneIf(slices.Contains(plainInCell, block.Type))", "0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
 mutate "two paragraphs of a cell become one without a word" internal/document/markdown_losses.go \
-  's.replace("lost += oneIf(text)", "lost += 0")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
+  's.replace("lost += oneIf(text)", "lost += oneIf(text \x26\x26 false)")' ./internal/document -run '^TestEveryBlockOfACellIsKeptOrReported$'
 mutate "merges over the limit are not named" internal/document/markdown_losses.go \
   's.replace("n := mergesLeftOut(doc); n > 0", "n := mergesLeftOut(doc); n < 0")' ./internal/document -run '^TestMergesOverTheLimitAreNamedAndLeaveNoText$'
 mutate "an unknown entity is read by its first letters" internal/document/markdown.go \
