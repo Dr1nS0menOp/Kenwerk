@@ -223,6 +223,7 @@ func (s *Service) confluencePlanner(ctx context.Context, src confluenceSource, t
 	}
 	p := newPlanner(src.x, targets, people, groups, importer, s.instanceID, values.MaxUploadBytes())
 	p.names, p.jiraSites = m.Names, m.JiraSites
+	p.blocked = values.BlockedFileTypes
 	return p, nil
 }
 
@@ -350,8 +351,11 @@ func noteTree(result *ImportResult, depths map[uuid.UUID]int, plan cfPagePlan) {
 }
 
 // authorsOf counts the people who made pages, versions, comments or files.
-func authorsOf(x *cfIndex) int {
-	seen := map[string]bool{}
+func authorsOf(x *cfIndex) int { return authorsWith(x, map[string]bool{}) }
+
+// authorsWith is authorsOf with the accounts in seen as well, which it adds the others to: those
+// that a write of a site found beyond its index.
+func authorsWith(x *cfIndex, seen map[string]bool) int {
 	for _, it := range x.items {
 		for _, key := range []string{it.creator, it.modifier} {
 			if key != "" {
@@ -383,6 +387,7 @@ func finishReport(result *ImportResult, report *ConfluenceReport, p *cfPlanner, 
 	}
 	warn(p.counts.missingFiles, "%d files are not in the export, and stay out.")
 	warn(p.counts.largeFiles, "%d files are larger than the upload limit, and stay out.")
+	warn(p.counts.blockedFiles, blockedFilesWarning)
 	warn(p.counts.droppedVersions, "%d old versions of pages with a very long history stay out.")
 	warn(p.counts.badLabels, "%d labels have characters a label cannot have here, and stay out.")
 	warn(p.counts.unmatched, "%d restrictions name someone who is not here: those pages are closed to you instead.")
@@ -458,11 +463,28 @@ var errNotOwned = errors.New("exchange: another job has the import now")
 
 func (s *Service) writeConfluence(ctx context.Context, j jobs.Job, run *ImportRun, result *ImportResult, started time.Time) error {
 	result.Kind = KindConfluence
+	// The report of the read of a site stays on the run while it is written: a write that stops takes a
+	// new token from it, and shows it (spec 125, D50).
+	if run.Source == SourceSite {
+		// Without who the accounts are: the result is stored on the job as well, which may not hold
+		// them (spec 119, D21).
+		if read := run.Report.Confluence; read != nil {
+			kept := *read
+			kept.forgetWho()
+			result.Confluence = &kept
+		}
+	}
 	c := callerOf(run.createdBy, j)
 	src, err := s.readConfluenceSource(ctx, *run)
 	defer src.done()
 	if err != nil {
 		return err
+	}
+	// Before the space is made: a write that may not go on, for lack of a token or of the role, leaves
+	// nothing behind.
+	site, err := s.mayMakeSpace(ctx, j, *run, src.x)
+	if err != nil {
+		return siteWriteFailure(err)
 	}
 	p, spaceID, err := s.prepareConfluence(ctx, j, run, src)
 	if err != nil {
@@ -474,16 +496,53 @@ func (s *Service) writeConfluence(ctx context.Context, j jobs.Job, run *ImportRu
 	}
 	report := newConfluenceReport(src.x)
 	result.Total = len(src.x.pages)
-	w := confluenceWriter{s: s, c: c, job: j, run: run, spaceID: spaceID, budget: src.budget, result: result, lastSaved: time.Now()}
+	w := confluenceWriter{s: s, c: c, job: j, run: run, spaceID: spaceID, budget: src.budget, result: result, lastSaved: time.Now(), authors: map[string]bool{}, site: site}
 	if err := w.pages(ctx, cfWork{planner: p, done: done, report: report, started: started}); err != nil {
-		return err
+		return siteWriteFailure(err)
 	}
-	report.Authors = authorsOf(src.x)
+	report.Authors = authorsWith(src.x, w.authors)
 	result.Warnings = []string{}
 	finishReport(result, report, p, src.x)
 	// The run holds the counts of the people, never who they are (D21).
 	report.forgetWho()
 	return w.finish(ctx, p)
+}
+
+// mayMakeSpace refuses a job of an import from Confluence whose person is no administrator any more.
+// For a run of a site it also opens the connection that the write uses, which stands for the same check
+// and for the token; it returns nil for a backup.
+func (s *Service) mayMakeSpace(ctx context.Context, j jobs.Job, run ImportRun, x *cfIndex) (*siteWrite, error) {
+	if run.Source != SourceSite {
+		administers, err := s.administers(ctx, identity.Caller{UserID: run.createdBy})
+		if err != nil {
+			return nil, err
+		}
+		if !administers {
+			return nil, apperr.Invalid(creatorGoneWriteReason)
+		}
+		return nil, nil
+	}
+	site, err := s.openSiteWrite(ctx, j, run, x)
+	if err != nil {
+		return nil, err
+	}
+	x.site.Written = true
+	// D20: what stays behind is counted.
+	if !site.olderFiles {
+		x.oldFiles = olderVersionsOfFiles(x)
+	}
+	return site, nil
+}
+
+// olderVersionsOfFiles counts the versions that the files of an index had before their current one.
+func olderVersionsOfFiles(x *cfIndex) int {
+	n := 0
+	for _, files := range x.files {
+		for _, f := range files {
+			n += max(f.version-1, 0)
+		}
+	}
+	return n
 }
 
 // prepareConfluence makes the space, or finds it again for a run that goes on, and the planner.
@@ -497,13 +556,18 @@ func (s *Service) prepareConfluence(ctx context.Context, j jobs.Job, run *Import
 		return nil, uuid.Nil, err
 	}
 	p, err := s.confluencePlanner(ctx, src, targets, m, run.createdBy)
-	return p, spaceID, err
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	p.archivedAt = run.CreatedAt
+	return p, spaceID, nil
 }
 
 // cfWork is what the pages of one job are written with.
 type cfWork struct {
 	planner *cfPlanner
-	done    map[uuid.UUID]bool
+	// done are the pages written already, each with its tally if it was written from a site.
+	done    map[uuid.UUID]*pageTally
 	report  *ConfluenceReport
 	started time.Time
 }
@@ -516,14 +580,10 @@ func (w *confluenceWriter) pages(ctx context.Context, work cfWork) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		plan, err := work.planner.plan(it)
-		if err != nil {
-			return err
-		}
-		// A page written by an earlier job still counts, so the report of a run that went on is
-		// the same as that of a run in one go.
-		if work.done[plan.page.ID] {
-			countPlan(w.result, work.report, plan, it)
+		if tally, done := work.done[work.planner.target(cfPage, it.id)]; done {
+			if err := w.countDone(work, it, tally); err != nil {
+				return err
+			}
 			w.result.Done++
 			continue
 		}
@@ -531,32 +591,107 @@ func (w *confluenceWriter) pages(ctx context.Context, work cfWork) error {
 		if written > 0 && time.Since(work.started) > w.s.handOverAfter {
 			return w.handOver(ctx)
 		}
-		if err := w.page(ctx, plan); err != nil {
+		if err := w.write(ctx, work, it); err != nil {
 			return fmt.Errorf("exchange: import page %d: %w", it.id, err)
 		}
 		written++
-		countPlan(w.result, work.report, plan, it)
 		w.result.Done++
 		w.saveProgress(ctx)
 	}
 	return nil
 }
 
-// pagesDone lists the pages a run has written: each is logged in the transaction of its page.
-func (s *Service) pagesDone(ctx context.Context, runID uuid.UUID) (map[uuid.UUID]bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT page_id FROM import_items WHERE run_id = $1`, runID)
+// countDone counts a page written by an earlier job, so the report of a run that went on is the same
+// as that of a run in one go. A page of a site is not planned again: what it was planned from was
+// fetched for it alone, so its tally is counted instead.
+func (w *confluenceWriter) countDone(work cfWork, it *cfItem, tally *pageTally) error {
+	if w.site != nil {
+		if tally == nil {
+			return errors.New("exchange: a page written from a site has no tally")
+		}
+		work.planner.replay(tally)
+		w.addAuthors(tally)
+		tally.count(w.result, work.report, it)
+		return nil
+	}
+	plan, err := work.planner.plan(it)
+	if err != nil {
+		return err
+	}
+	countPlan(w.result, work.report, plan, it)
+	return nil
+}
+
+func (w *confluenceWriter) addAuthors(t *pageTally) {
+	for _, account := range t.Authors {
+		w.authors[account] = true
+	}
+}
+
+// write plans one page, with what the site holds of it beyond its snapshot, and writes it.
+func (w *confluenceWriter) write(ctx context.Context, work cfWork, it *cfItem) error {
+	if w.site == nil {
+		plan, err := work.planner.plan(it)
+		if err != nil {
+			return err
+		}
+		if err := w.page(ctx, plan, nil, nil); err != nil {
+			return err
+		}
+		countPlan(w.result, work.report, plan, it)
+		return nil
+	}
+	before := totalsOf(work.planner.x.site)
+	w.site.handOverAt = work.started.Add(w.s.handOverAfter)
+	drop, err := w.site.prepare(ctx, it)
+	if errors.Is(err, errPageLater) {
+		return errors.Join(drop(), w.handOver(ctx))
+	}
+	if err != nil {
+		return errors.Join(err, drop())
+	}
+	plan, tally, err := work.planner.planSite(it, before)
+	if err != nil {
+		return errors.Join(err, drop())
+	}
+	taken := w.site.attach(work.planner, &plan)
+	sources, targets := replySources(work.planner, it)
+	if err := w.page(ctx, plan, tally, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_sources (run_id, source, target_id) SELECT $1, unnest($2::text[]), unnest($3::uuid[])
+			ON CONFLICT DO NOTHING`, w.run.ID, sources, targets); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE import_staged_files SET consumed = true WHERE run_id = $1 AND source = ANY($2)`, w.run.ID, taken)
+		return err
+	}); err != nil {
+		return errors.Join(err, drop())
+	}
+	w.addAuthors(tally)
+	tally.count(w.result, work.report, it)
+	return drop()
+}
+
+// pagesDone lists the pages a run has written: each is logged in the transaction of its page, with
+// its tally if it was written from a site.
+func (s *Service) pagesDone(ctx context.Context, runID uuid.UUID) (map[uuid.UUID]*pageTally, error) {
+	rows, err := s.pool.Query(ctx, `SELECT page_id, tally FROM import_items WHERE run_id = $1`, runID)
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uuid.UUID]bool, len(list))
-	for _, id := range list {
-		out[id] = true
-	}
-	return out, nil
+	out := map[uuid.UUID]*pageTally{}
+	var id uuid.UUID
+	var raw []byte
+	_, err = pgx.ForEachRow(rows, []any{&id, &raw}, func() error {
+		var tally *pageTally
+		if raw != nil {
+			if err := json.Unmarshal(raw, &tally); err != nil {
+				return fmt.Errorf("exchange: read the tally of a page: %w", err)
+			}
+		}
+		out[id] = tally
+		return nil
+	})
+	return out, err
 }
 
 // confluenceSpace makes the space and gives every page, comment and file its id here, once.
@@ -689,12 +824,16 @@ type confluenceWriter struct {
 	budget    *unpackBudget
 	result    *ImportResult
 	lastSaved time.Time
+	// site is the write of a space read from a site, and nil for a backup. authors are the accounts
+	// found beyond its index.
+	site    *siteWrite
+	authors map[string]bool
 }
 
 // page writes one page with its versions, files, labels, restrictions and comments in one
 // transaction, and logs it as done in the same transaction (D8). A file that is refused, such
 // as one past the upload limit, stays out; anything else fails the page.
-func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
+func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan, tally *pageTally, more func(pgx.Tx) error) error {
 	// Before the transaction, so a yield holds no connection.
 	if err := w.s.pacer.Yield(ctx); err != nil {
 		return err
@@ -719,9 +858,7 @@ func (w *confluenceWriter) page(ctx context.Context, plan cfPagePlan) error {
 		if err := w.around(ctx, tx, plan); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO import_items (run_id, page_id, source, version) VALUES ($1, $2, $3, $4)`,
-			w.run.ID, plan.page.ID, sourceKey(cfPage, plan.source), len(plan.page.Versions))
-		return err
+		return w.logPage(ctx, tx, plan, tally, more)
 	})
 	if err != nil {
 		w.forget(ctx, stored)
@@ -812,17 +949,46 @@ func (w *confluenceWriter) forget(ctx context.Context, stored []string) {
 	}
 }
 
+// logPage does what else a page writes in its transaction, and logs it as done, with its tally if it
+// was written from a site.
+func (w *confluenceWriter) logPage(ctx context.Context, tx pgx.Tx, plan cfPagePlan, tally *pageTally, more func(pgx.Tx) error) error {
+	if more != nil {
+		if err := more(tx); err != nil {
+			return err
+		}
+	}
+	var counted []byte
+	if tally != nil {
+		var err error
+		if counted, err = json.Marshal(tally); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO import_items (run_id, page_id, source, version, tally) VALUES ($1, $2, $3, $4, $5)`,
+		w.run.ID, plan.page.ID, sourceKey(cfPage, plan.source), len(plan.page.Versions), counted)
+	return err
+}
+
 // file stores one file of a page. Its bytes count against what the archive may unpack to.
 func (w *confluenceWriter) file(ctx context.Context, tx pgx.Tx, plan cfPagePlan, f cfFilePlan) (string, error) {
+	file := attachments.ImportedFile{ID: f.id, Origin: w.s.instanceID, SpaceID: w.spaceID,
+		PageID: plan.page.ID, Filename: f.name, Author: f.author}
+	if w.site != nil {
+		// The objects are stored already, and stay staged when the page is rolled back.
+		return "", w.s.attachments.RecordImported(ctx, tx, file, f.versions)
+	}
 	rc, err := f.entry.Open()
 	if err != nil {
 		return "", apperr.Invalid("A file of this export cannot be read.")
 	}
 	defer func() { _ = rc.Close() }()
-	key, err := w.s.attachments.AddImported(ctx, tx, attachments.ImportedFile{ID: f.id, Origin: w.s.instanceID, SpaceID: w.spaceID,
-		PageID: plan.page.ID, Filename: f.name, Author: f.author}, &countedReader{r: rc, budget: w.budget})
+	key, err := w.s.attachments.AddImported(ctx, tx, file, &countedReader{r: rc, budget: w.budget})
 	if w.budget.left < 0 {
 		return key, tooMuchUnpacked()
+	}
+	// The planner leaves these out and counts them; the settings may have changed since.
+	if errors.Is(err, attachments.ErrImportBlocked) {
+		return "", nil
 	}
 	return key, err
 }
@@ -872,7 +1038,7 @@ func (w *confluenceWriter) handOver(ctx context.Context) error {
 		if _, err := lockRun(ctx, tx, w.run.ID, forWrite); err != nil {
 			return err
 		}
-		next, err := w.s.jobs.EnqueueFor(ctx, tx, JobKindImport, importPayload{RunID: w.run.ID}, w.c)
+		next, err := w.s.jobs.EnqueueFor(ctx, tx, carryOutKind(*w.run), importPayload{RunID: w.run.ID}, w.c)
 		if err != nil {
 			return err
 		}

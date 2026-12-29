@@ -46,6 +46,15 @@ const (
 	phaseDone    = "done"
 )
 
+// The kinds of restriction an item of a site carries here.
+const (
+	restrictionView = "view"
+	restrictionEdit = "edit"
+)
+
+// siteFormat numbers what a snapshot holds: a read of format 2 knows which comments are inline.
+const siteFormat = 2
+
 const (
 	// maxSiteItems is how many items of one space a read keeps.
 	maxSiteItems = 200_000
@@ -65,7 +74,9 @@ type siteBody struct {
 
 // siteComment is a comment of a page, as the list of comments gave it.
 type siteComment struct {
-	ID      int64
+	ID int64
+	// Inline says which of the two lists named it, which its replies are read by.
+	Inline  bool
 	Author  string
 	Created time.Time
 	Body    siteBody
@@ -126,6 +137,23 @@ type siteCounts struct {
 	OlderVersions int
 	// Retried and Throttled are what the pace of the read went through.
 	Retried, Throttled int
+	// ClosedUnread, ClosedNoState and ClosedOrphans count the items that come in closed because their
+	// restriction could not be read, cannot be asked for, or because an item above them could not be
+	// read (spec 125, D59 and D60).
+	ClosedUnread, ClosedNoState, ClosedOrphans int
+	// UnderArchived counts the current items below an archived one.
+	UnderArchived int
+	// What the write found (spec 125, D4): pages with a newer version than was read, and pages whose
+	// older versions, or a thread of replies, could not be read. Written says the counts are those of
+	// a write. A read leaves all four empty.
+	ChangedDuring, VersionsUnread, RepliesUnread int
+	// FilesFailed counts the files that could not be downloaded, FileVersionsUnread the older
+	// versions of files that could not.
+	FilesFailed, FileVersionsUnread int
+	// FilesBlocked counts the files the blocked file types keep out, OverLimit the versions, replies
+	// and file versions past what one page takes.
+	FilesBlocked, OverLimit int
+	Written                 bool
 }
 
 func newSiteCounts() siteCounts {
@@ -134,12 +162,14 @@ func newSiteCounts() siteCounts {
 
 // ofPages is a copy of the counts that the details of a page add to.
 func (c *siteCounts) ofPages() siteCounts {
-	return siteCounts{NotVisible: maps.Clone(c.NotVisible), Unusable: maps.Clone(c.Unusable), OtherLabels: c.OtherLabels}
+	return siteCounts{NotVisible: maps.Clone(c.NotVisible), Unusable: maps.Clone(c.Unusable), OtherLabels: c.OtherLabels,
+		ClosedUnread: c.ClosedUnread, ClosedNoState: c.ClosedNoState}
 }
 
 // restorePages puts back the counts that ofPages kept.
 func (c *siteCounts) restorePages(before siteCounts) {
 	c.NotVisible, c.Unusable, c.OtherLabels = before.NotVisible, before.Unusable, before.OtherLabels
+	c.ClosedUnread, c.ClosedNoState = before.ClosedUnread, before.ClosedNoState
 }
 
 // treeRef names a container of the tree that is still to be read for what it holds.
@@ -150,6 +180,8 @@ type treeRef struct {
 
 // siteState is everything a read knows, other than the bodies.
 type siteState struct {
+	// Format is siteFormat for a read this release began, and 0 for one of the release before.
+	Format    int
 	SpaceID   string
 	SpaceKey  string
 	SpaceName string
@@ -174,7 +206,7 @@ type siteState struct {
 }
 
 func newSiteState() *siteState {
-	return &siteState{Phase: phasePages, Seen: map[string]bool{}, Tried: map[int64]bool{}, Counts: newSiteCounts()}
+	return &siteState{Format: siteFormat, Phase: phasePages, Seen: map[string]bool{}, Tried: map[int64]bool{}, Counts: newSiteCounts()}
 }
 
 // snapshotKey is where the snapshot of a run lies: the key of its upload, which a run from a site
@@ -291,12 +323,31 @@ type SiteReport struct {
 	// Retried and Throttled are what the pace of the read went through.
 	Retried   int `json:"retried"`
 	Throttled int `json:"throttled"`
+	// ClosedUnread, ClosedNoState and ClosedOrphans are items that come in closed (D59, D60).
+	ClosedUnread  int `json:"closed_unread"`
+	ClosedNoState int `json:"closed_no_state"`
+	ClosedOrphans int `json:"closed_orphans"`
+	// UnderArchived are current items below an archived one, which keep their place.
+	UnderArchived int `json:"under_archived"`
+	// ChangedDuring, VersionsUnread and RepliesUnread are what the write found.
+	ChangedDuring  int `json:"changed_during"`
+	VersionsUnread int `json:"versions_unread"`
+	RepliesUnread  int `json:"replies_unread"`
+	// FilesFailed and FileVersionsUnread are downloads that did not come.
+	FilesFailed        int `json:"files_failed"`
+	FileVersionsUnread int `json:"file_versions_unread"`
+	// FilesBlocked and OverLimit are what the settings and the limits of a page left out.
+	FilesBlocked int `json:"files_blocked"`
+	OverLimit    int `json:"over_limit"`
 }
 
 func siteReportOf(c *siteCounts) *SiteReport {
 	return &SiteReport{NotVisible: c.NotVisible, Unusable: c.Unusable, Islands: c.Islands, Whiteboards: c.Whiteboards,
 		Slides: c.Slides, Embeds: c.Embeds, LiveDocs: c.LiveDocs, OtherLabels: c.OtherLabels, OlderVersions: c.OlderVersions,
-		Retried: c.Retried, Throttled: c.Throttled}
+		Retried: c.Retried, Throttled: c.Throttled, ClosedUnread: c.ClosedUnread, ClosedNoState: c.ClosedNoState,
+		ClosedOrphans: c.ClosedOrphans, UnderArchived: c.UnderArchived, ChangedDuring: c.ChangedDuring,
+		VersionsUnread: c.VersionsUnread, RepliesUnread: c.RepliesUnread, FilesFailed: c.FilesFailed,
+		FileVersionsUnread: c.FileVersionsUnread, FilesBlocked: c.FilesBlocked, OverLimit: c.OverLimit}
 }
 
 // siteWarnings are the warnings a read of a site adds. They hold counts, never text of the space.
@@ -307,13 +358,28 @@ func siteWarnings(c *siteCounts) []string {
 			out = append(out, fmt.Sprintf(format, n))
 		}
 	}
-	add(sumOf(c.NotVisible), "%d items could not be read with this token, and stay out.")
-	add(sumOf(c.Unusable), "%d answers of the site were not what was expected, and stay out.")
+	add(sumOfLeftOut(c.NotVisible), "%d items could not be read with this token, and stay out.")
+	add(sumOfLeftOut(c.Unusable), "%d answers of the site were not what was expected, and stay out.")
 	add(sumOf(c.Islands), "%d parts of pages were made by the newer editor, and come in as words.")
 	add(c.LiveDocs, "%d live documents are read as pages.")
 	add(c.OtherLabels, "%d labels are not ordinary labels, and stay out.")
-	add(c.OlderVersions, "%d older versions of pages are not read yet: each page comes in at its current version.")
+	if c.Written {
+		add(c.ChangedDuring, "%d pages were changed on the site while the space was imported, and come in as they were then.")
+		add(c.VersionsUnread, "%d pages have older versions that could not be read.")
+		add(c.RepliesUnread, "%d threads of replies could not be read.")
+		add(c.FilesFailed, "%d files could not be downloaded, and stay out.")
+		add(c.FileVersionsUnread, "%d times older versions of a file could not be downloaded.")
+		add(c.FilesBlocked, blockedFilesWarning)
+		add(c.OverLimit, "%d versions and replies are more than one page takes, and stay out.")
+		out = append(out, "What changes on the site after a page was written is not followed.")
+	} else {
+		add(c.OlderVersions, "%d older versions of pages come along with the import.")
+	}
+	add(c.UnderArchived, "%d current items lie below an archived one, and show at the top of the tree until it is restored.")
 	add(c.Throttled, "The site asked the read to wait %d times.")
+	add(c.ClosedUnread, "%d items have restrictions that could not be read, and come in closed to all but you.")
+	add(c.ClosedNoState, "%d items cannot say whether they are restricted, and come in closed to all but you.")
+	add(c.ClosedOrphans, "%d items lie below one that could not be read, and come in closed to all but you.")
 	return out
 }
 
@@ -341,11 +407,76 @@ func buildSiteIndex(st *siteState, spool *os.File, budget *unpackBudget) *cfInde
 	x.fileSizes = map[int64]int64{}
 	x.space = cfSpace{key: st.SpaceKey, name: st.SpaceName, home: st.HomeID}
 	x.space.id, _ = parseID(st.SpaceID)
+	orphans := orphanedRecords(st.Records)
+	st.Counts.ClosedOrphans = len(orphans)
+	st.Counts.UnderArchived = underArchived(st.Records)
 	for i := range st.Records {
-		x.addRecord(&st.Records[i])
+		rec := st.Records[i]
+		if orphans[rec.ID] {
+			rec.Restriction = restrictionView
+		}
+		x.addRecord(&rec)
 	}
 	x.sortContent()
 	return x
+}
+
+const statusArchived = "archived"
+
+// underArchived counts the items that are not archived and hang below one that is.
+func underArchived(records []siteRecord) int {
+	archived := make(map[int64]bool, len(records))
+	for _, r := range records {
+		archived[r.ID] = r.Status == statusArchived
+	}
+	n := 0
+	for _, r := range records {
+		if !archived[r.ID] && archived[r.Parent] {
+			n++
+		}
+	}
+	return n
+}
+
+// orphanedRecords are the items whose chain of parents does not reach the top: one above them could
+// not be read, or the chain loops. What such an item inherited from above is not known, so it comes
+// in closed (spec 125, D60).
+func orphanedRecords(records []siteRecord) map[int64]bool {
+	parents := make(map[int64]int64, len(records))
+	for _, r := range records {
+		parents[r.ID] = r.Parent
+	}
+	reaches := make(map[int64]bool, len(records))
+	orphans := map[int64]bool{}
+	for _, r := range records {
+		var chain []int64
+		at, top := r.ID, false
+		for {
+			if known, seen := reaches[at]; seen {
+				top = known
+				break
+			}
+			parent, present := parents[at]
+			if !present {
+				break
+			}
+			// Marked while it is walked, so that a loop ends here as one that does not reach the top.
+			reaches[at] = false
+			chain = append(chain, at)
+			if parent == 0 {
+				top = true
+				break
+			}
+			at = parent
+		}
+		for _, id := range chain {
+			reaches[id] = top
+			if !top {
+				orphans[id] = true
+			}
+		}
+	}
+	return orphans
 }
 
 // addRecord puts one item of the space in the index, with its comments, files and labels.
@@ -371,7 +502,8 @@ func (x *cfIndex) addRecord(r *siteRecord) {
 	}
 	for _, c := range r.Comments {
 		x.noteAccounts(c.Author)
-		x.items[c.ID] = &cfItem{id: c.ID, kind: cfComment, owner: r.ID, creator: x.intern(c.Author), created: c.Created, body: spanOf(c.Body, storageBodyType)}
+		comment := &cfItem{id: c.ID, kind: cfComment, owner: r.ID, creator: x.intern(c.Author), created: c.Created, body: spanOf(c.Body, storageBodyType)}
+		x.items[c.ID], x.inline[c.ID] = comment, c.Inline
 	}
 	for _, f := range r.Files {
 		x.noteAccounts(f.Author)
@@ -384,7 +516,8 @@ func (x *cfIndex) addRecord(r *siteRecord) {
 // a folder comes in as a page that says what it was, so that the pages below it keep their place.
 func (x *cfIndex) itemFor(r *siteRecord) *cfItem {
 	it := &cfItem{id: r.ID, kind: cfPage, parent: r.Parent, position: r.Position, title: r.Title, version: r.Version, note: r.Note,
-		creator: x.intern(r.Creator), modifier: x.intern(r.Author), created: r.Created, modified: r.Modified, body: spanOf(r.Body, storageBodyType)}
+		creator: x.intern(r.Creator), modifier: x.intern(r.Author), created: r.Created, modified: r.Modified, body: spanOf(r.Body, storageBodyType),
+		archived: r.Status == statusArchived}
 	switch r.Kind {
 	case siteKindPage:
 	case siteKindPost:
@@ -438,4 +571,16 @@ func parseID(id string) (int64, bool) {
 		n = n*10 + int64(c-'0')
 	}
 	return n, true
+}
+
+// sumOfLeftOut counts what stays out by the answers about it. An item whose restrictions could not be
+// read does not stay out: it comes in closed, which is told by itself.
+func sumOfLeftOut(counts map[string]int) int {
+	n := 0
+	for kind, count := range counts {
+		if !strings.HasSuffix(kind, "restrictions") {
+			n += count
+		}
+	}
+	return n
 }

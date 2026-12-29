@@ -49,6 +49,9 @@ type ImportMapping struct {
 	// holds its restrictions and its access to the space. A group that is not confirmed is closed
 	// (spec 119, D35).
 	Groups map[string]uuid.UUID `json:"groups,omitempty"`
+	// OlderFileVersions brings the older versions of the files of a space read from a site as well
+	// (spec 125, D20); absent leaves the choice as it is, and the choice is off at first.
+	OlderFileVersions *bool `json:"older_file_versions,omitempty"`
 }
 
 // StartBundleImport stores a bundle and reads it for the report.
@@ -806,6 +809,9 @@ func (in *bundleImport) labels(ctx context.Context, tx pgx.Tx) error {
 }
 
 func (in *bundleImport) files(ctx context.Context, tx pgx.Tx) error {
+	// Names that are cut to the same one stay apart on their page.
+	used := map[uuid.UUID]map[string]bool{}
+	blocked := 0
 	for _, f := range in.content.files {
 		zf := in.b.files[bundleFiles+f.ID.String()]
 		if zf == nil {
@@ -815,16 +821,30 @@ func (in *bundleImport) files(ctx context.Context, tx pgx.Tx) error {
 		if err != nil {
 			return apperr.Invalid("This bundle cannot be read.")
 		}
+		if used[f.PageID] == nil {
+			used[f.PageID] = map[string]bool{}
+		}
+		name := f.Filename
+		if name != "" {
+			name = uniqueFile(used[f.PageID], name)
+		}
 		key, err := in.s.attachments.AddImported(ctx, tx, attachments.ImportedFile{ID: in.ids.id(f.ID), Origin: f.Origin, SpaceID: in.spaceID,
-			PageID: in.ids.id(f.PageID), Filename: f.Filename, Author: in.people.author(f.Author)}, rc)
+			PageID: in.ids.id(f.PageID), Filename: name, Author: in.people.author(f.Author)}, rc)
 		_ = rc.Close()
 		if key != "" {
 			in.keys = append(in.keys, key)
+		}
+		if errors.Is(err, attachments.ErrImportBlocked) {
+			blocked++
+			continue
 		}
 		if err != nil {
 			return err
 		}
 		in.result.Files++
+	}
+	if blocked > 0 {
+		in.warnOnce(fmt.Sprintf(blockedFilesWarning, blocked))
 	}
 	return nil
 }

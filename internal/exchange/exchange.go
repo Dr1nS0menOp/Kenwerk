@@ -23,6 +23,7 @@ import (
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/audit"
+	"github.com/kenwerk/kenwerk/internal/confluenceapi"
 	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/identity"
@@ -77,6 +78,8 @@ type Service struct {
 	outward *outward.Service
 	// plainSites says that any host over plain http is the address of a site (Options.PlainSites).
 	plainSites bool
+	// wrapDoor stands between a client of a site and the door out; tests set it (WrapDoor).
+	wrapDoor func(confluenceapi.Getter) confluenceapi.Getter
 	// pacer makes an import give way to people before each page (spec 122, M6); nil never yields.
 	pacer *pacing.Pacer
 }
@@ -120,6 +123,10 @@ func (s *Service) now() time.Time {
 // WrapStore puts wrap around the store of the service. Tests use it to watch the writes and removals of
 // the objects of imports.
 func (s *Service) WrapStore(wrap func(storage.Store) storage.Store) { s.store = wrap(s.store) }
+
+// WrapDoor puts wrap around the door that calls to a site go through. Tests use it to answer the
+// downloads, which go to a host of the vendor that no test reaches.
+func (s *Service) WrapDoor(wrap func(confluenceapi.Getter) confluenceapi.Getter) { s.wrapDoor = wrap }
 
 // SetTwinControl gives the module the reader of what a file of a published page of a controlled
 // page says of its approval (spec 073, PUB-731). The publishing module owns it; nil says nothing.
@@ -171,6 +178,10 @@ func NewService(pool db.Pool, perms *permissions.Service, pg *pages.Service, att
 	jb.OnInterrupted(JobKindSiteRead, s.settleSiteImportRead)
 	jb.OnCancelled(JobKindSiteRead, s.cancelSiteRead)
 	jb.OnRetried(JobKindSiteRead, s.retrySiteRead)
+	jb.RegisterLong(JobKindSiteWrite, s.runImport)
+	jb.OnInterrupted(JobKindSiteWrite, s.settleSiteWrite)
+	jb.OnCancelled(JobKindSiteWrite, s.settleCarryOut)
+	jb.OnRetried(JobKindSiteWrite, s.retrySiteWrite)
 	jb.RegisterLong(JobKindExport, s.runExport)
 	jb.RegisterLong(JobKindBundle, s.runBundle)
 	return s
@@ -192,6 +203,41 @@ func safeName(title string) string {
 		s = string(r[:100])
 	}
 	return s
+}
+
+// attachmentName is the name of an imported file: without what safeName takes out, and as long as a
+// file here may be named.
+func attachmentName(title string) string {
+	name := strings.Trim(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '-'
+		}
+		return r
+	}, strings.TrimSpace(title)), ". ")
+	if name == "" {
+		name = "untitled"
+	}
+	return attachments.FitName(name)
+}
+
+// uniqueFile is unique for the name of a file: the number goes before the extension, and the name
+// stays as long as a file here may be named.
+func uniqueFile(used map[string]bool, name string) string {
+	extension := path.Ext(name)
+	stem := strings.TrimSuffix(name, extension)
+	candidate := attachments.FitName(name)
+	for i := 2; used[strings.ToLower(candidate)]; i++ {
+		number := fmt.Sprintf(" (%d)", i)
+		room := attachments.FitName(stem + extension)
+		cut := []rune(strings.TrimSuffix(room, extension))
+		candidate = string(cut) + number + extension
+		for len(cut) > 0 && attachments.FitName(candidate) != candidate {
+			cut = cut[:len(cut)-1]
+			candidate = string(cut) + number + extension
+		}
+	}
+	used[strings.ToLower(candidate)] = true
+	return candidate
 }
 
 func unique(used map[string]bool, name string) string {

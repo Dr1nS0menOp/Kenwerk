@@ -91,6 +91,8 @@ type cfItem struct {
 	plugin string
 	// fromSite says the row was read from a site, which words what a placeholder says.
 	fromSite bool
+	// archived says the item was archived on the site (spec 125, D19).
+	archived bool
 }
 
 // author is who made this version: the last to change it, else who made it.
@@ -159,6 +161,8 @@ type cfIndex struct {
 	// are empty for a backup (spec 125).
 	site      *siteCounts
 	fileSizes map[int64]int64
+	// inline says which comments of a site hang at a piece of text, which their replies are asked by.
+	inline map[int64]bool
 
 	spool    *os.File
 	budget   *unpackBudget
@@ -167,7 +171,7 @@ type cfIndex struct {
 
 // newConfluenceIndex is an index with nothing in it, which a backup or a read of a site fills.
 func newConfluenceIndex(budget *unpackBudget) *cfIndex {
-	return &cfIndex{items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
+	return &cfIndex{inline: map[int64]bool{}, items: map[int64]*cfItem{}, versions: map[int64][]*cfItem{}, comments: map[int64][]*cfItem{},
 		files: map[int64][]*cfItem{}, labels: map[int64][]string{}, restrictions: map[int64][]cfRestriction{},
 		directory: newDirectory(), extras: newExtras(), entries: map[int64]map[int64]*zip.File{}, tables: map[string]TableCount{},
 		budget: budget, interned: map[string]string{}, statuses: map[string]int{},

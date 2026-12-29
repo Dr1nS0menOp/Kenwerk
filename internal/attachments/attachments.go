@@ -289,6 +289,21 @@ func collectFound(rows pgx.Rows) ([]Found, error) {
 // cleanFilename keeps a usable display name. Names are only ever shown, never
 // used as a path, but a clean name protects whoever downloads the file.
 func cleanFilename(name string) (string, error) {
+	name = tidyName(name)
+	if name == "" || name == "." || name == ".." || name == "/" {
+		return "", apperr.Invalid("The file needs a name.")
+	}
+	if len(name) > maxNameBytes {
+		return "", apperr.Invalid("The file name is longer than 255 bytes.")
+	}
+	return name, nil
+}
+
+// maxNameBytes is how long the name of a file may be.
+const maxNameBytes = 255
+
+// tidyName takes out of a name what no file name holds.
+func tidyName(name string) string {
 	name = strings.ReplaceAll(plaintext.WithoutDirectionMarks(name), `\`, "/")
 	name = path.Base(strings.TrimSpace(name))
 	name = strings.Map(func(r rune) rune {
@@ -297,15 +312,28 @@ func cleanFilename(name string) (string, error) {
 		}
 		return r
 	}, name)
-	name = strings.TrimSpace(name)
-	if name == "" || name == "." || name == ".." || name == "/" {
-		return "", apperr.Invalid("The file needs a name.")
-	}
-	if len(name) > 255 {
-		return "", apperr.Invalid("The file name is longer than 255 bytes.")
-	}
-	return name, nil
+	return strings.TrimSpace(name)
 }
+
+// FitName cuts the name of an imported file to what a file here may have, between two characters,
+// and keeps its extension.
+func FitName(name string) string {
+	if len(name) <= maxNameBytes {
+		return name
+	}
+	extension := path.Ext(name)
+	if len(extension) >= maxNameBytes {
+		extension = ""
+	}
+	keep := maxNameBytes - len(extension)
+	for keep > 0 && !utf8.RuneStart(name[keep]) {
+		keep--
+	}
+	return name[:keep] + extension
+}
+
+// importedName is cleanFilename for a file of an import, whose long name is cut instead of refused.
+func importedName(name string) (string, error) { return cleanFilename(FitName(tidyName(name))) }
 
 func (s *Service) pageSpace(ctx context.Context, q db.Querier, pageID uuid.UUID) (uuid.UUID, error) {
 	var spaceID uuid.UUID

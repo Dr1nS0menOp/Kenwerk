@@ -6,12 +6,14 @@ import (
 	"archive/zip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/kenwerk/kenwerk/internal/attachments"
 	"github.com/kenwerk/kenwerk/internal/document"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/labels"
@@ -160,6 +162,10 @@ type cfFilePlan struct {
 	name   string
 	author uuid.UUID
 	entry  *zip.File
+	// A file of a site has no entry: it is named by its id there, and its versions are downloaded
+	// already.
+	source   int64
+	versions []attachments.StoredFile
 }
 
 // cfRestrictionPlan is one row of page_restrictions.
@@ -190,7 +196,7 @@ type cfPagePlan struct {
 
 // cfCounts are what a plan found, for the report. Counts only, never text.
 type cfCounts struct {
-	missingFiles, largeFiles, droppedVersions, badLabels, unmatched, keptAsWords, unreadBodies int
+	missingFiles, largeFiles, blockedFiles, droppedVersions, badLabels, unmatched, keptAsWords, unreadBodies int
 	// closedPages counts the pages that stay closed to everyone but the importer because a
 	// subject of a restriction could not be matched (D21).
 	closedPages int
@@ -202,16 +208,21 @@ type cfCounts struct {
 // cfPlanner turns the rows of one page into what is written. The report and the run use the
 // same planner, so what the report says is what the run does.
 type cfPlanner struct {
-	x          *cfIndex
-	targets    map[string]uuid.UUID
-	titles     map[string]int64
-	people     map[string]uuid.UUID
-	groups     map[string]uuid.UUID
-	importer   uuid.UUID
-	origin     uuid.UUID
-	maxUpload  int64
-	counts     cfCounts
-	now        time.Time
+	x         *cfIndex
+	targets   map[string]uuid.UUID
+	titles    map[string]int64
+	people    map[string]uuid.UUID
+	groups    map[string]uuid.UUID
+	importer  uuid.UUID
+	origin    uuid.UUID
+	maxUpload int64
+	// blocked are the file types the settings keep out.
+	blocked []string
+	counts  cfCounts
+	now     time.Time
+	// archivedAt is when the archived items of this import were archived here: one time for the whole
+	// run, so that they come back together.
+	archivedAt time.Time
 	pageTitles map[int64]string
 	// names are display names given to accounts that are no person here (D19), jiraSites the
 	// address of each Jira site by its server id (D24).
@@ -305,7 +316,23 @@ func (p *cfPlanner) fileFor(page *cfItem, name, onPage string) (uuid.UUID, bool)
 // usable says whether a file comes along: it is in the archive and within the upload limit.
 func (p *cfPlanner) usable(f *cfItem) bool {
 	size, present := p.x.fileSize(f)
-	return present && withinLimit(size, p.maxUpload)
+	return present && withinLimit(size, p.maxUpload) && !p.refused(f)
+}
+
+// refused says whether the blocked file types keep a file of a backup out. A file of a site is
+// looked at when it is downloaded.
+func (p *cfPlanner) refused(f *cfItem) bool {
+	entry := p.x.entryOf(f)
+	if entry == nil || len(p.blocked) == 0 {
+		return false
+	}
+	var head []byte
+	// A file that cannot be read is refused when it is written.
+	if r, err := entry.Open(); err == nil {
+		head, _ = io.ReadAll(io.LimitReader(r, 512))
+		_ = r.Close()
+	}
+	return attachments.ImportRefuses(p.blocked, f.title, head)
 }
 
 // withinLimit says whether a file of this size is at most limit bytes.
@@ -422,6 +449,9 @@ func (p *cfPlanner) plan(it *cfItem) (cfPagePlan, error) {
 	out.page = pages.ImportedPage{ID: p.target(cfPage, it.id), Origin: p.origin, ParentID: parent, Position: it.position,
 		Title: titleOr(it.title), Kind: kind, CreatedBy: p.author(it.creator), CreatedAt: p.moment(it.created), Versions: versions,
 		Emoji: look.emoji, FullWidth: look.fullWidth()}
+	if it.archived {
+		out.page.ArchivedBy, out.page.ArchivedAt = &p.importer, p.archivedAt
+	}
 	out.files = p.filesOf(it)
 	out.labels = p.labelsOf(it)
 	out.restrictions = p.restrictionsOf(it)
@@ -481,8 +511,11 @@ func (p *cfPlanner) filesOf(it *cfItem) []cfFilePlan {
 		case !withinLimit(size, p.maxUpload):
 			p.counts.largeFiles++
 			continue
+		case p.refused(f):
+			p.counts.blockedFiles++
+			continue
 		}
-		out = append(out, cfFilePlan{id: p.target(cfFile, f.id), name: unique(used, safeName(f.title)), author: p.author(f.creator), entry: p.x.entryOf(f)})
+		out = append(out, cfFilePlan{id: p.target(cfFile, f.id), name: uniqueFile(used, attachmentName(f.title)), author: p.author(f.creator), entry: p.x.entryOf(f), source: f.id})
 	}
 	return out
 }

@@ -11,13 +11,15 @@ import (
 
 // registerSiteImportRoutes registers the import of a space from a Confluence Cloud site (spec 125).
 // Every route is Administration and the module checks the administrator again. The token is in the
-// body of the first route and nowhere else: no route reads it back, and a request that carries one
-// cannot wait for approval, as a field named token never can (spec 096, D47).
+// body of the two routes that give one and nowhere else: no route reads it back, and a request that
+// carries one cannot wait for approval, as a field named token never can (spec 096, D47).
 func (s *Server) registerSiteImportRoutes() {
 	r := s.router
 	admin := Permission(identity.PermAdministrator)
 	r.HandleFunc("GET /api/v1/admin/confluence-scopes", admin, s.handleSiteScopes)
+	r.HandleFunc("GET /api/v1/admin/confluence-imports", admin, s.handleSiteImports)
 	r.HandleFunc("POST /api/v1/admin/confluence-connections", admin, s.handleSiteConnect)
+	r.HandleFunc("PUT /api/v1/admin/confluence-connections/{id}", admin, s.handleSiteTokenAgain)
 	r.HandleFunc("DELETE /api/v1/admin/confluence-connections/{id}", admin, s.handleSiteDisconnect)
 	r.HandleFunc("GET /api/v1/admin/confluence-connections/{id}/spaces", admin, s.handleSiteSpaces)
 	r.HandleFunc("POST /api/v1/admin/confluence-connections/{id}/imports", admin, s.handleSiteImportStart)
@@ -25,6 +27,16 @@ func (s *Server) registerSiteImportRoutes() {
 
 func (s *Server) handleSiteScopes(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"scopes": exchange.SiteScopes(), "optional_scopes": exchange.SiteOptionalScopes()})
+}
+
+// handleSiteImports lists the unfinished reads of a site of the person who asks.
+func (s *Server) handleSiteImports(w http.ResponseWriter, r *http.Request) {
+	runs, err := s.deps.Exchange.SiteImports(r.Context(), s.caller(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"imports": runs})
 }
 
 func (s *Server) handleSiteConnect(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +56,25 @@ func (s *Server) handleSiteConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// handleSiteTokenAgain takes the token for the write of a space that was read (spec 125, D50).
+func (s *Server) handleSiteTokenAgain(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var in exchange.SiteTokenRequest
+	if err := decodeJSON(w, r, maxExchangeBody, &in); err != nil {
+		badBody(w, err)
+		return
+	}
+	out, err := s.deps.Exchange.SetSiteToken(r.Context(), s.caller(r), id, in)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleSiteDisconnect(w http.ResponseWriter, r *http.Request) {

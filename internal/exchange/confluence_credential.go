@@ -24,6 +24,9 @@ import (
 	"github.com/kenwerk/kenwerk/internal/settings"
 )
 
+// unusedTokenTTL is how long a token given for a write waits for the write to start, or to go on.
+const unusedTokenTTL = time.Hour
+
 // connectionTTL is how long a connection lives at the most, from the moment it was made, whatever
 // is read with it, however often the read is handed on and however it is stopped: past it the read
 // fails and the token is wiped. A read of the largest space an import takes ends long before.

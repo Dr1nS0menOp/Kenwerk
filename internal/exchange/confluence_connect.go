@@ -204,17 +204,22 @@ func (s *Service) keepConnection(ctx context.Context, c identity.Caller, id uuid
 	})
 }
 
-// validSiteRequest checks the token, the e-mail address and the pace, and makes the credential.
+// validSiteRequest checks the credential and the pace of a request to connect.
 func validSiteRequest(in SiteRequest) (confluenceapi.Credential, int, error) {
-	token, err := validToken(in.Token.Reveal())
+	return validCredential(in.Token, in.Email, in.CallsPerMinute)
+}
+
+// validCredential checks the token, the e-mail address and the pace, and makes the credential.
+func validCredential(secret confluenceapi.Secret, address string, callsPerMinute int) (confluenceapi.Credential, int, error) {
+	token, err := validToken(secret.Reveal())
 	if err != nil {
 		return confluenceapi.Credential{}, 0, err
 	}
-	email, err := validEmail(in.Email)
+	email, err := validEmail(address)
 	if err != nil {
 		return confluenceapi.Credential{}, 0, err
 	}
-	pace, err := validPace(in.CallsPerMinute)
+	pace, err := validPace(callsPerMinute)
 	if err != nil {
 		return confluenceapi.Credential{}, 0, err
 	}
@@ -360,6 +365,9 @@ func (s *Service) unlistedHosts(ctx context.Context, host string, confirmed bool
 }
 
 func (s *Service) siteClient(door confluenceapi.Getter, base string, cred confluenceapi.Credential, pace int) *confluenceapi.Client {
+	if s.wrapDoor != nil {
+		door = s.wrapDoor(door)
+	}
 	return confluenceapi.New(base, cred, door, confluenceapi.Options{CallsPerMinute: pace, Log: s.log})
 }
 
@@ -495,23 +503,42 @@ func (s *Service) enqueueSiteRead(ctx context.Context, c identity.Caller, run Im
 }
 
 // claimSiteSlot refuses a run when its connection has a run already, or when another space of a site is
-// being read. It takes the lock that makes the answer hold until the transaction ends.
+// being read or written: one import from a site at a time (spec 125, D17). It takes the lock that makes
+// the answer hold until the transaction ends.
 func (s *Service) claimSiteSlot(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	busy := s.requireNoOtherSiteImport(ctx, tx, id)
+	if _, refused := apperr.As(busy); busy != nil && !refused {
+		return busy
+	}
+	var started bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1)`, id).Scan(&started); err != nil {
+		return err
+	}
+	if started {
+		return apperr.Conflict("site_import_started", "A space is being read with this connection already. Connect again to read another.")
+	}
+	return busy
+}
+
+// requireNoOtherSiteImport refuses while another run than id reads or writes from a site. It takes the
+// lock that makes the answer hold until the transaction ends.
+func (s *Service) requireNoOtherSiteImport(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('kenwerk-site-import'))`); err != nil {
 		return err
 	}
-	var started, busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE id = $1),
-		EXISTS (SELECT 1 FROM import_runs WHERE source = $2 AND state = $3 AND id <> $1)`, id, SourceSite, importReading).Scan(&started, &busy); err != nil {
+	var busy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_runs WHERE source = $1 AND state = ANY($2) AND id <> $3)`,
+		SourceSite, []string{importReading, importRunning}, id).Scan(&busy); err != nil {
 		return err
 	}
-	switch {
-	case started:
-		return apperr.Conflict("site_import_started", "A space is being read with this connection already. Connect again to read another.")
-	case busy:
-		return apperr.Conflict("site_import_busy", "Another space of a site is being read. Wait until it is done.")
+	if busy {
+		return siteImportBusy()
 	}
 	return nil
+}
+
+func siteImportBusy() error {
+	return apperr.Conflict("site_import_busy", "Another space of a site is being read or imported. Wait until it is done.")
 }
 
 // queueSiteRead inserts the run, queues its read and records both.
@@ -535,7 +562,8 @@ func (s *Service) queueSiteRead(ctx context.Context, tx pgx.Tx, c identity.Calle
 
 // RemoveSiteConnection wipes the token of a connection. Any administrator may: a token must not stay
 // because the person who made it is gone or away, and the audit entry says whose it was and who
-// removed it. A read that is running ends as failed, and its snapshot goes with it.
+// removed it. A read that is running ends as failed, and its snapshot goes with it. A write that is
+// running ends as failed and keeps what was read, so it can go on with a new token.
 func (s *Service) RemoveSiteConnection(ctx context.Context, c identity.Caller, id uuid.UUID) error {
 	if err := s.requireAdministrator(ctx, c); err != nil {
 		return err
@@ -558,6 +586,9 @@ func (s *Service) RemoveSiteConnection(ctx context.Context, c identity.Caller, i
 		}
 		run, reading, err = s.stopSiteRun(ctx, tx, id, removedReason)
 		if err != nil {
+			return err
+		}
+		if err := s.stopSiteWrite(ctx, tx, c, id, removedWriteReason); err != nil {
 			return err
 		}
 		if err := queueRunlessSnapshot(ctx, tx, id); err != nil {
@@ -583,10 +614,39 @@ func queueRunlessSnapshot(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return storage.QueueDeletion(ctx, tx, siteObjectKey(id))
 }
 
+// notCounting leaves out a run that is reading only to count its report again. A count calls nothing,
+// so nothing that ends the connection ends it.
+const notCounting = `NOT COALESCE(report->'confluence' ? 'site', false)`
+
+// stopSiteWrite ends the write of a run from a site, if one is running, as failed with the reason. Its
+// snapshot stays, so it can go on where it stopped with a new token (spec 125, D50). The job that
+// writes finds the run over before its next page. The end is recorded as the caller c.
+func (s *Service) stopSiteWrite(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, reason string) error {
+	var spaceID *uuid.UUID
+	err := tx.QueryRow(ctx, `UPDATE import_runs SET state = $2, finished_at = now(),
+		report = report || jsonb_build_object('reason', $3::text) WHERE id = $1 AND source = $4 AND state = $5 RETURNING space_id`,
+		id, importFailed, reason, SourceSite, importRunning).Scan(&spaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := wipeCredential(ctx, tx, id); err != nil {
+		return err
+	}
+	object := spaceText(spaceID)
+	if _, err := audit.Record(ctx, tx, c.Event("import.finished", "space", object, object, map[string]any{"import": id, "ok": false})); err != nil {
+		return err
+	}
+	_, err = outbox.Enqueue(ctx, tx, "import.finished", map[string]any{"import_id": id, "space_id": spaceID})
+	return err
+}
+
 // stopSiteRun ends the run of a connection that was taken away, if it is still being read, as failed
 // with the reason, and says so.
 func (s *Service) stopSiteRun(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string) (ImportRun, bool, error) {
-	run, err := scanImport(tx.QueryRow(ctx, `SELECT `+importColumns+` FROM import_runs WHERE id = $1 AND source = $2 AND state = $3 FOR UPDATE`,
+	run, err := scanImport(tx.QueryRow(ctx, `SELECT `+importColumns+` FROM import_runs WHERE id = $1 AND source = $2 AND state = $3 AND `+notCounting+` FOR UPDATE`,
 		id, SourceSite, importReading))
 	if apperr.IsNotFound(err) {
 		return ImportRun{}, false, nil
@@ -628,31 +688,40 @@ const (
 	expiredReason = "The connection lived as long as it may, so the read stopped. Connect again to start over."
 	// cancelledReason is what a read says when its job was cancelled before it began.
 	cancelledReason = "The read was cancelled before it began."
+	// removedWriteReason is what a write says when its connection was removed under it.
+	removedWriteReason = "The connection was removed, so the import stopped. Give a token again to go on."
+	// expiredWriteReason is what a write says when its connection lived as long as it may.
+	expiredWriteReason = "The connection lived as long as it may, so the import stopped. Give a token again to go on."
 	// creatorGoneReason is what a read says when the administrator who started it is none any more.
 	creatorGoneReason = "The administrator who started this read is not an administrator any more, so the read stopped."
 	// siteTooOftenReason is what a read says when the site asked for pauses or failed so often that the rests it was given are used up.
 	siteTooOftenReason = "The site asked for pauses or failed too often, so the read stopped. Connect again to start over."
 )
 
-// purgeConnections wipes the tokens that no read needs: those of a run that is no longer being read,
-// and those that no run took up for a day. A read whose connection lived past that day ends as
-// failed first, so a token is never kept longer than connectionTTL, however its read went on.
+// purgeConnections wipes the tokens that nothing needs. Those of a read go once the run is no longer
+// being read, or after a day when no run took them up. Those of a write go when the run is done, or
+// after an hour in which the write was not started or did not go on. A read or a write whose
+// connection lived past that day ends as failed first, so a token is never kept longer than
+// connectionTTL.
 func (s *Service) purgeConnections(ctx context.Context) error {
-	// A read that cannot be ended now is not a reason to leave the tokens of the others: the sweep goes
+	// A run that cannot be ended now is not a reason to leave the tokens of the others: the sweep goes
 	// on, and the errors are returned together.
-	overdueErr := s.failOverdueReads(ctx)
+	overdueErr := errors.Join(s.failOverdueReads(ctx), s.failOverdueWrites(ctx))
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return wipeUnneededConnections(ctx, tx) })
 	return errors.Join(overdueErr, err)
 }
 
-// wipeUnneededConnections wipes the connections that no read needs, and queues the removal of the
+// wipeUnneededConnections wipes the connections that nothing needs, and queues the removal of the
 // snapshot of each that has no run: a start whose commit failed may have left one.
 func wipeUnneededConnections(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `DELETE FROM import_connections c
-		WHERE EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id AND r.state <> $1)
-		OR (c.created_at < now() - $2::interval AND NOT EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id AND r.state = $1))
+		WHERE NOT c.for_write AND (EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id AND r.state <> $1)
+			OR (c.created_at < now() - $2::interval AND NOT EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id AND r.state = $1)))
+		OR c.for_write AND (NOT EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id)
+			OR EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id AND (r.state = ANY($3)
+				OR r.state = ANY($4) AND c.created_at < now() - $5::interval)))
 		RETURNING c.id, EXISTS (SELECT 1 FROM import_runs r WHERE r.id = c.id)`,
-		importReading, connectionTTL.String())
+		importReading, connectionTTL.String(), []string{importDone, importUndone}, []string{importReady, importFailed}, unusedTokenTTL.String())
 	if err != nil {
 		return err
 	}
@@ -681,12 +750,7 @@ func siteObjectKey(connection uuid.UUID) string { return "imports/" + connection
 // failOverdueReads ends the reads of a site whose connection is older than connectionTTL, the oldest
 // first. It goes on after a read it cannot end, and returns what failed, each with the run it was for.
 func (s *Service) failOverdueReads(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT r.id FROM import_runs r JOIN import_connections c ON c.id = r.id
-		WHERE r.source = $1 AND r.state = $2 AND c.created_at < now() - $3::interval ORDER BY r.created_at`, SourceSite, importReading, connectionTTL.String())
-	if err != nil {
-		return err
-	}
-	overdue, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	overdue, err := s.overdueRuns(ctx, importReading)
 	if err != nil {
 		return err
 	}
@@ -694,6 +758,42 @@ func (s *Service) failOverdueReads(ctx context.Context) error {
 	for _, id := range overdue {
 		if err := s.failOverdueRead(ctx, id); err != nil {
 			failed = append(failed, fmt.Errorf("ending the read of import %s past its day: %w", id, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// overdueRuns are the runs of a site in a state whose connection is older than connectionTTL, the
+// oldest first. A count of a report is left out: it calls nothing.
+func (s *Service) overdueRuns(ctx context.Context, state string) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT r.id FROM import_runs r JOIN import_connections c ON c.id = r.id
+		WHERE r.source = $1 AND r.state = $2 AND c.created_at < now() - $3::interval AND ($2 = $4 OR NOT COALESCE(r.report->'confluence' ? 'site', false))
+		ORDER BY r.created_at`, SourceSite, state, connectionTTL.String(), importRunning)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// failOverdueWrites ends the writes of a site whose connection is older than connectionTTL. They keep
+// their snapshot and can go on with a new token.
+func (s *Service) failOverdueWrites(ctx context.Context) error {
+	overdue, err := s.overdueRuns(ctx, importRunning)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, id := range overdue {
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			var owner uuid.UUID
+			if err := tx.QueryRow(ctx, `SELECT created_by FROM import_runs WHERE id = $1 FOR UPDATE`, id).Scan(&owner); err != nil {
+				return err
+			}
+			c := identity.Caller{UserID: owner, Meta: identity.RequestMeta{RequestID: "task-purge-imports"}}
+			return s.stopSiteWrite(ctx, tx, c, id, expiredWriteReason)
+		})
+		if err != nil {
+			failed = append(failed, fmt.Errorf("ending the write of import %s past its day: %w", id, err))
 		}
 	}
 	return errors.Join(failed...)
@@ -825,10 +925,7 @@ func (s *Service) retrySiteRead(ctx context.Context, tx pgx.Tx, j jobs.Job) erro
 	if locked, err := lockRun(ctx, tx, in.RunID, forWrite); err != nil || !locked {
 		return err
 	}
-	var reading, goesOn bool
-	err := tx.QueryRow(ctx, `SELECT r.state = $2, EXISTS (SELECT 1 FROM jobs WHERE kind = $3 AND status IN ('queued', 'running')
-		AND payload->>'run_id' = r.id::text AND id <> $4) FROM import_runs r WHERE r.id = $1`,
-		in.RunID, importReading, JobKindSiteRead, j.ID).Scan(&reading, &goesOn)
+	reading, goesOn, err := runOfRetriedJob(ctx, tx, in.RunID, importReading, JobKindSiteRead, j.ID)
 	if err != nil {
 		return err
 	}
@@ -837,6 +934,15 @@ func (s *Service) retrySiteRead(ctx context.Context, tx pgx.Tx, j jobs.Job) erro
 	}
 	_, err = tx.Exec(ctx, `UPDATE import_runs SET job_id = $2 WHERE id = $1`, in.RunID, j.ID)
 	return err
+}
+
+// runOfRetriedJob says whether a run is still in state, and whether a job of kind other than the one
+// that is put back is queued or running for it (spec 119, D49).
+func runOfRetriedJob(ctx context.Context, tx pgx.Tx, run uuid.UUID, state, kind string, retried uuid.UUID) (inState, goesOn bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT r.state = $2, EXISTS (SELECT 1 FROM jobs WHERE kind = $3 AND status IN ('queued', 'running')
+		AND payload->>'run_id' = r.id::text AND id <> $4) FROM import_runs r WHERE r.id = $1`,
+		run, state, kind, retried).Scan(&inState, &goesOn)
+	return inState, goesOn, err
 }
 
 // siteReadStopped settles the end of a read of a site that did not come to its end. A read that was
