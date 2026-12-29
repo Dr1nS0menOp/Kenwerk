@@ -1916,13 +1916,13 @@ mutate "the pages of the engine administrator are passed on" internal/officerela
 mutate "a parameter given twice is passed on" internal/officerelay/request.go \
   's.replace("if len(values) != 1 {", "if len(values) == 0 {")' $relay -run 'TestAnAddressThatHidesAnotherOneIsRefused|TestAFormThatIsNotThePagesOwnIsRefused'
 mutate "a download names two documents" internal/officerelay/request.go \
-  's.replace(" \x26\x26 same \x26\x26 again == document", " \x26\x26 same")' $relay -run TestAnAddressThatHidesAnotherOneIsRefused
+  's.replace(" \x26\x26 same \x26\x26 again == document", " \x26\x26 same \x26\x26 again != \"\"")' $relay -run TestAnAddressThatHidesAnotherOneIsRefused
 mutate "a request that comes back to the relay goes round" internal/officerelay/relay.go \
   's.replace("if r.Header.Get(relayMark) != \"\" {", "if r.Header.Get(relayMark) == \"9\" {")' $relay -run TestARequestThatComesBackToTheRelayEnds
 mutate "another site posts the page of the office editor" internal/officerelay/relay.go \
   's.replace("return r.Header.Get(\"Origin\") == l.o.PublicOrigin", "return true")' $relay -run TestARequestFromAnotherSiteIsRefusedAndCostsNoGuess
 mutate "another site starts a download of the office editor" internal/officerelay/relay.go \
-  's.replace("return site == \"\" || site == \"same-origin\"", "return true")' $relay -run TestARequestFromAnotherSiteIsRefusedAndCostsNoGuess
+  's.replace("return site == \"\" || site == \"same-origin\"", "return site != \"anything\"")' $relay -run TestARequestFromAnotherSiteIsRefusedAndCostsNoGuess
 mutate "a form of any size reaches the office engine" internal/officerelay/relay.go \
   's.replace("http.MaxBytesReader(w, r.Body, maxPageForm)", "r.Body")' $relay -run TestAFormThatIsNotThePagesOwnIsRefused
 mutate "guessing at the office editor has no end" internal/officerelay/relay.go \
@@ -1932,8 +1932,7 @@ mutate "a wrong guess at the office editor is not counted" internal/officerelay/
 mutate "a question that fails lets the browser through" internal/officerelay/relay.go \
   's.replace("\t\trefuse(w, http.StatusServiceUnavailable)\n", "\t\treturn true\n")' $relay -run TestAQuestionThatFailsLetsNothingThrough
 mutate "a redirect of the office engine is passed on" internal/officerelay/relay.go \
-  's.replace("if redirects || ", "if ")
-    .replace("redirects := resp.StatusCode/100 == 3 \x26\x26 resp.StatusCode != http.StatusNotModified\n", "")' $relay -run TestARedirectOfTheEngineIsNoAnswer
+  's.replace("if redirects || ", "if ").replace("redirects := resp.StatusCode/100 == 3 \x26\x26 resp.StatusCode != http.StatusNotModified\n", "")' $relay -run TestARedirectOfTheEngineIsNoAnswer
 mutate "the office engine gets a header of the browser" internal/officerelay/relay.go \
   's.replace("\"If-None-Match\", \"If-Modified-Since\"", "\"Cookie\", \"If-None-Match\", \"If-Modified-Since\"")' $relay -run TestTheEngineGetsOnlyWhatTheRelayWrote
 mutate "a cookie of the office engine reaches the browser" internal/officerelay/headers.go \
