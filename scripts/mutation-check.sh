@@ -10196,9 +10196,15 @@ mutate_web "a save of a shared text counts as one of a private draft" src/views/
 mutate_web "the text being typed takes the place of one still offered" src/kept-copy.ts \
   's.replace("stored !== null \x26\x26 stored !== own", "false \x26\x26 stored !== own")' src/kept-copy.test.ts
 mutate_web "a text put back in the shared draft loses its copy before the service has it" src/components/editor/followed-change.ts \
-  's.replace("if (provider.hasUnsyncedChanges) return;", "")' src/components/editor/followed-change.test.ts
+  's.replace(" || provider.hasUnsyncedChanges", "")' src/components/editor/followed-change.test.ts
+mutate_web "a text put back loses its copy although its store was refused" src/components/editor/followed-change.ts \
+  's.replace("  provider.on(\x27close\x27, startAgain);\n", "")' src/components/editor/followed-change.test.ts
+mutate_web "a text put back loses its copy when the service has it, before it is stored" src/components/editor/followed-change.ts \
+  's.replace("setTimeout(noteStored, STORED_AFTER_MS)", "setTimeout(noteStored, 0)")' src/components/editor/followed-change.test.ts
+mutate_web "a text put back loses its copy after the editor closed" src/components/editor/followed-change.ts \
+  's.replace("  provider.on(\x27destroy\x27, stopWaiting);\n", "")' src/components/editor/followed-change.test.ts
 mutate_web "a text put back and undone loses its copy" src/components/editor/followed-change.ts \
-  's.replace("    provider.off(\x27unsyncedChanges\x27, noteSynced);\n    news.undone();", "    news.undone();")' src/components/editor/followed-change.test.ts
+  's.replace("    stopWaiting();\n    news.undone();", "    news.undone();")' src/components/editor/followed-change.test.ts
 mutate_web "the Undo of another change offers a text put back again" src/components/editor/followed-change.ts \
   's.replace(" || stackItem !== step", "")' src/components/editor/followed-change.test.ts
 mutate_web "every editor of a draft has a queue of its own" src/save-queue.ts \

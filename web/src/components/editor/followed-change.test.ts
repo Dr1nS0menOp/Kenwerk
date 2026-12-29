@@ -1,42 +1,57 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { followChange } from './followed-change';
+import { followChange, STORED_AFTER_MS } from './followed-change';
 
-/** A connection that counts, as the real one does, the changes the service has not confirmed. */
+/** A connection that counts, as the real one does, the changes the service has not answered. */
 class Line {
-  unconfirmed = 0;
-  private listeners: (() => void)[] = [];
+  isSynced = true;
+  private unanswered = 0;
+  private readonly listeners = new Map<string, Set<() => void>>();
 
   get hasUnsyncedChanges() {
-    return this.unconfirmed > 0;
+    return this.unanswered > 0;
   }
 
-  on = (_event: string, listener: () => void) => {
-    this.listeners.push(listener);
+  on = (event: string, listener: () => void) => {
+    this.listeners.set(event, (this.listeners.get(event) ?? new Set()).add(listener));
     return this;
   };
 
-  off = (_event: string, listener?: () => void) => {
-    this.listeners = this.listeners.filter((other) => other !== listener);
+  off = (event: string, listener: () => void) => {
+    this.listeners.get(event)?.delete(listener);
     return this;
   };
 
-  confirmOne() {
-    this.unconfirmed -= 1;
-    this.listeners.forEach((listener) => listener());
+  emit(event: string) {
+    [...(this.listeners.get(event) ?? [])].forEach((listener) => listener());
+  }
+
+  count(change: 1 | -1) {
+    this.unanswered += change;
+    this.emit('unsyncedChanges');
+  }
+
+  close() {
+    this.isSynced = false;
+    this.emit('close');
+  }
+
+  /** Connects again, as after a close, with everything answered. */
+  reopen() {
+    this.unanswered = 0;
+    this.isSynced = true;
+    this.emit('unsyncedChanges');
   }
 }
 
 function sharedDraft() {
   const doc = new Y.Doc();
   const line = new Line();
-  doc.on('update', () => {
-    line.unconfirmed += 1;
-  });
+  doc.on('update', () => line.count(1));
   const text = doc.getText('text');
   const undoManager = new Y.UndoManager(text, { captureTimeout: 0 });
-  const news = { confirmed: vi.fn(), undone: vi.fn() };
+  const news = { stored: vi.fn(), undone: vi.fn() };
   const put = (words: string) =>
     followChange({ provider: line as never, undoManager }, news, () => {
       if (words) text.insert(0, words);
@@ -45,34 +60,82 @@ function sharedDraft() {
 }
 
 describe('a followed change of a shared draft', () => {
-  it('is confirmed once, when the service has every word and not before', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is not stored while the service has not answered every word', () => {
     const { line, news, text, put } = sharedDraft();
-    expect(put('kept')).toBe(true);
+    expect(put('kept').hasNewText).toBe(true);
     text.insert(0, 'typed on ');
-    line.confirmOne();
-    expect(news.confirmed).not.toHaveBeenCalled();
-    line.confirmOne();
-    text.insert(0, 'more ');
-    line.confirmOne();
-    expect(news.confirmed).toHaveBeenCalledTimes(1);
+    line.count(-1);
+    vi.advanceTimersByTime(STORED_AFTER_MS * 2);
+    expect(news.stored).not.toHaveBeenCalled();
   });
 
-  it('is not confirmed any more once it was undone', () => {
-    const { line, news, undoManager, put } = sharedDraft();
+  it('is stored once, when the connection held long enough after the answer, also while typing on', () => {
+    const { line, news, text, put } = sharedDraft();
     put('kept');
+    line.count(-1);
+    vi.advanceTimersByTime(STORED_AFTER_MS - 1);
+    text.insert(0, 'typed on ');
+    line.count(-1);
+    expect(news.stored).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(news.stored).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(STORED_AFTER_MS * 2);
+    expect(news.stored).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not stored when the connection closed after the answer, as after a refused store', () => {
+    const { line, news, put } = sharedDraft();
+    put('kept');
+    line.count(-1);
+    vi.advanceTimersByTime(STORED_AFTER_MS - 1);
+    line.close();
+    vi.advanceTimersByTime(STORED_AFTER_MS * 2);
+    expect(news.stored).not.toHaveBeenCalled();
+    line.reopen();
+    vi.advanceTimersByTime(STORED_AFTER_MS - 1);
+    expect(news.stored).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(news.stored).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not stored by waiting after the editor closed', () => {
+    const { line, news, put } = sharedDraft();
+    put('kept');
+    line.count(-1);
+    line.emit('destroy');
+    vi.advanceTimersByTime(STORED_AFTER_MS * 2);
+    expect(news.stored).not.toHaveBeenCalled();
+  });
+
+  it('is stored at once by a publish', () => {
+    const { news, put } = sharedDraft();
+    put('kept').noteStored();
+    expect(news.stored).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not stored any more once it was undone, also not by a publish', () => {
+    const { line, news, undoManager, put } = sharedDraft();
+    const change = put('kept');
+    line.count(-1);
     undoManager.undo();
-    line.confirmOne();
-    line.confirmOne();
+    line.count(-1);
+    vi.advanceTimersByTime(STORED_AFTER_MS * 2);
+    change.noteStored();
     expect(news.undone).toHaveBeenCalledTimes(1);
-    expect(news.confirmed).not.toHaveBeenCalled();
+    expect(news.stored).not.toHaveBeenCalled();
   });
 
-  it('is undone also after the service confirmed it', () => {
-    const { line, news, undoManager, put } = sharedDraft();
-    put('kept');
-    line.confirmOne();
+  it('is undone also after it was stored', () => {
+    const { news, undoManager, put } = sharedDraft();
+    put('kept').noteStored();
     undoManager.undo();
-    expect(news.confirmed).toHaveBeenCalledTimes(1);
     expect(news.undone).toHaveBeenCalledTimes(1);
   });
 
@@ -85,12 +148,13 @@ describe('a followed change of a shared draft', () => {
     expect(news.undone).not.toHaveBeenCalled();
   });
 
-  it('that changed no text is confirmed at once, and the Undo of an earlier change is not its own', () => {
+  it('that changed no text has no step for Undo, and is stored as well', () => {
     const { line, news, text, undoManager, put } = sharedDraft();
     text.insert(0, 'before');
-    line.confirmOne();
-    expect(put('')).toBe(false);
-    expect(news.confirmed).toHaveBeenCalledTimes(1);
+    line.count(-1);
+    expect(put('').hasNewText).toBe(false);
+    vi.advanceTimersByTime(STORED_AFTER_MS);
+    expect(news.stored).toHaveBeenCalledTimes(1);
     undoManager.undo();
     expect(news.undone).not.toHaveBeenCalled();
   });

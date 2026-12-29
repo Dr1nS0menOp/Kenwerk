@@ -4,10 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
-### Improved: "Put it back" on a page that is edited together (wave FX40)
+### Improved: "Put it back" and "Use it for everyone" on a page that is edited together (wave FX40)
 - A message now says that the text is in the shared draft for everyone, with Undo, as after restoring a version. Undo takes the text back and offers it again
-- A text you put back is no longer offered at your next visit. When the connection was down and the text did not arrive, it still is
-- While Suggest changes is on, putting a text back waits, as restoring a version does
+- A text you put back is no longer offered at your next visit once it is stored, which takes up to 20 seconds, or a publish. When it was not stored, or you left before that, it still is
+- A private draft that you use for everyone brings its title along, and is deleted once the shared draft is stored
+- While Suggest changes is on, both wait, as restoring a version does
 - Upgrade impact: none
 
 ### Fixed: Markdown keeps values in their column and says what it cannot hold (wave FX56)
