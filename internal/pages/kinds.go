@@ -79,6 +79,17 @@ func checkDraftKind(kind string, doc document.Node) error {
 	return checkDocumentKind(kind, doc)
 }
 
+// lockToSetKind locks a page that becomes another kind. A post leaves the tree, so that takes the tree before the
+// page, as a move does.
+func (s *Service) lockToSetKind(ctx context.Context, tx pgx.Tx, c identity.Caller, id uuid.UUID, kind string) (Page, error) {
+	if kind == KindPost {
+		if _, err := s.holdInTree(ctx, tx, c, id, permissions.PageEdit); err != nil {
+			return Page{}, err
+		}
+	}
+	return s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
+}
+
 // SetKind turns a page into another kind. A folder keeps its old text in its
 // versions, so it comes back when it is a page again.
 func (s *Service) SetKind(ctx context.Context, c identity.Caller, id uuid.UUID, kind string) (Page, error) {
@@ -87,7 +98,7 @@ func (s *Service) SetKind(ctx context.Context, c identity.Caller, id uuid.UUID, 
 	}
 	var out Page
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := s.lockPageFor(ctx, tx, c, id, permissions.PageEdit)
+		p, err := s.lockToSetKind(ctx, tx, c, id, kind)
 		if err != nil {
 			return err
 		}
