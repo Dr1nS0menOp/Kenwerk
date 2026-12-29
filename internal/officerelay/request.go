@@ -13,8 +13,8 @@ import (
 type kind int
 
 const (
-	// kindNone is a path the relay does not know: it does not exist.
-	kindNone kind = iota
+	// The zero kind is a path the relay does not know: it does not exist.
+	_ kind = iota
 	// kindStatic is a file of the editor itself, which holds nothing of a person.
 	kindStatic
 	// kindPage is the page of the editor for one document.
