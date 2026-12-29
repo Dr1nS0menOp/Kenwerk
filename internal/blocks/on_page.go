@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -18,10 +19,12 @@ import (
 
 // What one request for all live blocks of a page may cost (spec 096, D79).
 const (
-	pageRows  = 20
-	pageCost  = 40
-	pageBytes = 256 << 10
-	pageTime  = 5 * time.Second
+	pageBlocks = 200
+	pageRows   = 20
+	pageCost   = 40
+	pageBytes  = 256 << 10
+	pageMemory = 40 << 20
+	pageTime   = 5 * time.Second
 )
 
 // Why a live block of a page has no answer.
@@ -42,31 +45,35 @@ type OnPage struct {
 	Scope    string `json:"scope,omitempty"`
 }
 
-// OfPage answers the live blocks of a page in the order of its text. Each answer is the one Answer
+// PageAnswers are the answers of the first live blocks of a page, and how many come after those.
+type PageAnswers struct {
+	Blocks  []OnPage `json:"blocks"`
+	LeftOut int      `json:"left_out,omitempty"`
+}
+
+// OfPage answers the first pageBlocks live blocks of a page in the order of its text. Each answer is the one Answer
 // gives this reader. holds says whether the credential holds a scope: a block that shows what has a
 // scope of its own, such as tasks, needs that scope as well.
-func (s *Service) OfPage(ctx context.Context, c identity.Caller, pageID uuid.UUID, doc document.Node, holds func(scope string) bool) ([]OnPage, error) {
+func (s *Service) OfPage(ctx context.Context, c identity.Caller, pageID uuid.UUID, doc document.Node, holds func(scope string) bool) (PageAnswers, error) {
 	inTime, cancel := context.WithTimeout(ctx, pageTime)
 	defer cancel()
-	left := budget{cost: pageCost, bytes: pageBytes}
+	left := budget{cost: pageCost, bytes: pageBytes, memory: pageMemory}
 	found := document.LiveBlocks(doc)
-	out := make([]OnPage, 0, len(found))
-	for _, n := range found {
+	answered := found[:min(len(found), pageBlocks)]
+	out := PageAnswers{Blocks: make([]OnPage, 0, len(answered)), LeftOut: len(found) - len(answered)}
+	for _, n := range answered {
 		one, err := s.onPage(inTime, c, requestOf(n, pageID), holds, &left)
 		if err != nil && ctx.Err() == nil && inTime.Err() != nil {
 			left.cost, err = 0, nil // out of time: the rest is told so without a query
 			one = OnPage{Kind: one.Kind, NoAnswer: NoAnswerLimit}
 		}
 		if err != nil {
-			return nil, err
+			return PageAnswers{}, err
 		}
-		out = append(out, one)
+		out.Blocks = append(out.Blocks, one)
 	}
 	return out, nil
 }
-
-// budget is what is left for the blocks of one page.
-type budget struct{ cost, bytes int }
 
 func requestOf(n document.Node, pageID uuid.UUID) Request {
 	kind, _ := n.Attrs["kind"].(string)
@@ -91,13 +98,13 @@ func (s *Service) onPage(ctx context.Context, c identity.Caller, in Request, hol
 			return out, nil
 		}
 	}
-	// Every person of a list is looked up by itself, and every included page is read by itself.
-	people, _ := in.Settings["people"].([]any)
-	if left.cost -= 1 + len(people); left.cost < 0 {
+	in, people, more := firstPeople(in)
+	if left.cost < 1+people {
 		out.NoAnswer = NoAnswerLimit
 		return out, nil
 	}
-	in.includes = &left.cost
+	left.cost -= 1 + people
+	in.left = left
 	answer, err := s.Answer(ctx, c, in)
 	var refused *apperr.Error
 	if errors.As(err, &refused) {
@@ -107,7 +114,20 @@ func (s *Service) onPage(ctx context.Context, c identity.Caller, in Request, hol
 	if err != nil {
 		return out, err
 	}
+	out.More = more
 	return out.with(answer, left)
+}
+
+// firstPeople cuts the people a block names to the rows it may give, because each is looked up by
+// itself. It says how many are left and whether there were more.
+func firstPeople(in Request) (cut Request, named int, more bool) {
+	people, _ := in.Settings["people"].([]any)
+	if len(people) <= pageRows {
+		return in, len(people), false
+	}
+	in.Settings = maps.Clone(in.Settings)
+	in.Settings["people"] = people[:pageRows]
+	return in, pageRows, true
 }
 
 // with adds an answer, cut to pageRows, when it still fits.

@@ -31,6 +31,7 @@ func TestALiveBlockComesBackAsItWas(t *testing.T) {
 		"on the page":        aFilterList,
 		"without settings":   `{"type":"dynamic","attrs":{"kind":"toc"}}`,
 		"in a list":          `{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]},` + aFilterList + `]}]}`,
+		"in a task":          `{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":false},"content":[{"type":"paragraph","content":[{"type":"text","text":"x"}]},` + aFilterList + `]}]}`,
 		"in a panel":         `{"type":"panel","attrs":{"kind":"info"},"content":[` + aFilterList + `]}`,
 		"in a cell":          tableOf(rowOf(headOf("A"), headOf("B")), rowOf(`{"type":"tableCell","content":[`+aFilterList+`]}`, cellOf("1"))),
 		"in a cell of lines": tableOf(rowOf(headOf("A")), rowOf(`{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"x"},{"type":"hardBreak"},{"type":"text","text":"y"}]},`+aFilterList+`]}`)),
@@ -51,6 +52,17 @@ func TestCodeAPersonWroteDoesNotBecomeALiveBlock(t *testing.T) {
 	first := normalized(t, `{"type":"codeBlock","attrs":{"language":"`+LiveBlockLanguage+`"},"content":[{"type":"text","text":"{\"kind\":\"toc\"}"}]}`)
 	if _, again, _ := throughMarkdown(t, first, first); len(LiveBlocks(again)) != 0 {
 		t.Fatalf("code became a live block: %s", asJSON(t, again))
+	}
+}
+
+// Code in a cell has no language, so what a person typed there is told apart by a space.
+func TestCodeAPersonTypedInACellDoesNotBecomeALiveBlock(t *testing.T) {
+	for _, typed := range []string{`kenwerk-block {\"kind\":\"toc\"}`, `kenwerk-block  {\"kind\":\"toc\"}`} {
+		code := `{"type":"paragraph","content":[{"type":"text","text":"` + typed + `","marks":[{"type":"code"}]}]}`
+		first := normalized(t, tableOf(rowOf(headOf("A")), rowOf(`{"type":"tableCell","content":[`+code+`]}`)))
+		if markdown, again, warnings := throughMarkdown(t, first, first); asJSON(t, again) != asJSON(t, first) || len(warnings) != 0 {
+			t.Errorf("%v\n%s\nfirst:  %s\nsecond: %s", warnings, markdown, asJSON(t, first), asJSON(t, again))
+		}
 	}
 }
 

@@ -188,15 +188,6 @@ func messageBlock(text string) []document.Node {
 	return []document.Node{{Type: document.TypeParagraph, Content: []document.Node{{Type: document.TypeText, Text: text}}}}
 }
 
-// mayInclude counts one more included page, and says whether the request may still read it.
-func (r reader) mayInclude() bool {
-	if r.includes == nil {
-		return true
-	}
-	*r.includes--
-	return *r.includes >= 0
-}
-
 // noDeeper says why the text of a page is not shown inside the pages around it, or nothing when it
 // may be.
 func noDeeper(page uuid.UUID, around map[uuid.UUID]bool, depth int) string {
@@ -215,33 +206,15 @@ func (r reader) expand(ctx context.Context, in document.Include, seen map[uuid.U
 	if why := noDeeper(in.Page, seen, depth); why != "" {
 		return messageBlock(why), &Row{ID: in.Page}, nil
 	}
-	if !r.mayInclude() {
+	if !r.left.takePage() {
 		return messageBlock("More pages are shown here than one answer holds."), &Row{ID: in.Page}, nil
 	}
 	if ok, err := r.visible(ctx, in.Page); !ok {
 		return nil, nil, err
 	}
-	var raw []byte
-	source := &Row{ID: in.Page}
-	err := r.s.pool.QueryRow(ctx, `SELECT v.document, p.title FROM pages p
-		JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version WHERE p.id = $1`, in.Page).Scan(&raw, &source.Title)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, nil
-	}
-	if err != nil {
+	blocks, source, err := r.textOf(ctx, in)
+	if err != nil || source == nil {
 		return nil, nil, err
-	}
-	doc, err := document.Parse(raw)
-	if err != nil {
-		return nil, nil, err
-	}
-	blocks := doc.Content
-	if in.Name != "" {
-		found, ok := document.Excerpt(doc, in.Name)
-		if !ok {
-			return nil, nil, nil
-		}
-		blocks = found
 	}
 	inner := map[uuid.UUID]bool{in.Page: true}
 	for id := range seen {
@@ -249,6 +222,39 @@ func (r reader) expand(ctx context.Context, in document.Include, seen map[uuid.U
 	}
 	out, err := r.expandAll(ctx, blocks, inner, depth)
 	return out, source, err
+}
+
+// textOf reads the page of an include, or the part of it that has the name asked for. It gives no
+// source when there is none, and a message when the text is more than the request may still read.
+func (r reader) textOf(ctx context.Context, in document.Include) ([]document.Node, *Row, error) {
+	var raw []byte
+	source := &Row{ID: in.Page}
+	// The database measures the text, so one that does not fit never gets here.
+	err := r.s.pool.QueryRow(ctx, `SELECT CASE WHEN $2::bigint IS NULL OR octet_length(v.document::text) <= $2::bigint THEN v.document END, p.title
+		FROM pages p JOIN page_versions v ON v.page_id = p.id AND v.number = p.current_version WHERE p.id = $1`,
+		in.Page, r.left.longestDocument()).Scan(&raw, &source.Title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if raw == nil {
+		return messageBlock("The pages shown here hold more text than one answer reads."), source, nil
+	}
+	r.left.takeDocument(len(raw))
+	doc, err := document.Parse(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if in.Name == "" {
+		return doc.Content, source, nil
+	}
+	found, ok := document.Excerpt(doc, in.Name)
+	if !ok {
+		return nil, nil, nil
+	}
+	return found, source, nil
 }
 
 func (r reader) expandAll(ctx context.Context, nodes []document.Node, seen map[uuid.UUID]bool, depth int) ([]document.Node, error) {

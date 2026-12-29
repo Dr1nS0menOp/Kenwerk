@@ -65,7 +65,7 @@ func (s *Server) handleBlockAnswers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"blocks": answers})
+	writeJSON(w, http.StatusOK, answers)
 }
 
 func (s *Server) handleUsedBy(w http.ResponseWriter, r *http.Request) {
