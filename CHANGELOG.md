@@ -4,6 +4,12 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Improved: "Put it back" on a page that is edited together (wave FX40)
+- A message now says that the text is in the shared draft for everyone, with Undo, as after restoring a version. Undo takes the text back and offers it again
+- A text you put back is no longer offered at your next visit. When the connection was down and the text did not arrive, it still is
+- While Suggest changes is on, putting a text back waits, as restoring a version does
+- Upgrade impact: none
+
 ### Fixed: Markdown keeps values in their column and says what it cannot hold (wave FX56)
 - In a table with merged cells, an assistant and an export saw values under the wrong column. Each value now stays in its own place. An export leaves the other places of a merged cell empty; an assistant sees `{merged left}` or `{merged up}` there, and the cells stay merged when it writes the page back
 - A footnote of one word or one address lost its text when Markdown was read. The text of every footnote is now kept, as a paragraph after its mark

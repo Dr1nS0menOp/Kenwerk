@@ -33,6 +33,7 @@ import {
   seed,
   takenShared,
   useSharedTitle,
+  sharedUndo,
   useTogether,
   writeSharedTitle,
   type CollabInfo,
@@ -40,6 +41,7 @@ import {
   type PublishOver,
   type Together,
 } from '../components/editor/together';
+import { followChange } from '../components/editor/followed-change';
 import { SheetEditor } from '../components/sheet/editor';
 import { BoardDrawing } from '../components/whiteboard/board-drawing';
 import { PageHeader, usePageLook } from '../components/page-header';
@@ -695,9 +697,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
    * is the published one, which the history has.
    */
   const restoreBackup = (wanted: Offer) => {
+    if (together) {
+      putInShared(together, wanted);
+      return;
+    }
     const present = presentText();
     const published = JSON.stringify({ title: page.title, document: page.document });
-    if (together || isSameText(present.copy, wanted.copy) || isSameText(present.copy, published)) {
+    if (isSameText(present.copy, wanted.copy) || isSameText(present.copy, published)) {
       putBack(wanted, []);
       return;
     }
@@ -712,16 +718,6 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   const putBack = ({ copy, backup: kept }: Offer, replaced: Offer[]) => {
     setOffers([...replaced, ...offers.filter((other) => other.copy !== copy)]);
-    if (together) {
-      // The shared editor starts from the shared text, so the words go in as a change of it, which
-      // Undo takes back. Their copy stays: nothing says when the service has them.
-      const editor = sharedEditor.current;
-      if (!editor) return;
-      editor.commands.setContent(kept.document);
-      doc.current = editor.getJSON() as Json;
-      changeTitle(kept.title);
-      return;
-    }
     doc.current = kept.document;
     titleRef.current = kept.title;
     // What it does not say it did not know: the server then tells what it would leave out.
@@ -732,6 +728,52 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     schedule();
     keepInBrowser();
     if (isKept.current) dropCopy(backupKey, copy);
+  };
+
+  const offerAgain = (wanted: Offer) => {
+    setOffers((now) => [wanted, ...now.filter((other) => other.copy !== wanted.copy)]);
+    if (keptCopies(backupKey).includes(wanted.copy)) return;
+    try {
+      keepReplaced(backupKey, wanted.copy);
+    } catch {
+      toast({ message: t('editor.noCopyKept') });
+    }
+  };
+
+  /**
+   * Puts an offered text into the shared draft for everyone, as restoring a version does. The browser
+   * keeps its copy until the service has the words, so leaving while the line is down loses nothing.
+   * Undo offers the text again.
+   */
+  const putInShared = (shared: Together, wanted: Offer) => {
+    const editor = sharedEditor.current;
+    if (!editor) return;
+    // A whole text as one proposal would bury every other one (spec 105, 2.2).
+    if (suggesting) {
+      toast({ message: t('suggest.putBackWhileSuggesting') });
+      return;
+    }
+    const titleBefore = titleRef.current;
+    const hasNewText = followChange(
+      { provider: shared.provider, undoManager: sharedUndo(editor.state) },
+      { confirmed: () => dropCopy(backupKey, wanted.copy), undone: () => offerAgain(wanted) },
+      () => {
+        restoreText(editor, wanted.backup.document);
+        changeTitle(wanted.backup.title);
+      },
+    );
+    doc.current = editor.getJSON() as Json;
+    setOffers((now) => now.filter((other) => other.copy !== wanted.copy));
+    toast({
+      message: t('editor.backupRestoredShared'),
+      action: {
+        label: t('page.undo'),
+        run: () => {
+          if (hasNewText) editor.chain().focus().undo().run();
+          changeTitle(titleBefore);
+        },
+      },
+    });
   };
 
   const editorReady = useCallback(

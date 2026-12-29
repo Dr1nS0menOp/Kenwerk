@@ -323,10 +323,15 @@ export function writeSharedTitle(together: Together, title: string) {
   });
 }
 
+/** The Undo of this person in a shared document; a text of one person has another kind. */
+export function sharedUndo(state: EditorState): Y.UndoManager | undefined {
+  const undo = yUndoPluginKey.getState(state) as { undoManager?: Y.UndoManager } | undefined;
+  return undo?.undoManager;
+}
+
 /** A block command is one step for undo, also on the shared document. */
 export function endUndoStep(state: EditorState) {
-  const undo = yUndoPluginKey.getState(state) as { undoManager?: { stopCapturing: () => void } } | undefined;
-  undo?.undoManager?.stopCapturing();
+  sharedUndo(state)?.stopCapturing();
 }
 
 interface PresentEditor {

@@ -10195,6 +10195,12 @@ mutate_web "a save of a shared text counts as one of a private draft" src/views/
   's.replace("if (!this.isChanged || !send) return true;", "if (!this.isChanged) return true;").replace("sendWithText(send)", "sendWithText(send ?? (() => Promise.resolve()))")' src/views/draft-saver.test.ts
 mutate_web "the text being typed takes the place of one still offered" src/kept-copy.ts \
   's.replace("stored !== null \x26\x26 stored !== own", "false \x26\x26 stored !== own")' src/kept-copy.test.ts
+mutate_web "a text put back in the shared draft loses its copy before the service has it" src/components/editor/followed-change.ts \
+  's.replace("if (provider.hasUnsyncedChanges) return;", "")' src/components/editor/followed-change.test.ts
+mutate_web "a text put back and undone loses its copy" src/components/editor/followed-change.ts \
+  's.replace("    provider.off(\x27unsyncedChanges\x27, noteSynced);\n    news.undone();", "    news.undone();")' src/components/editor/followed-change.test.ts
+mutate_web "the Undo of another change offers a text put back again" src/components/editor/followed-change.ts \
+  's.replace(" || stackItem !== step", "")' src/components/editor/followed-change.test.ts
 mutate_web "every editor of a draft has a queue of its own" src/save-queue.ts \
   's.replace("queues.set(draft, queue);", "")' src/save-queue.test.ts
 mutate_web "an editor opens before a save asked for meanwhile" src/save-queue.ts \
