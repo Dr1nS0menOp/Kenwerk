@@ -27,8 +27,8 @@ func aRichPage(req Request) Response {
 		{"type":"dynamic","attrs":{"kind":"recently_updated"}}]}}`)
 }
 
-// answerOf calls a tool and reads the JSON of its answer, after the line that marks it as content.
-func answerOf(t *testing.T, api Caller, name string, arguments map[string]any) map[string]any {
+// toolAnswer calls a tool and reads the JSON of its answer, after the line that marks it as content.
+func toolAnswer(t *testing.T, api Caller, name string, arguments map[string]any) map[string]any {
 	t.Helper()
 	text, failed := callTool(t, connect(t, api, everyScope), name, arguments)
 	start := strings.Index(text, "{\"")
@@ -49,30 +49,30 @@ func listOf(v any) string {
 }
 
 func TestAPageSaysWhatItsMarkdownLeavesOut(t *testing.T) {
-	got := answerOf(t, &fakeAPI{answer: aRichPage}, "get_page", map[string]any{"page_id": pageID1})
+	got := toolAnswer(t, &fakeAPI{answer: aRichPage}, "get_page", map[string]any{"page_id": pageID1})
 	if markdown, _ := got["markdown"].(string); !strings.Contains(markdown, "| {merged up} | Production: down |") {
 		t.Errorf("the value is not under its own column:\n%s", markdown)
 	}
 	if left := listOf(got["not_in_markdown"]); left != `["live blocks: 1"]` {
 		t.Errorf("left out: %s", left)
 	}
-	plain := answerOf(t, &fakeAPI{answer: aPage}, "get_page", map[string]any{"page_id": pageID1})
+	plain := toolAnswer(t, &fakeAPI{answer: aPage}, "get_page", map[string]any{"page_id": pageID1})
 	if _, there := plain["not_in_markdown"]; there {
 		t.Errorf("a page of plain text says it lost something: %v", plain)
 	}
 }
 
 func TestAnEarlierVersionSaysWhatItsMarkdownLeavesOut(t *testing.T) {
-	got := answerOf(t, &fakeAPI{answer: aRichPage}, "get_page_version", map[string]any{"page_id": pageID1, "version": 3})
+	got := toolAnswer(t, &fakeAPI{answer: aRichPage}, "get_page_version", map[string]any{"page_id": pageID1, "version": 3})
 	if left := listOf(got["not_in_markdown"]); left != `["live blocks: 1"]` {
 		t.Errorf("left out: %s", left)
 	}
 }
 
 func TestAWriteSaysWhatThePageLost(t *testing.T) {
-	read, _ := answerOf(t, &fakeAPI{answer: aRichPage}, "get_page", map[string]any{"page_id": pageID1})["markdown"].(string)
+	read, _ := toolAnswer(t, &fakeAPI{answer: aRichPage}, "get_page", map[string]any{"page_id": pageID1})["markdown"].(string)
 	update := func(markdown string) string {
-		return listOf(answerOf(t, &fakeAPI{answer: aRichPage}, "update_page",
+		return listOf(toolAnswer(t, &fakeAPI{answer: aRichPage}, "update_page",
 			map[string]any{"page_id": pageID1, "base_version": 3, "markdown": markdown})["warnings"])
 	}
 	if same := update(read); strings.Contains(same, "merged") || !strings.Contains(same, "fewer live blocks: 1 before, 0 now. Version 3") {
@@ -86,12 +86,12 @@ func TestAWriteSaysWhatThePageLost(t *testing.T) {
 
 func TestACommentSaysWhatCouldNotBeKept(t *testing.T) {
 	arguments := map[string]any{"page_id": pageID1, "markdown": "Fact[^1].\n\n[^1]: Source\n"}
-	got := answerOf(t, &fakeAPI{answer: aRichPage}, "add_comment", arguments)
+	got := toolAnswer(t, &fakeAPI{answer: aRichPage}, "add_comment", arguments)
 	if said := listOf(got["warnings"]); !strings.Contains(said, "footnote") {
 		t.Errorf("warnings: %s", said)
 	}
 	arguments["markdown"] = "Fine."
-	if _, there := answerOf(t, &fakeAPI{answer: aRichPage}, "add_comment", arguments)["warnings"]; there {
+	if _, there := toolAnswer(t, &fakeAPI{answer: aRichPage}, "add_comment", arguments)["warnings"]; there {
 		t.Error("a plain comment comes with warnings")
 	}
 }

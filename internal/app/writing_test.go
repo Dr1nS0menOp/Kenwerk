@@ -28,8 +28,9 @@ func TestTypingHelpIsOnUntilSwitchedOff(t *testing.T) {
 func TestPastedMarkdownBecomesACheckedDocument(t *testing.T) {
 	e := newEnv(t)
 	anna := e.user("anna@example.com", identity.PermUseProduct)
+	// The warnings beside the document name what was refused, as text.
 	got := mustJSON(t, anna.ok("POST", "/api/v1/markdown/document", map[string]any{
-		"markdown": "# Plan\n\n- one\n- two\n\n[bad](javascript:evil())\n\n<script>alert(1)</script>\n"}))
+		"markdown": "# Plan\n\n- one\n- two\n\n[bad](javascript:evil())\n\n<script>alert(1)</script>\n"})["document"])
 	for _, want := range []string{`"heading"`, `"bulletList"`, "Plan"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("%s is missing: %s", want, got)

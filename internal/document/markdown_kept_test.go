@@ -7,26 +7,29 @@ import (
 	"testing"
 )
 
+// footnotes holds each shape of a note with the lines that have to stay.
+var footnotes = map[string]struct {
+	source string
+	want   []string
+}{
+	"one word":               {"Fact[^1].\n\n[^1]: Source\n", []string{"Fact[^1].", "[^1]: Source"}},
+	"a sentence":             {"Fact[^1].\n\n[^1]: The source of it.\n", []string{"Fact[^1].", "[^1]: The source of it."}},
+	"an address":             {"Fact[^a].\n\n[^a]: https://example.com/a\n", []string{"Fact[^a].", "[^a]: https://example.com/a"}},
+	"an address in brackets": {"Fact[^a].\n\n[^a]: <https://example.com/a>\n", []string{"Fact[^a].", "[^a]: https://example.com/a"}},
+	"a word and a title":     {"Fact[^a].\n\n[^a]: Source \"second edition\"\n", []string{"Fact[^a].", `[^a]: Source "second edition"`}},
+	"two paragraphs":         {"Fact[^1].\n\n[^1]: First.\n\n    Second.\n\nAfter.\n", []string{"Fact[^1].", "[^1]: First.", "Second.", "After."}},
+	"two notes":              {"A[^1] b[^2].\n\n[^1]: One\n[^2]: Two\n", []string{"A[^1] b[^2].", "[^1]: One", "[^2]: Two"}},
+	"used twice":             {"A[^1] b[^1].\n\n[^1]: One\n", []string{"A[^1] b[^1].", "[^1]: One"}},
+	"used nowhere":           {"A.\n\n[^1]: One\n", []string{"A.", "[^1]: One"}},
+	"without its note":       {"A[^1].\n", []string{"A[^1]."}},
+	"empty":                  {"A[^1].\n\n[^1]:\n", []string{"A[^1].", "[^1]:"}},
+	"a list in the note":     {"A[^1].\n\n[^1]:\n    - One\n", []string{"A[^1].", "[^1]:", "One"}},
+}
+
 // A footnote is no part of the document format, so its mark and its text stay as words. Whatever
 // the shape of the note, nothing of it may go without a trace.
 func TestAFootnoteKeepsItsText(t *testing.T) {
-	for name, test := range map[string]struct {
-		source string
-		want   []string
-	}{
-		"one word":               {"Fact[^1].\n\n[^1]: Source\n", []string{"Fact[^1].", "[^1]: Source"}},
-		"a sentence":             {"Fact[^1].\n\n[^1]: The source of it.\n", []string{"Fact[^1].", "[^1]: The source of it."}},
-		"an address":             {"Fact[^a].\n\n[^a]: https://example.com/a\n", []string{"Fact[^a].", "[^a]: https://example.com/a"}},
-		"an address in brackets": {"Fact[^a].\n\n[^a]: <https://example.com/a>\n", []string{"Fact[^a].", "[^a]: https://example.com/a"}},
-		"a word and a title":     {"Fact[^a].\n\n[^a]: Source \"second edition\"\n", []string{"Fact[^a].", `[^a]: Source "second edition"`}},
-		"two paragraphs":         {"Fact[^1].\n\n[^1]: First.\n\n    Second.\n\nAfter.\n", []string{"Fact[^1].", "[^1]: First.", "Second.", "After."}},
-		"two notes":              {"A[^1] b[^2].\n\n[^1]: One\n[^2]: Two\n", []string{"A[^1] b[^2].", "[^1]: One", "[^2]: Two"}},
-		"used twice":             {"A[^1] b[^1].\n\n[^1]: One\n", []string{"A[^1] b[^1].", "[^1]: One"}},
-		"used nowhere":           {"A.\n\n[^1]: One\n", []string{"A.", "[^1]: One"}},
-		"without its note":       {"A[^1].\n", []string{"A[^1]."}},
-		"empty":                  {"A[^1].\n\n[^1]:\n", []string{"A[^1].", "[^1]:"}},
-		"a list in the note":     {"A[^1].\n\n[^1]:\n    - One\n", []string{"A[^1].", "[^1]:", "One"}},
-	} {
+	for name, test := range footnotes {
 		t.Run(name, func(t *testing.T) {
 			n, warnings := FromMarkdown([]byte(test.source), nil)
 			var lines []string
