@@ -181,6 +181,12 @@ func record(ctx context.Context, tx pgx.Tx, c identity.Caller, action string, s 
 // Create makes a space with a published home page. The route requires the
 // global "create spaces" permission. The creator becomes space admin.
 func (s *Service) Create(ctx context.Context, c identity.Caller, in Input) (Space, error) {
+	return s.CreateThen(ctx, c, in, nil)
+}
+
+// CreateThen makes a space as Create does and runs then, which may be nil, in the same
+// transaction: when it fails, no space stays and its key is free.
+func (s *Service) CreateThen(ctx context.Context, c identity.Caller, in Input, then func(pgx.Tx, Space) error) (Space, error) {
 	if !keyPattern.MatchString(in.Key) {
 		return Space{}, apperr.Invalid("A key has 2 to 32 letters, digits, dashes or underscores.")
 	}
@@ -197,10 +203,15 @@ func (s *Service) Create(ctx context.Context, c identity.Caller, in Input) (Spac
 	var out Space
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		out, err = s.create(ctx, tx, c, in, home)
-		return err
+		if out, err = s.create(ctx, tx, c, in, home); err != nil || then == nil {
+			return err
+		}
+		return then(tx, out)
 	})
-	return out, err
+	if err != nil {
+		return Space{}, err
+	}
+	return out, nil
 }
 
 // CreateIn makes a space inside tx, as Create does, for a module that makes a space as one

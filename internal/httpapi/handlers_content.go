@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
 	"github.com/kenwerk/kenwerk/internal/attachments"
@@ -224,21 +226,7 @@ func (s *Server) handleSpaceCreate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxDocumentBody, &in) {
 		return
 	}
-	var sp spaces.Space
-	var err error
-	if in.TemplateID != nil {
-		sp, err = s.deps.Templates.StartSpace(r.Context(), s.caller(r), in.input(), *in.TemplateID)
-	} else {
-		sp, err = s.deps.Spaces.Create(r.Context(), s.caller(r), in.input())
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	preset, err := s.deps.Spaces.StartingPreset(r.Context(), in.Preset)
-	if err == nil && preset != "" {
-		err = s.deps.Permissions.ApplyPreset(r.Context(), s.caller(r), sp.ID, preset)
-	}
+	sp, err := s.createSpace(r.Context(), s.caller(r), in)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -246,6 +234,24 @@ func (s *Server) handleSpaceCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, sp)
 }
 
+// createSpace makes a space with its starting permissions, from a template when one is named. All of
+// it happens in one transaction: a preset or a page that is refused leaves no space behind.
+func (s *Server) createSpace(ctx context.Context, c identity.Caller, in spaceBody) (spaces.Space, error) {
+	preset, err := s.deps.Spaces.StartingPreset(ctx, in.Preset)
+	if err != nil {
+		return spaces.Space{}, err
+	}
+	start := func(tx pgx.Tx, sp spaces.Space) error {
+		if preset == "" {
+			return nil
+		}
+		return s.deps.Permissions.ApplyPresetIn(ctx, tx, c, sp.ID, preset)
+	}
+	if in.TemplateID != nil {
+		return s.deps.Templates.StartSpace(ctx, c, in.input(), *in.TemplateID, start)
+	}
+	return s.deps.Spaces.CreateThen(ctx, c, in.input(), start)
+}
 func (s *Server) handleSpaceGet(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {

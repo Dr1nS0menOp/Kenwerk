@@ -105,8 +105,9 @@ func (s *Service) SaveSpace(ctx context.Context, c identity.Caller, spaceID uuid
 	return out, err
 }
 
-// StartSpace makes a space from a template.
-func (s *Service) StartSpace(ctx context.Context, c identity.Caller, in spaces.Input, templateID uuid.UUID) (spaces.Space, error) {
+// StartSpace makes a space from a template and runs then in the same transaction. The space, its
+// pages and what then does are made together or not at all.
+func (s *Service) StartSpace(ctx context.Context, c identity.Caller, in spaces.Input, templateID uuid.UUID, then func(pgx.Tx, spaces.Space) error) (spaces.Space, error) {
 	var raw []byte
 	err := s.pool.QueryRow(ctx, "SELECT bundle FROM space_templates WHERE id = $1", templateID).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -119,26 +120,27 @@ func (s *Service) StartSpace(ctx context.Context, c identity.Caller, in spaces.I
 	if err := json.Unmarshal(raw, &bundle); err != nil {
 		return spaces.Space{}, err
 	}
-	sp, err := s.spaces.Create(ctx, c, in)
-	if err != nil {
-		return sp, err
-	}
+	return s.spaces.CreateThen(ctx, c, in, func(tx pgx.Tx, sp spaces.Space) error {
+		if err := s.addBundle(ctx, tx, c, sp, bundle); err != nil {
+			return err
+		}
+		return then(tx, sp)
+	})
+}
+
+// addBundle makes the pages of a template under the home page of the new space.
+func (s *Service) addBundle(ctx context.Context, tx pgx.Tx, c identity.Caller, sp spaces.Space, bundle []BundlePage) error {
 	made := make([]uuid.UUID, len(bundle))
 	for i, entry := range bundle {
-		var parent *uuid.UUID
+		parent := sp.HomePageID
 		if entry.Parent >= 0 && entry.Parent < i {
 			parent = &made[entry.Parent]
-		} else {
-			parent = sp.HomePageID
 		}
-		p, err := s.pages.Create(ctx, c, pages.NewPage{SpaceID: sp.ID, ParentID: parent, Title: entry.Title})
+		id, err := s.pages.CreateWithTextIn(ctx, tx, c, pages.TextPage{SpaceID: sp.ID, ParentID: parent, Title: entry.Title, Document: entry.Document})
 		if err != nil {
-			return sp, err
+			return err
 		}
-		if _, err := s.pages.Publish(ctx, c, p.ID, pages.PublishInput{Title: entry.Title, Document: entry.Document}); err != nil {
-			return sp, err
-		}
-		made[i] = p.ID
+		made[i] = id
 	}
-	return sp, nil
+	return nil
 }

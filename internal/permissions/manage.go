@@ -230,6 +230,13 @@ func (s *Service) mayChangeSubject(ctx context.Context, tx pgx.Tx, c identity.Ca
 // ApplyPreset sets up a space with one of the whole-space presets. It keeps
 // directly listed users and groups, and replaces only the "all members" entry.
 func (s *Service) ApplyPreset(ctx context.Context, c identity.Caller, spaceID uuid.UUID, preset string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.ApplyPresetIn(ctx, tx, c, spaceID, preset)
+	})
+}
+
+// ApplyPresetIn is ApplyPreset inside tx, for a space that is being made in it.
+func (s *Service) ApplyPresetIn(ctx context.Context, tx pgx.Tx, c identity.Caller, spaceID uuid.UUID, preset string) error {
 	template := ""
 	switch preset {
 	case PresetTeamSpace:
@@ -239,15 +246,13 @@ func (s *Service) ApplyPreset(ctx context.Context, c identity.Caller, spaceID uu
 	default:
 		return apperr.Invalid("Unknown preset.")
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.RequireSpace(ctx, tx, c.UserID, spaceID, SpaceAdminister); err != nil {
-			return err
-		}
-		if err := ApplyTemplateTx(ctx, tx, spaceID, Subject{Type: SubjectAllMembers}, template); err != nil {
-			return err
-		}
-		return recordChange(ctx, tx, c, "permission.template.applied", "space", spaceID.String(), spaceID.String(), map[string]any{"preset": preset})
-	})
+	if err := s.RequireSpace(ctx, tx, c.UserID, spaceID, SpaceAdminister); err != nil {
+		return err
+	}
+	if err := ApplyTemplateTx(ctx, tx, spaceID, Subject{Type: SubjectAllMembers}, template); err != nil {
+		return err
+	}
+	return recordChange(ctx, tx, c, "permission.template.applied", "space", spaceID.String(), spaceID.String(), map[string]any{"preset": preset})
 }
 
 // Restrictions is the current state of a page's own restrictions.

@@ -181,7 +181,7 @@ A wiki that grows needs order. Today a page has no owner, no status and no label
 
 **Starter set.** Ten templates in our own words, shipped in the binary with a stable key: meeting notes, decision record, project plan, how-to guide, incident review, retrospective, requirements, onboarding plan, team home, weekly update. An administrator can hide them. An upgrade changes a starter only if nobody edited it.
 
-**Space templates.** An administrator saves a space as a template, or uses one of two starters (team, project). Creating a space offers them, and it runs as a job past 50 pages. At most 200 pages. The form for a new space also says who will get access, and an administrator sets the default permission set (SPC-008).
+**Space templates.** An administrator saves a space as a template, or uses one of two starters (team, project). Creating a space offers them, and it runs as a job past 50 pages. At most 200 pages. The space, the pages of its template and its starting permissions are made in one transaction: when one of them is refused, no space is made and the key stays free. The form for a new space also says who will get access, and an administrator sets the default permission set (SPC-008).
 
 **Edge cases:** a template's default parent that has gone is ignored. A field that was removed from the template drops its answer. A person without *create* in the space sees no gallery. An import with an unknown block is refused as a whole.
 
