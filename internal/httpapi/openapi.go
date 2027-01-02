@@ -4,6 +4,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -18,22 +20,21 @@ const openAPIVersion = "1.0.0"
 
 var pathParameter = regexp.MustCompile(`\{([a-z]+)\}`)
 
-func operation(method, path string, a Access) map[string]any {
+func operation(method, path string, a Access, shape routeShape) map[string]any {
 	parts := strings.Split(strings.TrimPrefix(path, "/api/v1/"), "/")
 	parameters := []any{}
 	for _, m := range pathParameter.FindAllStringSubmatch(path, -1) {
 		parameters = append(parameters, map[string]any{"name": m[1], "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
 	}
-	answers := map[string]any{
-		"200":     map[string]any{"description": "Done. Most routes answer with JSON."},
-		"default": map[string]any{"description": `An error, as {"error": {"code", "message"}}.`},
-	}
 	op := map[string]any{
 		"operationId": strings.ToLower(method) + " " + path,
 		"tags":        []string{parts[0]},
-		"parameters":  parameters,
+		"parameters":  append(parameters, shape.queryParameters()...),
 		"x-access":    a.String(),
-		"responses":   answers,
+		"responses":   shape.responses(),
+	}
+	if body := shape.requestBody(); body != nil {
+		op["requestBody"] = body
 	}
 	if a.Scope() != "" {
 		// The granular scope a token needs, and the classic scope it lies inside (spec 129);
@@ -52,6 +53,28 @@ func operation(method, path string, a Access) map[string]any {
 	return op
 }
 
+// describedPaths is the paths of the description. Its error names every route that has none.
+func describedPaths(routes []Route, shapes apiShapes) (map[string]map[string]any, error) {
+	paths := map[string]map[string]any{}
+	var unknown []error
+	for _, r := range routes {
+		method, path, found := strings.Cut(r.Pattern, " ")
+		if !found {
+			continue // the static web app has no method
+		}
+		shape := shapes.Routes[r.Pattern]
+		if !shape.described() {
+			unknown = append(unknown, fmt.Errorf("the API description knows nothing of the answer of %s", r.Pattern))
+			continue
+		}
+		if paths[path] == nil {
+			paths[path] = map[string]any{}
+		}
+		paths[path][strings.ToLower(method)] = operation(method, path, r.Access, shape)
+	}
+	return paths, errors.Join(unknown...)
+}
+
 // appScheme is how an app of an assistant connects, with the words of every scope it may ask for
 // (spec 129, section 12).
 func appScheme() map[string]any {
@@ -68,26 +91,23 @@ func appScheme() map[string]any {
 }
 
 // OpenAPI describes the API from the route table, so no route can go missing and no
-// entry can outlive its route (spec 015, D19). It covers routes and rules, and not
-// every field.
+// entry can outlive its route (spec 015, D19). What a route takes and answers comes from its
+// handler; a route of which nothing is known is an error, which a test finds.
 func OpenAPI(routes []Route) ([]byte, error) {
-	paths := map[string]map[string]any{}
-	for _, r := range routes {
-		method, path, found := strings.Cut(r.Pattern, " ")
-		if !found {
-			continue // the static web app has no method
-		}
-		if paths[path] == nil {
-			paths[path] = map[string]any{}
-		}
-		paths[path][strings.ToLower(method)] = operation(method, path, r.Access)
+	shapes, err := readShapes()
+	if err != nil {
+		return nil, err
+	}
+	paths, err := describedPaths(routes, shapes)
+	if err != nil {
+		return nil, err
 	}
 	raw, err := json.MarshalIndent(map[string]any{
 		"openapi": "3.1.0",
 		"info": map[string]any{"title": "Kenwerk API", "version": openAPIVersion,
 			"description": "See docs/api/README.md for what stays stable."},
 		"servers": []any{map[string]any{"url": "/"}},
-		"components": map[string]any{"securitySchemes": map[string]any{
+		"components": map[string]any{"schemas": shapes.Schemas, "securitySchemes": map[string]any{
 			"token":   map[string]any{"type": "http", "scheme": "bearer"},
 			"session": map[string]any{"type": "apiKey", "in": "cookie", "name": "kenwerk_session"},
 			"app":     appScheme()}},
