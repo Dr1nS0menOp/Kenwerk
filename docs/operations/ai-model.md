@@ -23,6 +23,24 @@ streamed answer), which many providers and most programs that serve a local mode
 4. Press **Check**. Kenwerk sends one short fixed question, with nothing of yours in it.
 5. Turn on **People may write with** the name. Saving never does this by itself.
 
+### Examples
+
+These are examples, not a recommendation. The provider's own page lists its models.
+
+| Where the model is | Address | Model |
+|---|---|---|
+| Claude | `https://api.anthropic.com/v1` | `claude-opus-5-6` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-6.2-sol` |
+| A program on your own network, such as Ollama | `http://<the machine>:11434/v1` | `gpt-oss:20b` |
+
+For Claude, the key is a Developer API key of the Claude Console, scoped to one workspace: Kenwerk sends no
+workspace header. For a model on your own network, turn **The AI is on our own network** on; plain `http` also
+needs `KENWERK_OUTWARD_ALLOW_PRIVATE=true`, and `localhost` is always refused (see below).
+
+A key is a key for programs (API key) from the provider's developer console, not the login or the subscription
+of its chat site. An address without its version, such as `/v1`, makes **Check** answer that the address or
+model is not known; Kenwerk adds nothing to the address by itself.
+
 ### The key from the environment
 
 ```

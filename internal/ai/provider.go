@@ -50,7 +50,7 @@ var failureWords = map[Failure]string{
 	FailLimit:       "The AI has reached a limit at its provider. Try again later.",
 	FailTimeout:     "The AI took too long. Try again, or ask for something shorter.",
 	FailUnreachable: "The AI does not answer now. Try again later.",
-	FailUnknown:     "The AI does not know the model or the address of this connection. An administrator can check it.",
+	FailUnknown:     "The AI does not know this address or model. The address may miss its version, such as /v1, or the model name is unknown. An administrator can check the connection.",
 	FailRefused:     "The AI did not take the request. It may be too long for this model.",
 	FailAnswer:      "The AI gave an answer that Kenwerk cannot use. Try again.",
 	FailBroken:      "The answer broke off before it was whole. Try again.",

@@ -89,7 +89,8 @@ SPC-115 plans switches for kinds of item in the Features section of space settin
 - **Key**, a secret sealed by the keyring (`keys.Seal`, context `ai provider key`), never read back, with `SecretChange` keep, set or remove as every other secret form (`internal/settings/secret.go`). A value from the environment (`KENWERK_AI_KEY` or `KENWERK_AI_KEY_FILE`) wins and shows as locked.
 - **Who may use it:** everyone but guests (the default), or chosen groups. Guests never, unless chosen by name.
 - **A limit per person:** requests per day, default 50, from 1 to 1,000; and a limit for the instance of requests at once, default 4.
-- **Check**, which sends one tiny request and shows the answer's model name and the time it took, or the error in words.
+- **Check**, which sends one tiny request and shows the answer's model name and the time it took, or the error in words. A "not found" names both causes: the address may miss its version, such as `/v1`, or the model name is unknown. The address is never changed by itself.
+- **Examples** in the form: three addresses with a model that goes with each (Claude, OpenAI, a program on the own network), said to be examples and no recommendation, and under the key that it is a key for programs, not the login of a chat site.
 - **Off by default.** Saving does not switch it on; a switch at the top of the section does, with an audit event. AI is an experimental part (`ai`) that starts off (ADR-043, ADR-055).
 
 Only one AI connection is active at a time (D4). The section shows the notice of PLT-187 about what leaves the instance.

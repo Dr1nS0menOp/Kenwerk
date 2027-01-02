@@ -198,6 +198,21 @@ function LimitFields({ form, set }: { form: AIForm; set: (change: Partial<AIForm
   );
 }
 
+/** Rows to copy from. Examples and no recommendation: a provider names its own models. */
+function Examples() {
+  const { t } = useTranslation();
+  return (
+    <div className="muted">
+      <p>{t('aiModel.examples')}</p>
+      <ul>
+        <li>{t('aiModel.exampleClaude')}</li>
+        <li>{t('aiModel.exampleOpenai')}</li>
+        <li>{t('aiModel.exampleOwn')}</li>
+      </ul>
+    </div>
+  );
+}
+
 /** Where the AI is, and the key it asks for. */
 function ServerFields({
   view,
@@ -234,6 +249,7 @@ function ServerFields({
           onChange={(e) => set({ model: e.target.value })}
         />
       </Field>
+      <Examples />
       {view.key_locked ? (
         <Notice kind="info" title={t('connections.lockedTitle')}>
           {t('connections.locked', { setting: view.key_locked.setting, source: view.key_locked.source })}
@@ -247,6 +263,7 @@ function ServerFields({
           onChange={(key) => set({ key })}
         />
       )}
+      <p className="muted">{t('aiModel.keyHelp')}</p>
       {view.connection && <p className="muted">{t('aiModel.moveNote')}</p>}
     </>
   );
