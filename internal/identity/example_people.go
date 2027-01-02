@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -135,4 +136,23 @@ func (s *Service) RemoveExamplePeopleIn(ctx context.Context, tx pgx.Tx, c Caller
 		}
 	}
 	return len(people), nil
+}
+
+// RefuseExamplePermissionsIn refuses, through q, to give perms across the instance to any of
+// users who is an example person, who holds PermUseProduct and nothing more (spec 104). The
+// database refuses it too; this says why before it does.
+func RefuseExamplePermissionsIn(ctx context.Context, q db.Querier, users []uuid.UUID, perms []string) error {
+	if !slices.ContainsFunc(perms, func(p string) bool { return p != PermUseProduct }) {
+		return nil
+	}
+	var example bool
+	err := q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id = ANY($1) AND type = $2)", users, TypeExample).Scan(&example)
+	if err != nil {
+		return err
+	}
+	if example {
+		return apperr.Conflict("example_person",
+			"An example person of the Welcome space can only use Kenwerk. Give this permission to a real person, or remove the example space.")
+	}
+	return nil
 }

@@ -335,6 +335,11 @@ func (s *Service) UpdateRole(ctx context.Context, c identity.Caller, id uuid.UUI
 				return apperr.Conflict("confirm_needed", "This role is in use. Look at the preview, then confirm.")
 			}
 		}
+		if changed && r.Scope == ScopeInstance {
+			if err := refuseExampleHolders(ctx, tx, id, in.Permissions); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE roles SET name = $2, description = $3, permissions = $4, updated_at = now() WHERE id = $1`,
 			id, in.Name, in.Description, in.Permissions); err != nil {
 			return roleNameTaken(err)
@@ -354,6 +359,20 @@ func (s *Service) UpdateRole(ctx context.Context, c identity.Caller, id uuid.UUI
 		})
 	})
 	return out, err
+}
+
+// refuseExampleHolders stops a role of the instance from gaining a permission that an example person
+// who holds it may not have.
+func refuseExampleHolders(ctx context.Context, tx pgx.Tx, roleID uuid.UUID, perms []string) error {
+	rows, err := tx.Query(ctx, "SELECT subject_id FROM role_assignments WHERE role_id = $1 AND subject_type = $2", roleID, SubjectUser)
+	if err != nil {
+		return err
+	}
+	users, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	return identity.RefuseExamplePermissionsIn(ctx, tx, users, perms)
 }
 
 // keepsAdminsAfterRoleChange stops a role change from leaving a space without an
@@ -741,6 +760,11 @@ func (s *Service) SetInstanceRoles(ctx context.Context, c identity.Caller, sub S
 		}
 		if err := s.maySystemAdministrator(ctx, tx, c, before, after); err != nil {
 			return err
+		}
+		if sub.Type == SubjectUser {
+			if err := identity.RefuseExamplePermissionsIn(ctx, tx, []uuid.UUID{sub.ID}, after); err != nil {
+				return err
+			}
 		}
 		beforeRoles, err := currentRoleNames(ctx, tx, nil, sub)
 		if err != nil {

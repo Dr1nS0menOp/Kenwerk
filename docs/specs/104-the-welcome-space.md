@@ -99,7 +99,7 @@ A guard test (`TestTheExampleShowsOrExplainsEveryFeature`) fails when an optiona
 7. Their address is `<name>@example.invalid`, a name that can never receive mail (RFC 6761).
 8. They hold `use_product` across the instance and the editor role in the Welcome space, nothing else.
 9. They are left out of: the directory, people search, mention and share suggestions, followers, the count of people in the console and the security overview, the holders of a role by kind, and SCIM. Their profile is not shown (as for a service account).
-10. An administrator cannot change them: the type, the name, enable or disable, global permissions, a group, a reset link, a token are refused with `409 example_person`.
+10. An administrator cannot change them: the type, the name, enable or disable, global permissions, a group, a reset link, a token are refused with `409 example_person`. So are a role across the instance, or more permissions in a role they hold, that would give them more than `use_product`.
 
 ### Removing it
 
