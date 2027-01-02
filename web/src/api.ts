@@ -1358,6 +1358,11 @@ export interface Draft {
   document: Json;
   base_version: number;
   updated_at: string;
+  /**
+   * Which text of the draft this is: null for one from before revisions, and left out by a server of
+   * the release before.
+   */
+  revision?: string | null;
   /** What the draft knows of the shared proposals of the page (spec 105, section 2.12). */
   proposal_generation?: number | null;
   proposal_decisions?: { accept: string[] | null; reject: string[] | null; withdraw: string[] | null } | null;

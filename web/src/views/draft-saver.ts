@@ -42,6 +42,12 @@ export class DraftSaver {
     this.timer = setTimeout(() => void this.save(), AUTOSAVE_MS);
   }
 
+  /** Leaves what changed unsaved, for a text that gives way to another one. */
+  abandon(): void {
+    clearTimeout(this.timer);
+    this.isChanged = false;
+  }
+
   /** Saves what changed. False says that this save failed; one that waits can still bring the text. */
   async save(): Promise<boolean> {
     clearTimeout(this.timer);

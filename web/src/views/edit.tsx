@@ -61,6 +61,7 @@ import { useDates } from '../dates';
 import { Dialog, ErrorNote, Loading } from '../components/ui';
 import { MoveDialog } from './move-dialogs';
 import { pageTitle } from '../page-name';
+import { DraftClaim } from './draft-claim';
 import { DraftSaver, type DraftPorts } from './draft-saver';
 import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
@@ -86,6 +87,7 @@ import {
   type Turn,
   type TurnConflict,
 } from '../components/editor/turns';
+import { NewerDraftNote, readStoredDraft } from './newer-draft';
 import { readShared, SharedConflictDialog, SharedNotes, SharedOffer } from './shared-proposals';
 
 const EDITORS_CHECK_MS = 60_000;
@@ -97,6 +99,8 @@ interface Loaded {
   base: number;
   /** Set when this page is edited together. */
   collab: CollabInfo | null;
+  /** The draft this editor goes on with; null when it starts without one, or is edited together. */
+  ownDraft: Draft | null;
   /** A private draft from before, offered once when the shared one starts. */
   privateDraft: Draft | null;
   /** Whether suggest mode is on for this page. */
@@ -110,6 +114,13 @@ interface Loaded {
   /** Whether people also left proposals in the text they typed together. */
   alsoTyped: boolean;
 }
+
+/** What Close says of a text that was not saved. */
+const CLOSE_FAILED_TEXT = {
+  kept: 'editor.closeFailedText',
+  lost: 'editor.closeFailedLost',
+  newer: 'editor.closeFailedNewer',
+} as const;
 
 interface Backup {
   title: string;
@@ -186,6 +197,7 @@ async function load(page: PageDetail, suggestModeOn: boolean): Promise<Loaded> {
     document: text.document,
     base: text.base,
     collab,
+    ownDraft: collab ? null : draft,
     privateDraft: collab ? draft : null,
     suggest,
     turn: collab ? null : turn,
@@ -194,6 +206,9 @@ async function load(page: PageDetail, suggestModeOn: boolean): Promise<Loaded> {
     alsoTyped: shared?.also_typed_together ?? false,
   };
 }
+
+/** Whether another window of this person saved a draft that this editor does not know of. */
+const isDraftChanged = (e: unknown) => e instanceof ApiError && e.code === 'draft_changed';
 
 const isUpgrading = (e: unknown) => e instanceof ApiError && e.code === 'older_release_running';
 
@@ -277,10 +292,10 @@ function BackupNote({
   );
 }
 
-function EditModes({ data }: { data: Loaded }) {
+function EditModes({ data, onReopen }: { data: Loaded; onReopen: () => void }) {
   const { t } = useTranslation();
   const { together, link, ready } = useTogether(data.page.id, data.collab);
-  if (!data.collab) return <Form data={data} together={null} link="online" />;
+  if (!data.collab) return <Form data={data} together={null} link="online" onReopen={onReopen} />;
   if (link === 'ended') {
     return (
       <p role="alert" className="note note-error">
@@ -289,7 +304,7 @@ function EditModes({ data }: { data: Loaded }) {
     );
   }
   if (!together || !ready) return <Loading />;
-  return <Form data={data} together={together} link={link} />;
+  return <Form data={data} together={together} link={link} onReopen={onReopen} />;
 }
 
 function PrivateDraftOffer({ onUse, onDrop }: { onUse: () => void; onDrop: () => void }) {
@@ -307,7 +322,18 @@ function PrivateDraftOffer({ onUse, onDrop }: { onUse: () => void; onDrop: () =>
   );
 }
 
-function Form({ data, together, link }: { data: Loaded; together: Together | null; link: LinkState }) {
+function Form({
+  data,
+  together,
+  link,
+  onReopen,
+}: {
+  data: Loaded;
+  together: Together | null;
+  link: LinkState;
+  /** Opens the editor again, with the draft the server has now. */
+  onReopen: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const toast = useToast();
@@ -331,13 +357,18 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const [previewing, setPreviewing] = useState(false);
   const [moving, setMoving] = useState(false);
   // Set when Close could not save the text, to whether this browser keeps it.
-  const [closeFailed, setCloseFailed] = useState<'kept' | 'lost' | null>(null);
+  const [closeFailed, setCloseFailed] = useState<keyof typeof CLOSE_FAILED_TEXT | null>(null);
+  const [claim] = useState(() => new DraftClaim(data.ownDraft));
+  // The draft another window saved, while the person has not chosen between it and this text.
+  const [newerDraft, setNewerDraft] = useState<Draft | null>(null);
+  // Whether the last save or publish was refused because of it.
+  const isOvertaken = useRef(false);
   const [choices, setChoices] = useState<PublishChoices>(NO_CHOICES);
   const publishButton = useRef<HTMLButtonElement>(null);
   const [offers, setOffers] = useState(() => readOffers(backupKey));
   const offer = offers[0];
-  // The offer that would replace a text this browser has no room to keep, while the person is asked.
-  const [noWayBack, setNoWayBack] = useState<Offer | null>(null);
+  // What would replace a text this browser has no room to keep, while the person is asked.
+  const [noWayBack, setNoWayBack] = useState<{ replace: () => void } | null>(null);
   const [start, setStart] = useState({ document: data.document, generation: 0 });
   const [typing, setTyping] = useState(false);
   const [commenting, setCommenting] = useState<CommentAnchor | null>(null);
@@ -396,6 +427,9 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       turn: turn.current,
     });
 
+  /** The published text in the form of a copy, to compare one with. The history has it. */
+  const publishedCopy = () => JSON.stringify({ title: page.title, document: page.document });
+
   /** Keeps the text of this moment in the browser, and answers the last copy this editor made. */
   const keepInBrowser = () => {
     const { copy } = presentText();
@@ -426,17 +460,83 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     });
   };
 
+  /** Shows the choice between this text and the newer draft of another window. */
+  const askWhichDraft = async () => {
+    isOvertaken.current = true;
+    try {
+      const newer = await readStoredDraft(page.id);
+      // A save that went through meanwhile answered the question.
+      if (!isOvertaken.current) return;
+      setNewerDraft(newer);
+      // Published or thrown away meanwhile: this text takes the place of nothing.
+      if (!newer && here.current) saver.change();
+    } catch (e) {
+      setError(e);
+    }
+  };
+
+  const noteNotOvertaken = () => {
+    isOvertaken.current = false;
+    setNewerDraft(null);
+  };
+
+  const reopenWithNewerDraft = () => {
+    // Nothing of this text is sent again on leaving: it gives way.
+    saver.abandon();
+    onReopen();
+  };
+
+  /** Goes on with the draft of the other window. This text stays in the browser, which offers it there. */
+  const takeNewerDraft = async () => {
+    // A save under way can still find that draft gone, and then there is none to go on with.
+    await requests.idle();
+    if (!isOvertaken.current) return;
+    const copy = keepInBrowser();
+    if (!isKept.current) {
+      setNoWayBack({ replace: reopenWithNewerDraft });
+      return;
+    }
+    if (copy !== null && isSameText(copy, publishedCopy())) forgetCopy(backupKey, copy);
+    reopenWithNewerDraft();
+  };
+
+  /** Saves this text over the draft of the other window, which the browser keeps and offers back. */
+  const keepThisDraft = async () => {
+    try {
+      const other = await requests.run(() => readStoredDraft(page.id));
+      if (other) {
+        const { title: otherTitle, document, updated_at: at } = other;
+        const replaced = offerOf({ title: otherTitle, document, at });
+        try {
+          keepReplaced(backupKey, replaced.copy);
+        } catch {
+          toast({ message: t('editor.newerNotKept') });
+          return;
+        }
+        setOffers((now) => [replaced, ...now]);
+      }
+      claim.learn(other);
+    } catch (e) {
+      setError(e);
+      return;
+    }
+    saver.change();
+    await saver.save();
+  };
+
   const ownDraft: DraftPorts = {
     keep: keepInBrowser,
     forget: (copy) => forgetCopy(backupKey, copy),
-    send: () =>
-      api.put(`/pages/${page.id}/draft`, {
+    send: async () => {
+      const stored = await api.put<Draft>(`/pages/${page.id}/draft${claim.next()}`, {
         title: titleRef.current,
         document: doc.current,
         base_version: base.current,
         level: FORMAT_LEVEL,
         ...draftTurn(turn.current, doc.current),
-      }),
+      });
+      claim.learn(stored);
+    },
     tell: (now, failure) => {
       if (now === 'failed' && !here.current) {
         tellNotSavedAway();
@@ -445,8 +545,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       setState(now);
       // While the installation is being upgraded the person hears why, because nothing they do helps.
       if (isUpgrading(failure)) setError(failure);
-      if (now === 'saved' || now === 'changed')
+      if (isDraftChanged(failure)) void askWhichDraft();
+      if (now === 'saved' || now === 'changed') {
+        noteNotOvertaken();
         setError((shown: unknown) => (isUpgrading(shown) ? null : shown));
+      }
     },
   };
   // Editing together, the service keeps the shared draft: a private one beside it would be
@@ -568,7 +671,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
           const isWhole = !sharedEditor.current || countProposals(sharedEditor.current.state.doc) === 0;
           const putInVersion = isWhole ? putText.current : null;
           const version = await publishDraft(together, base.current, over, (basis) =>
-            api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish`, {
+            api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish${together ? '' : claim.next()}`, {
               // The title of this moment, as the text is: the basis says the draft of now holds both.
               title: titleRef.current,
               document: doc.current,
@@ -601,6 +704,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
     } catch (e) {
       if (!here.current) {
         failElsewhere();
+        return;
+      }
+      if (isDraftChanged(e)) {
+        setState('failed');
+        await askWhichDraft();
         return;
       }
       const others = e instanceof ApiError ? conflictOf(e) : null;
@@ -708,7 +816,8 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   const close = async (e: MouseEvent) => {
     e.preventDefault();
     if (await saver.saveNow()) await finish();
-    else setCloseFailed(isKept.current ? 'kept' : 'lost');
+    else if (!isKept.current) setCloseFailed('lost');
+    else setCloseFailed(isOvertaken.current ? 'newer' : 'kept');
   };
 
   /**
@@ -726,15 +835,14 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       return;
     }
     const present = presentText();
-    const published = JSON.stringify({ title: page.title, document: page.document });
-    if (isSameText(present.copy, wanted.copy) || isSameText(present.copy, published)) {
+    if (isSameText(present.copy, wanted.copy) || isSameText(present.copy, publishedCopy())) {
       putBack(wanted, []);
       return;
     }
     try {
       keepReplaced(backupKey, present.copy);
     } catch {
-      setNoWayBack(wanted);
+      setNoWayBack({ replace: () => putBack(wanted, []) });
       return;
     }
     putBack(wanted, [present]);
@@ -978,6 +1086,13 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
         />
       )}
       <SharedNotes pageId={page.id} behind={data.behind} alsoTyped={data.alsoTyped} />
+      {newerDraft && (
+        <NewerDraftNote
+          at={newerDraft.updated_at}
+          onUse={() => void takeNewerDraft()}
+          onKeepThis={() => void keepThisDraft()}
+        />
+      )}
       {offer && (
         <BackupNote
           backup={offer.backup}
@@ -1086,7 +1201,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
       )}
       {closeFailed && (
         <Dialog title={t('editor.closeFailedTitle')} onClose={() => setCloseFailed(null)}>
-          <p>{t(closeFailed === 'kept' ? 'editor.closeFailedText' : 'editor.closeFailedLost')}</p>
+          <p>{t(CLOSE_FAILED_TEXT[closeFailed])}</p>
           <div className="dialog-actions">
             <button type="button" className="quiet" onClick={() => void finish()}>
               {t('editor.closeAnyway')}
@@ -1105,7 +1220,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
               type="button"
               className="danger"
               onClick={() => {
-                putBack(noWayBack, []);
+                noWayBack.replace();
                 setNoWayBack(null);
               }}
             >
@@ -1152,9 +1267,11 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 export function EditView({ pageId }: { pageId: string }) {
   const client = useQueryClient();
   const person = usePerson();
+  // Goes up when the editor is opened again in place, with the draft another window saved.
+  const [visit, setVisit] = useState(0);
   // Loaded once per visit: a refetch must not replace what the user is typing.
   const q = useQuery({
-    queryKey: ['edit', pageId],
+    queryKey: ['edit', pageId, visit],
     queryFn: async () => {
       // An editor of this page that was just left can still be saving, and its text comes first.
       await saveQueueOf(person, pageId).idle();
@@ -1170,5 +1287,5 @@ export function EditView({ pageId }: { pageId: string }) {
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   if (q.data.board) return <BoardDrawing key={pageId} page={q.data.board} />;
-  return <EditModes key={pageId} data={q.data.text} />;
+  return <EditModes key={`${pageId}.${visit}`} data={q.data.text} onReopen={() => setVisit(visit + 1)} />;
 }
