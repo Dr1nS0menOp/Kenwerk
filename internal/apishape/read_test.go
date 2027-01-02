@@ -135,15 +135,15 @@ func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
 
 func wantedOfWhatIsTaken() map[string]string {
 	return map[string]string{
-		"GET /api/things/{id}/period":   `{` + query("from", dayShape, "min", countShape, "since", whenShape, "to", dayShape, "until", whenShape) + `,` + none + `}`,
-		"GET /api/things/{id}/unread":   `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/ranged":   `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/passed":   `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/raw":      `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/asked":    `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/parsed":   `{` + none + `,"gaps":["query"]}`,
-		"POST /api/things/{id}/form":    `{"other_body":"application/x-www-form-urlencoded",` + none + `}`,
-		"PUT /api/things/{id}/inner":    `{` + none + `}`,
+		"GET /api/things/{id}/period": `{` + query("from", dayShape, "min", countShape, "since", whenShape, "to", dayShape, "until", whenShape) + `,` + none + `}`,
+		"GET /api/things/{id}/unread": `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/ranged": `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/passed": `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/raw":    `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/asked":  `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/parsed": `{` + none + `,"gaps":["query"]}`,
+		"POST /api/things/{id}/form":  `{"other_body":"application/x-www-form-urlencoded",` + none + `}`,
+		"PUT /api/things/{id}/inner":  `{` + none + `}`,
 	}
 }
 
@@ -156,7 +156,7 @@ func wantedOfWhatIsAnswered() map[string]string {
 		"GET /api/things/{id}/export":   `{` + query("format", textShape) + `,"answers":{"200":` + thingRef + `},"media":{"200":["text/csv"]}}`,
 		"GET /api/things/{id}/computed": media(`"*/*"`),
 		"GET /api/things/{id}/either":   media(`"application/jsonl","text/csv"`),
-		"GET /api/things/{id}/content":  media(`"*/*"`),
+		"GET /api/things/{id}/content":  `{"answers":{"200":null,"206":null},"media":{"200":["*/*"],"206":["*/*"]}}`,
 		"GET /api/things/{id}/status":   `{"answers":{},"gaps":["answer"]}`,
 		"GET /api/things/{id}/deep":     `{"answers":{},"gaps":["answer","body","query"]}`,
 		"POST /api/things/{id}/kept":    `{` + none + `,"gaps":["body"]}`,
@@ -167,6 +167,7 @@ func wantedOfWhatIsAnswered() map[string]string {
 		"GET /api/things/{id}/next":   object(`"next":{"anyOf":[{"type":"null"},` + countShape + `]}`),
 	}
 }
+
 // A form whose answer or parameters cannot be told is a gap, which the description refuses.
 func TestAFormThatCannotBeReadIsAGap(t *testing.T) {
 	d, err := apishape.Read(".", "./testdata/sample", nil)

@@ -11031,7 +11031,7 @@ mutate "a header of a request says nothing of the answer" internal/apishape/answ
 mutate "a computed kind of answer is any kind" internal/apishape/answers.go \
   's.replace("kinds = []string{anyMedia}", "return")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a served file can be of any kind" internal/apishape/routes.go \
-  's.replace("r.sniffed \x26\x26", "false \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+  's.replace("if r.sniffed {", "if r.route == nil {")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a map from a call with several results is followed" internal/apishape/values.go \
   's.replace("return r.ofReturned(call, result, made.in, depth)", "if result \x3e 0 {\n\t\treturn nil, false, nil\n\t}\n\treturn r.ofReturned(call, result, made.in, depth)")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "an any declared empty can be null" internal/apishape/values.go \
@@ -11056,6 +11056,8 @@ mutate "a query handed to a function value is a gap" internal/apishape/takes.go 
   's.replace("return values \x26\x26 !literal \x26\x26", "return !values \x26\x26 !literal \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a Content-Type of unknown headers is a gap" internal/apishape/answers.go \
   's.replace("r.gap(GapAnswer, call, \x22a Content-Type of headers whose origin is not known\x22)", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+mutate "a served file can be answered in part" internal/apishape/routes.go \
+  's.replace("r.answered(partial)\n\tr.route.Media[partial] = slices.Clone(r.route.Media[done])", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

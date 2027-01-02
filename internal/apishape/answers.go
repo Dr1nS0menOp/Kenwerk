@@ -15,6 +15,8 @@ import (
 const (
 	// done is the status of an answer whose handler names none.
 	done = "200"
+	// partial is the status of a part of a file.
+	partial = "206"
 	// anyMedia stands for a kind of answer that the code works out.
 	anyMedia = "*/*"
 	// writtenByWriteJSON is the kind that writeJSON sets, which its schema describes.

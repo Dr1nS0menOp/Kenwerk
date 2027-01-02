@@ -22,8 +22,17 @@ import (
 // of its query, the status, the kind of the answer and the members of its JSON. This catches what
 // the generator of that file did not see, on the routes these tests call.
 
-// sentOnPurpose are query names a test sends to see that they are ignored or refused.
-var sentOnPurpose = []string{}
+// sentOnPurpose is what a test does that the description rightly leaves out, by route.
+var sentOnPurpose = map[string]bool{
+	// A walk over every list sends q, which this route ignores.
+	"GET /api/v1/me/tasks query q": true,
+	// This route has no limit; a test sends one and reads the newest events.
+	"GET /api/v1/spaces/{id}/audit query limit": true,
+	// This route has no form as a file; a test sends format=csv and reads the JSON.
+	"GET /api/v1/spaces/{id}/insights/people query format": true,
+	// The stand-in of the collaboration service answers 202 where the service upgrades with 101.
+	"GET /collab status 202": true,
+}
 
 type wireDescription struct {
 	Paths      map[string]map[string]wireOperation `json:"paths"`
@@ -77,7 +86,9 @@ func (e *env) holdToDescription(req *http.Request, resp *http.Response, body str
 		return // the routes of another listener, and HEAD of a GET
 	}
 	for _, missing := range d.missing(op, req.URL.Query(), resp, body) {
-		e.t.Errorf("UNDESCRIBED %s %s", pattern, missing)
+		if !sentOnPurpose[pattern+" "+missing] {
+			e.t.Errorf("UNDESCRIBED %s %s", pattern, missing)
+		}
 	}
 }
 
@@ -97,7 +108,7 @@ func (d wireDescription) missing(op wireOperation, query url.Values, resp *http.
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(query)) {
 		known := slices.ContainsFunc(op.Parameters, func(p struct{ Name, In string }) bool { return p.In == "query" && p.Name == name })
-		if !known && !slices.Contains(sentOnPurpose, name) {
+		if !known {
 			out = append(out, "query "+name)
 		}
 	}

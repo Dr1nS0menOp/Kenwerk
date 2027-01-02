@@ -130,10 +130,19 @@ func (r *reader) finish() {
 	if r.route.Body != nil {
 		r.route.closeGap(GapBody)
 	}
-	// ServeContent finds the kind of a file by itself when the handler set none.
-	if r.sniffed && len(r.route.Media[done]) == 0 {
+	if r.sniffed {
+		r.servedContent()
+	}
+}
+
+// servedContent adds what http.ServeContent does by itself: it finds the kind of a file when the
+// handler set none, and answers a request for a range with that part of it.
+func (r *reader) servedContent() {
+	if len(r.route.Media[done]) == 0 {
 		r.media(anyMedia)
 	}
+	r.answered(partial)
+	r.route.Media[partial] = slices.Clone(r.route.Media[done])
 }
 
 func (r *Route) closeGap(part string) {
