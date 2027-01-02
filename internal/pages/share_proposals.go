@@ -583,15 +583,14 @@ func (h *sharing) nameWhatItHolds(ctx context.Context, tx pgx.Tx, version int) e
 
 // shareOnly ends a publish that only shares proposals: no version, nothing readers or watchers see.
 // The person's draft is in the shared text now, so it goes, with a schedule of theirs to publish it.
-func (s *Service) shareOnly(ctx context.Context, tx pgx.Tx, h *sharing, title string, base int) error {
-	if err := s.keepShared(ctx, tx, h, title, base); err != nil {
+func (s *Service) shareOnly(ctx context.Context, tx pgx.Tx, h *sharing, w *publishing) error {
+	if err := s.keepShared(ctx, tx, h, w.title, w.BaseVersion); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM scheduled_publications WHERE page_id = $1 AND user_id = $2", h.pageID, h.caller.UserID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", h.pageID, h.caller.UserID)
-	return err
+	return removeDraft(ctx, tx, w)
 }
 
 // endDraft ends the draft of a person who published. Proposals their publish did not share, because
@@ -610,8 +609,7 @@ func (s *Service) endDraft(ctx context.Context, tx pgx.Tx, w *publishing, made P
 			return nil
 		}
 	}
-	_, err := tx.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", w.pageID, w.caller.UserID)
-	return err
+	return removeDraft(ctx, tx, w)
 }
 
 // holdsAll says whether a text holds every proposal of another.
@@ -633,11 +631,16 @@ func keepDraft(ctx context.Context, tx pgx.Tx, w *publishing, made Page) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO drafts (page_id, user_id, title, document, schema_version, base_version)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	kept, err := tx.Exec(ctx, `INSERT INTO drafts (page_id, user_id, title, document, schema_version, base_version, revision)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (page_id, user_id) DO UPDATE SET title = EXCLUDED.title, document = EXCLUDED.document,
-			schema_version = EXCLUDED.schema_version, base_version = EXCLUDED.base_version, updated_at = now(), warned_at = NULL`,
-		w.pageID, w.caller.UserID, made.Title, raw, document.SchemaVersion, made.CurrentVersion)
+			schema_version = EXCLUDED.schema_version, base_version = EXCLUDED.base_version, updated_at = now(), warned_at = NULL,
+			revision = EXCLUDED.revision
+		WHERE $8::uuid[] IS NULL OR drafts.revision IS NULL OR drafts.revision = ANY($8)`,
+		w.pageID, w.caller.UserID, made.Title, raw, document.SchemaVersion, made.CurrentVersion, w.Draft.Revision, w.Draft.Replaces)
+	if err == nil && kept.RowsAffected() == 0 {
+		return errDraftChanged()
+	}
 	return err
 }
 

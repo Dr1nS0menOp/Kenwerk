@@ -187,6 +187,8 @@ type scheduledText struct {
 	shared bool
 	// snapshot is which changes a shared draft holds.
 	snapshot []byte
+	// draft is the private draft the text was read from, so a newer one does not go with the publish.
+	draft DraftClaim
 	// proposals is what a private draft knows of the shared proposals; nil when it knows nothing.
 	proposals *ShareInput
 }
@@ -213,24 +215,25 @@ func (s *Service) textToPublish(ctx context.Context, due duePublication) (schedu
 	var base int
 	var generation *int
 	var decisions []byte
-	err = s.pool.QueryRow(ctx, "SELECT title, document, base_version, proposal_generation, proposal_decisions FROM drafts WHERE page_id = $1 AND user_id = $2",
-		due.page, due.user).Scan(&title, &doc, &base, &generation, &decisions)
+	var revision *uuid.UUID
+	err = s.pool.QueryRow(ctx, "SELECT title, document, base_version, proposal_generation, proposal_decisions, revision FROM drafts WHERE page_id = $1 AND user_id = $2",
+		due.page, due.user).Scan(&title, &doc, &base, &generation, &decisions, &revision)
 	if err == nil {
 		if title == "" {
 			title = p.Title
 		}
 		share, err := s.scheduledShare(ctx, generation, decisions)
-		return scheduledText{title: title, doc: doc, base: base, proposals: share}, err
+		return scheduledText{title: title, doc: doc, base: base, draft: claimOf(revision), proposals: share}, err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return scheduledText{}, err
 	}
 	head, err := headVersion(ctx, s.pool, p)
 	if err != nil || head == 0 {
-		return scheduledText{title: p.Title, doc: json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`)}, err
+		return scheduledText{title: p.Title, doc: json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`), draft: claimOf(nil)}, err
 	}
 	err = s.pool.QueryRow(ctx, "SELECT title, document FROM page_versions WHERE page_id = $1 AND number = $2", due.page, head).Scan(&title, &doc)
-	return scheduledText{title: title, doc: doc, base: head}, err
+	return scheduledText{title: title, doc: doc, base: head, draft: claimOf(nil)}, err
 }
 
 // sharedText is the shared draft as a scheduled publish takes it. A shared draft whose text the
@@ -254,7 +257,7 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 		// Under the rights of this moment, as the person who asked for it, and never over a
 		// version made since (spec 106, D7).
 		made, err = s.Publish(ctx, due.caller(), due.page, PublishInput{Title: text.title, Document: text.doc,
-			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals, SharedDraft: text.shared, Snapshot: text.snapshot})
+			BaseVersion: text.base, Silent: due.silent, Proposals: text.proposals, SharedDraft: text.shared, Snapshot: text.snapshot, Draft: text.draft})
 	}
 	if err == nil {
 		if text.shared {
@@ -265,6 +268,9 @@ func (s *Service) publishDue(ctx context.Context, due duePublication) error {
 	refusal, ok := apperr.As(err)
 	if !ok {
 		return err
+	}
+	if refusal.Code == codeDraftChanged {
+		return nil // a save came in between: the schedule stays due, and the next run takes that text
 	}
 	failure := scheduleRefused
 	if refusal.Code == "version_conflict" || refusal.Code == codeProposalsConflict {

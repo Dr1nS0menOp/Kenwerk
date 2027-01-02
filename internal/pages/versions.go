@@ -37,6 +37,8 @@ type Draft struct {
 	// ProposalDecisions what its writer decided about them (spec 105, section 2.12).
 	ProposalGeneration *int                 `json:"proposal_generation"`
 	ProposalDecisions  *proposals.Decisions `json:"proposal_decisions"`
+	// Revision says which text of the draft this is; nil for one last saved before revisions existed.
+	Revision *uuid.UUID `json:"revision"`
 }
 
 // DraftInput is what autosave sends.
@@ -52,10 +54,12 @@ type DraftInput struct {
 	// or a node that does not know them does not lose them.
 	ProposalGeneration *int
 	ProposalDecisions  *proposals.Decisions
+	DraftClaim
 }
 
-// SaveDraft overwrites the user's draft. Drafts are private and autosaved, so
-// they are not audited. A draft is working text: it may hold its writer's proposals.
+// SaveDraft overwrites the user's draft, unless that holds a text the caller's claim does not know.
+// Drafts are private and autosaved, so they are not audited. A draft is working text: it may hold its
+// writer's proposals.
 func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID, in DraftInput) (Draft, error) {
 	doc, err := document.NormalizeWorking(in.Document)
 	if err != nil {
@@ -83,14 +87,7 @@ func (s *Service) SaveDraft(ctx context.Context, c identity.Caller, id uuid.UUID
 		return Draft{}, err
 	}
 	d := Draft{PageID: id, Title: title, Document: raw, SchemaVersion: document.SchemaVersion, BaseVersion: in.BaseVersion}
-	err = s.pool.QueryRow(ctx, `INSERT INTO drafts (page_id, user_id, title, document, schema_version, base_version, proposal_generation, proposal_decisions)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (page_id, user_id) DO UPDATE SET title = EXCLUDED.title, document = EXCLUDED.document,
-			schema_version = EXCLUDED.schema_version, base_version = EXCLUDED.base_version, updated_at = now(), warned_at = NULL,
-			proposal_generation = COALESCE(EXCLUDED.proposal_generation, drafts.proposal_generation),
-			proposal_decisions = COALESCE(EXCLUDED.proposal_decisions, drafts.proposal_decisions)
-		RETURNING updated_at, proposal_generation, proposal_decisions`, id, c.UserID, title, raw, document.SchemaVersion, in.BaseVersion,
-		in.ProposalGeneration, in.ProposalDecisions).Scan(&d.UpdatedAt, &d.ProposalGeneration, &d.ProposalDecisions)
+	err = s.storeDraft(ctx, c, &d, in)
 	return d, err
 }
 
@@ -188,9 +185,9 @@ func (s *Service) GetDraft(ctx context.Context, c identity.Caller, id uuid.UUID,
 		return Draft{}, err
 	}
 	d := Draft{PageID: id}
-	err := s.pool.QueryRow(ctx, `SELECT title, document, schema_version, base_version, updated_at, proposal_generation, proposal_decisions
+	err := s.pool.QueryRow(ctx, `SELECT title, document, schema_version, base_version, updated_at, proposal_generation, proposal_decisions, revision
 		FROM drafts WHERE page_id = $1 AND user_id = $2`, id, c.UserID).
-		Scan(&d.Title, &d.Document, &d.SchemaVersion, &d.BaseVersion, &d.UpdatedAt, &d.ProposalGeneration, &d.ProposalDecisions)
+		Scan(&d.Title, &d.Document, &d.SchemaVersion, &d.BaseVersion, &d.UpdatedAt, &d.ProposalGeneration, &d.ProposalDecisions, &d.Revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, apperr.NotFound()
 	}
@@ -245,6 +242,8 @@ type PublishInput struct {
 	SharedDraft bool
 	// Snapshot is which changes that shared draft holds; empty when that is not known (spec 106, D15).
 	Snapshot []byte
+	// Draft is what the publisher knows of the private draft that the publish ends.
+	Draft DraftClaim
 }
 
 func checkSummary(summary string) (string, error) {
@@ -307,6 +306,9 @@ func (w *publishing) reads(working document.Node) error {
 
 func startPublishing(c identity.Caller, id uuid.UUID, in PublishInput) (*publishing, error) {
 	w := &publishing{PublishInput: in, caller: c, pageID: id}
+	if err := in.Draft.check(); err != nil {
+		return nil, err
+	}
 	var err error
 	if w.Snapshot, err = snapshotToPublish(in); err != nil {
 		return nil, err
@@ -357,7 +359,7 @@ func (s *Service) publishIn(ctx context.Context, tx pgx.Tx, w *publishing) (Page
 		}
 		if only {
 			p.onlyShared = true
-			return p, s.shareOnly(ctx, tx, share, w.title, w.BaseVersion)
+			return p, s.shareOnly(ctx, tx, share, w)
 		}
 	}
 	out, err := s.publishVersion(ctx, tx, p, w)

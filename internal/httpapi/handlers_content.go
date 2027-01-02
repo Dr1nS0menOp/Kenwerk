@@ -587,6 +587,36 @@ func (s *Server) handlePageDelete(w http.ResponseWriter, r *http.Request) {
 	s.spaceAction(w, r, func(c identity.Caller, id uuid.UUID) error { return s.deps.Pages.Delete(r.Context(), c, id) })
 }
 
+// draftClaim is what an editor says it knows of the private draft, so it takes the place of no text
+// another window saved. It is in the address and not in the body: a node of the previous release
+// refuses a body with a field it does not know, and then no draft would be saved during an upgrade.
+func draftClaim(r *http.Request) (pages.DraftClaim, error) {
+	query := r.URL.Query()
+	var claim pages.DraftClaim
+	if query.Has("revision") {
+		revision, err := uuid.Parse(query.Get("revision"))
+		if err != nil {
+			return claim, apperr.Invalid("The revision of a draft is a UUID.")
+		}
+		claim.Revision = &revision
+	}
+	if !query.Has("replaces") {
+		return claim, nil
+	}
+	claim.Replaces = []uuid.UUID{}
+	for name := range strings.SplitSeq(query.Get("replaces"), ",") {
+		if name == "" {
+			continue // an empty list: the editor opened without a draft
+		}
+		revision, err := uuid.Parse(name)
+		if err != nil {
+			return claim, apperr.Invalid("The revisions a draft replaces are UUIDs, with commas between them.")
+		}
+		claim.Replaces = append(claim.Replaces, revision)
+	}
+	return claim, nil
+}
+
 // publishBody is what a publish sends.
 type publishBody struct {
 	Title       string          `json:"title"`
@@ -629,6 +659,10 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	publish, err := in.input(PrincipalFrom(r.Context()))
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if publish.Draft, err = draftClaim(r); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -758,8 +792,14 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	claim, err := draftClaim(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	d, err := s.deps.Pages.SaveDraft(r.Context(), s.caller(r), id, pages.DraftInput{Title: in.Title, Document: in.Document,
-		BaseVersion: statedBase(in.BaseVersion), NoBase: in.BaseVersion == nil, Level: in.Level, ProposalGeneration: in.ProposalGeneration, ProposalDecisions: in.ProposalDecisions})
+		BaseVersion: statedBase(in.BaseVersion), NoBase: in.BaseVersion == nil, Level: in.Level, ProposalGeneration: in.ProposalGeneration, ProposalDecisions: in.ProposalDecisions,
+		DraftClaim: claim})
 	if err != nil {
 		s.fail(w, r, err)
 		return
