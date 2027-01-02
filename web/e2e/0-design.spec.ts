@@ -2018,6 +2018,62 @@ test.describe('the look of every kind of screen', () => {
     await page.context().close();
   });
 
+  /** The editor after another window saved a newer draft. That window is played here, so nothing is stored. */
+  async function besideNewerDraft(page: Page) {
+    let newer: object | null = null;
+    await page.route(`**/api/v1/pages/${pageId}/draft*`, async (route) => {
+      if (route.request().method() === 'PUT') {
+        const sent = route.request().postDataJSON() as { title: string; document: { content: object[] } };
+        const content = [words('These are the words of the other window.'), ...sent.document.content.slice(1)];
+        newer = {
+          ...sent,
+          document: { type: 'doc', content },
+          updated_at: '2026-11-09T12:00:00Z',
+          revision: '7d0c8a52-3f5e-4b59-9a0e-2f6f0f1c9b11',
+        };
+        const error = { code: 'draft_changed', message: 'Another window saved a newer draft of this page.' };
+        return route.fulfill({ status: 409, json: { error } });
+      }
+      return newer ? route.fulfill({ json: newer }) : route.fallback();
+    });
+    await page.goto(`/pages/${pageId}/edit`);
+    await page.locator('.prose.editing p').first().click();
+    await editorSettled(page);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Ask for a tour.');
+    await expect(page.getByRole('button', { name: 'Keep this one', exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    // Away from the text, where the handle of a block would show.
+    await page.mouse.move(0, 0);
+    await fixText(page.locator('.note time'), LAST_LOGIN);
+  }
+
+  for (const look of ['light', 'dark', 'narrow'] as const) {
+    test(`EditView: the choice when another window saved a newer draft, ${look}`, async ({ browser }) => {
+      const page = await newReaderPage(browser, look === 'dark' ? 'dark' : 'light');
+      if (look === 'narrow') await page.setViewportSize(NARROW_SCREEN);
+      await besideNewerDraft(page);
+      await picture(page, `editor-newer-draft-${look}`);
+      await checkAccessibility(page);
+      await page.context().close();
+    });
+  }
+
+  test('EditView: the text that gave way to the draft of another window, offered back', async ({
+    browser,
+  }) => {
+    const page = await newReaderPage(browser, 'light');
+    await besideNewerDraft(page);
+    await page.getByRole('button', { name: 'Go on with that one', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Put it back', exact: true })).toBeVisible();
+    await expect(page.locator('.prose.editing')).toContainText('the words of the other window');
+    await page.mouse.move(0, 0);
+    await fixText(page.locator('.note time'), LAST_LOGIN);
+    await picture(page, 'editor-newer-draft-taken');
+    await page.context().close();
+  });
+
   test('the dialog of a new smart link', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await page.goto(`/pages/${pageId}`);
