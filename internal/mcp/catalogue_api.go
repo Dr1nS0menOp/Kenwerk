@@ -23,9 +23,11 @@ const maxCallBody = 6 << 20
 // describeAPI lists the routes the connection may reach. It reads the description the server
 // makes from its own route table, so it is never behind the server it talks to.
 var describeAPI = toolSpec{name: "describe_api",
-	description: "List the routes of the Kenwerk API this connection may reach with call_api, with the scope and rule of each. Without a tag it lists the tags and how many routes each has; with a tag, the routes of that tag.",
+	description: "List the routes of the Kenwerk API this connection may reach with call_api, with the scope and rule of each. Without a tag it lists the tags and how many routes each has; with a tag, the routes of that tag with the names of what each takes; with a path, all that the routes at that path take and answer.",
 	routes:      []string{"GET /api/v1/openapi.json"}, run: runDescribe, plain: true,
-	args: []arg{{name: "tag", kind: argText, place: inTool, about: "The first part of the path after /api/v1/, such as pages or spaces."}}}
+	args: []arg{
+		{name: "tag", kind: argText, place: inTool, about: "The first part of the path after /api/v1/, such as pages or spaces."},
+		{name: "path", kind: argText, place: inTool, about: "The path of a route as the list of its tag gives it, such as /api/v1/pages/{id}."}}}
 
 // callAPI runs any route of the API as an inner request, under its rules (spec 096). The never
 // list is refused before anything is sent; a route of the approval class is sent, and waits for
@@ -127,35 +129,26 @@ type apiRoute struct {
 	Asks         bool   `json:"asks"`
 	// AsksWhen says which requests of the route wait for approval, when only some of them do.
 	AsksWhen string `json:"asks_when,omitempty"`
+	// Query and Fields name the query parameters and the fields at the top of the JSON body.
+	Query  []string `json:"query,omitempty"`
+	Fields []string `json:"fields,omitempty"`
 }
 
-// reachableRoutes reads the server's description and keeps the routes this connection may
-// call: its scopes hold the route's, a token may reach it, and call_api sends it.
-func reachableRoutes(ctx context.Context, s *session, held []string) ([]apiRoute, error) {
-	var description struct {
-		Paths map[string]map[string]struct {
-			Scope        string `json:"x-scope"`
-			ClassicScope string `json:"x-classic-scope"`
-			Access       string `json:"x-access"`
-			Asks         bool   `json:"x-ask"`
-			AsksWhen     string `json:"x-ask-when"`
-		} `json:"paths"`
-	}
-	if err := s.getInto(ctx, "/api/v1/openapi.json", &description); err != nil {
-		return nil, err
-	}
+// reachable lists the routes this connection may call: its scopes hold the route's, a token may
+// reach it, and call_api sends it.
+func (d apiDescription) reachable(held []string) []apiRoute {
 	var out []apiRoute
-	for p, methods := range description.Paths {
+	for p, methods := range d.Paths {
 		for method, op := range methods {
 			r := apiRoute{Method: strings.ToUpper(method), Path: p, Scope: op.Scope, ClassicScope: op.ClassicScope, Rule: op.Access,
-				Asks: op.Asks, AsksWhen: op.AsksWhen}
+				Asks: op.Asks, AsksWhen: op.AsksWhen, Query: op.queryNames(), Fields: d.bodyNames(op)}
 			if r.reachable(held) {
 				out = append(out, r)
 			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path+out[i].Method < out[j].Path+out[j].Method })
-	return out, nil
+	return out
 }
 
 // reachable says whether a connection holding these scopes may call the route: a token reaches
@@ -173,9 +166,13 @@ func tagOf(p string) string {
 }
 
 func runDescribe(ctx context.Context, s *session, a args) (any, error) {
-	routes, err := reachableRoutes(ctx, s, s.scopes)
-	if err != nil {
+	var description apiDescription
+	if err := s.getInto(ctx, "/api/v1/openapi.json", &description); err != nil {
 		return nil, err
+	}
+	routes := description.reachable(s.scopes)
+	if p := a.text("path"); p != "" {
+		return description.ofPath(routes, p)
 	}
 	tag := a.text("tag")
 	if tag == "" {
@@ -191,5 +188,31 @@ func runDescribe(ctx context.Context, s *session, a args) (any, error) {
 			mine = append(mine, r)
 		}
 	}
-	return map[string]any{"tag": tag, "routes": mine}, nil
+	return map[string]any{"tag": tag, "routes": mine,
+		"next": "Call describe_api with the path of a route to see what it takes and answers."}, nil
+}
+
+var errNoSuchRoute = errors.New("no route this connection may reach has that path: give it as the list of its tag does, such as /api/v1/pages/{id}")
+
+// ofPath tells all that is known of the routes at one path.
+func (d apiDescription) ofPath(routes []apiRoute, p string) (any, error) {
+	var shapes []shapeOf
+	for _, r := range routes {
+		if r.Path == p {
+			shapes = append(shapes, d.shape(r, d.Paths[p][strings.ToLower(r.Method)]))
+		}
+	}
+	if len(shapes) == 0 {
+		return nil, errNoSuchRoute
+	}
+	parts, leftOut, err := d.parts(shapes, maxShapes)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"routes": shapes, "schemas": parts,
+		"errors": `A failure answers {"error": {"code", "message"}}; a refused body also has "fields", each with what is wrong.`}
+	if len(leftOut) > 0 {
+		out["left_out"] = leftOut
+	}
+	return out, nil
 }
