@@ -487,7 +487,9 @@ const statusClientClosedRequest = 499
 // BW2, D27). Both signs are needed: an error of cancelling that did not come from the browser, such as
 // one of a job the request started, is still a fault.
 func (s *Server) answerClientGone(w http.ResponseWriter, r *http.Request, err error) bool {
-	if !errors.Is(err, context.Canceled) || !errors.Is(r.Context().Err(), context.Canceled) {
+	// The error of a module says nothing of a cancel of its query, so the database says it (db.WithCancelWatch).
+	cancelled := errors.Is(err, context.Canceled) || db.QueryCanceled(r.Context())
+	if !cancelled || !errors.Is(r.Context().Err(), context.Canceled) {
 		return false
 	}
 	s.deps.Log.Debug("request ended by the browser", "request_id", RequestIDFrom(r.Context()), "route", r.Pattern)

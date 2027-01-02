@@ -467,7 +467,7 @@ func (a *App) accessPolicy() identity.Policy {
 	read := func(ctx context.Context, q db.Querier) settings.Access {
 		v := settings.DefaultAccess
 		if err := a.settings.ReadSectionIn(ctx, q, settings.SectionAccess, &v); err != nil {
-			a.log.Error("reading access settings failed", "error", err)
+			a.logFailedRead(ctx, "reading access settings failed", err)
 		}
 		return v
 	}
@@ -495,13 +495,23 @@ func (a *App) secondFactorRule(ctx context.Context, q db.Querier, rule string) s
 	}
 	var created time.Time
 	if err := q.QueryRow(ctx, "SELECT created_at FROM instance").Scan(&created); err != nil {
-		a.log.Error("reading the age of the instance failed", "error", err)
+		a.logFailedRead(ctx, "reading the age of the instance failed", err)
 		return settings.FactorAdministrators
 	}
 	if time.Since(created) < settings.SecondFactorGrace {
 		return settings.FactorNone
 	}
 	return settings.FactorAdministrators
+}
+
+// logFailedRead logs a rule that could not be read. A read of a request that the browser broke off
+// is no fault of the server, so it is no error.
+func (a *App) logFailedRead(ctx context.Context, message string, err error) {
+	level := slog.LevelError
+	if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+		level = slog.LevelDebug
+	}
+	a.log.Log(ctx, level, message, "error", err)
 }
 
 // credentialLive says whether the credential of a request still works, and holds it until tx ends, as an

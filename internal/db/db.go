@@ -173,6 +173,7 @@ func (q *queryCounter) TraceQueryStart(ctx context.Context, conn *pgx.Conn, d pg
 // TraceQueryEnd ends the span of the query, notes a query that ran out, and frees the
 // timer of the query.
 func (q *queryCounter) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
+	noteCancel(ctx, data.Err)
 	if q.trace != nil {
 		q.trace.TraceQueryEnd(ctx, conn, data)
 	}
@@ -238,6 +239,7 @@ func (q *queryCounter) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _
 // without it would look better the worse the pool is. It notes a wait that ran out, and frees
 // the timer of the wait.
 func (q *queryCounter) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, data pgxpool.TraceAcquireEndData) {
+	noteCancel(ctx, data.Err)
 	if started, ok := ctx.Value(acquireStartedKey{}).(time.Time); ok {
 		q.waits.Observe(q.pool, time.Since(started))
 	}
@@ -279,6 +281,28 @@ func WithAcquireLimit(ctx context.Context, limit time.Duration) context.Context 
 func AcquireRanOut(ctx context.Context) bool {
 	watch, ok := ctx.Value(acquireLimitKey{}).(*limitWatch)
 	return ok && watch.ranOut.Load()
+}
+
+type cancelWatchKey struct{}
+
+// WithCancelWatch notes on ctx whether a query under it, or a wait for its connection, ended
+// because the context was cancelled. Modules keep errors of the database to themselves (they wrap
+// them with %v), so the cancel is not in the chain that reaches a caller; this says it happened
+// without making the errors of the driver a part of their interface.
+func WithCancelWatch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, cancelWatchKey{}, new(atomic.Bool))
+}
+
+// QueryCanceled reports whether something of the database under ctx ended by a cancel.
+func QueryCanceled(ctx context.Context) bool {
+	canceled, ok := ctx.Value(cancelWatchKey{}).(*atomic.Bool)
+	return ok && canceled.Load()
+}
+
+func noteCancel(ctx context.Context, err error) {
+	if canceled, ok := ctx.Value(cancelWatchKey{}).(*atomic.Bool); ok && errors.Is(err, context.Canceled) {
+		canceled.Store(true)
+	}
 }
 
 // Queries returns how many queries a pool made by Open has sent since it started.

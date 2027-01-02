@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kenwerk/kenwerk/internal/assistants"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 	"github.com/kenwerk/kenwerk/internal/ids"
 	"github.com/kenwerk/kenwerk/internal/metrics"
@@ -70,6 +71,7 @@ func withRequestID(next http.Handler) http.Handler {
 		w.Header().Set("X-Request-Id", id)
 		ctx := context.WithValue(r.Context(), ctxRequestID, id)
 		ctx = context.WithValue(ctx, ctxTraceID, traceIDFrom(r.Header.Get("traceparent")))
+		ctx = db.WithCancelWatch(ctx)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
