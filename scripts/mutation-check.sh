@@ -11005,7 +11005,7 @@ mutate "a loop over every parameter is a gap" internal/apishape/takes.go \
 mutate "a raw query that is handed on is a gap" internal/apishape/takes.go \
   's.replace("r.gap(GapQuery, arg.expr, \x22the raw query is handed on\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a query handed to another package is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, arg.expr, \x22handed to \x22+fn.FullName())", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+  's.replace("r.gap(GapQuery, arg.expr, \x22handed to \x22+calleeName(call))", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a value of the form or the query is a gap" internal/apishape/takes.go \
   's.replace("r.gap(GapQuery, call, \x22a value of the form or the query\x22)", "_ = call")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a body handed to an unknown reader is a gap" internal/apishape/takes.go \

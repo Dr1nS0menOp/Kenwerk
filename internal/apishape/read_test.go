@@ -4,8 +4,9 @@ package apishape_test
 
 import (
 	"encoding/json"
-	"strings"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/apishape"
@@ -105,47 +106,25 @@ func query(params ...string) string {
 	return `"query":[` + strings.Join(out, ",") + `]`
 }
 
+// The schemas that the expected routes are written with.
+const (
+	textShape  = `{"type":"string"}`
+	dayShape   = `{"format":"date","type":"string"}`
+	whenShape  = `{"format":"date-time","type":"string"}`
+	countShape = `{"type":"integer"}`
+	thingRef   = `{"$ref":"#/components/schemas/sample.Thing"}`
+	partRef    = `{"$ref":"#/components/schemas/sample.Part"}`
+)
+
 // Every form here was once described with less than it takes or answers.
 func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
 	d, err := apishape.Read(".", "./testdata/sample", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const (
-		text  = `{"type":"string"}`
-		day   = `{"format":"date","type":"string"}`
-		when  = `{"format":"date-time","type":"string"}`
-		count = `{"type":"integer"}`
-		thing = `{"$ref":"#/components/schemas/sample.Thing"}`
-		part  = `{"$ref":"#/components/schemas/sample.Part"}`
-	)
-	media := func(kinds string) string { return `{"answers":{"200":null},"media":{"200":[` + kinds + `]}}` }
-	object := func(properties string) string {
-		return `{"answers":{"200":{"properties":{` + properties + `},"type":"object"}}}`
-	}
-	for route, want := range map[string]string{
-		"GET /api/things/{id}/period":   `{` + query("from", day, "min", count, "since", when, "to", day, "until", when) + `,` + none + `}`,
-		"GET /api/things/{id}/unread":   `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/ranged":   `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/passed":   `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/raw":      `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/asked":    `{` + none + `,"gaps":["query"]}`,
-		"GET /api/things/{id}/parsed":   `{` + none + `,"gaps":["query"]}`,
-		"POST /api/things/{id}/form":    `{"other_body":"application/x-www-form-urlencoded",` + none + `}`,
-		"PUT /api/things/{id}/inner":    `{` + none + `}`,
-		"GET /api/things/{id}/export":   `{` + query("format", text) + `,"answers":{"200":` + thing + `},"media":{"200":["text/csv"]}}`,
-		"GET /api/things/{id}/computed": media(`"*/*"`),
-		"GET /api/things/{id}/either":   media(`"application/jsonl","text/csv"`),
-		"GET /api/things/{id}/content":  media(`"*/*"`),
-		"GET /api/things/{id}/status":   `{"answers":{},"gaps":["answer"]}`,
-		"GET /api/things/{id}/deep":     `{"answers":{},"gaps":["answer","body","query"]}`,
-		"POST /api/things/{id}/kept":    `{` + none + `,"gaps":["body"]}`,
-		"POST /api/things/{id}/upload":  `{"other_body":"application/octet-stream",` + none + `}`,
-		"GET /api/things/{id}/look": object(`"font":{"anyOf":[{"type":"null"},` + part + `]},"name":` + text +
-			`,"revision":` + text),
-		"GET /api/things/{id}/hidden": `{"answers":{"200":{"properties":{"revision":` + text + `},"type":"object"}},"gaps":["answer"]}`,
-		"GET /api/things/{id}/next":   object(`"next":{"anyOf":[{"type":"null"},` + count + `]}`),
-	} {
+	wanted := wantedOfWhatIsTaken()
+	maps.Copy(wanted, wantedOfWhatIsAnswered())
+	for route, want := range wanted {
 		if d.Routes[route] == nil {
 			t.Errorf("%s is not described", route)
 		} else if got := asJSON(t, d.Routes[route]); got != want {
@@ -154,6 +133,40 @@ func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
 	}
 }
 
+func wantedOfWhatIsTaken() map[string]string {
+	return map[string]string{
+		"GET /api/things/{id}/period":   `{` + query("from", dayShape, "min", countShape, "since", whenShape, "to", dayShape, "until", whenShape) + `,` + none + `}`,
+		"GET /api/things/{id}/unread":   `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/ranged":   `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/passed":   `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/raw":      `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/asked":    `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/parsed":   `{` + none + `,"gaps":["query"]}`,
+		"POST /api/things/{id}/form":    `{"other_body":"application/x-www-form-urlencoded",` + none + `}`,
+		"PUT /api/things/{id}/inner":    `{` + none + `}`,
+	}
+}
+
+func wantedOfWhatIsAnswered() map[string]string {
+	media := func(kinds string) string { return `{"answers":{"200":null},"media":{"200":[` + kinds + `]}}` }
+	object := func(properties string) string {
+		return `{"answers":{"200":{"properties":{` + properties + `},"type":"object"}}}`
+	}
+	return map[string]string{
+		"GET /api/things/{id}/export":   `{` + query("format", textShape) + `,"answers":{"200":` + thingRef + `},"media":{"200":["text/csv"]}}`,
+		"GET /api/things/{id}/computed": media(`"*/*"`),
+		"GET /api/things/{id}/either":   media(`"application/jsonl","text/csv"`),
+		"GET /api/things/{id}/content":  media(`"*/*"`),
+		"GET /api/things/{id}/status":   `{"answers":{},"gaps":["answer"]}`,
+		"GET /api/things/{id}/deep":     `{"answers":{},"gaps":["answer","body","query"]}`,
+		"POST /api/things/{id}/kept":    `{` + none + `,"gaps":["body"]}`,
+		"POST /api/things/{id}/upload":  `{"other_body":"application/octet-stream",` + none + `}`,
+		"GET /api/things/{id}/look": object(`"font":{"anyOf":[{"type":"null"},` + partRef + `]},"name":` + textShape +
+			`,"revision":` + textShape),
+		"GET /api/things/{id}/hidden": `{"answers":{"200":{"properties":{"revision":` + textShape + `},"type":"object"}},"gaps":["answer"]}`,
+		"GET /api/things/{id}/next":   object(`"next":{"anyOf":[{"type":"null"},` + countShape + `]}`),
+	}
+}
 // A form whose answer or parameters cannot be told is a gap, which the description refuses.
 func TestAFormThatCannotBeReadIsAGap(t *testing.T) {
 	d, err := apishape.Read(".", "./testdata/sample", nil)
