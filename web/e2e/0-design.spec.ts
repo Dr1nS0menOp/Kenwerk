@@ -4244,8 +4244,11 @@ test.describe('the settings area at the widths of a laptop', () => {
     await expect(page.getByRole('cell', { name: LONG_EMAIL })).toBeAttached();
     const box = page.getByRole('region', { name: 'Table, scrolls sideways' });
     await expect(box).toBeVisible();
-    await box.scrollIntoViewIfNeeded();
+    // The height of the table decides where the page stops, and a day of one digit takes a line less. So
+    // everything has its final size before the page scrolls.
+    await useFixedFont(page);
     await fixText(page.locator('tbody td:nth-child(7)'), LAST_LOGIN);
+    await box.scrollIntoViewIfNeeded();
     await picture(page, 'admin-users-narrow', [page.locator('tbody td:nth-child(7)')]);
     await checkAccessibility(page);
     // The keyboard reaches the box and scrolls it; the page itself stays put.
