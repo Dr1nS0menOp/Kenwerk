@@ -10981,6 +10981,30 @@ mutate "a long name of an imported file is refused" internal/attachments/attachm
 mutate "a page with a very long history is read to its end" internal/exchange/confluence_site_write.go \
   's.replace("return errEnoughVersions", "return nil")' $app -run '^TestTheListOfVersionsIsNotReadPastWhatAPageKeeps$'
 
+# Wave FX60: what a random click test found.
+mutate "an example person gets an instance role and the server fails" internal/permissions/roles.go \
+  's.replace("if sub.Type == SubjectUser {\n\t\t\tif err := identity.RefuseExamplePermissionsIn", "if sub.Type != SubjectUser {\n\t\t\tif err := identity.RefuseExamplePermissionsIn")' $app -run '^TestAnExamplePersonIsNotGivenARoleAcrossTheInstance$'
+mutate "a role of an example person widens and the server fails" internal/permissions/roles.go \
+  's.replace("if changed && r.Scope == ScopeInstance {", "if changed && r.Scope != ScopeInstance {")' $app -run '^TestARoleAnExamplePersonHoldsGainsNothingMore$'
+mutate "a space with a refused preset stays" internal/spaces/spaces.go \
+  's.replace("return then(tx, out)", "_ = then(tx, out)\n\t\treturn nil")' $app -run '^TestAnUnknownPresetMakesNoSpace$'
+mutate "a query the browser broke off is not noted" internal/db/db.go \
+  's.replace("ok \x26\x26 errors.Is(err, context.Canceled)", "ok \x26\x26 errors.Is(err, context.DeadlineExceeded)")' $httpapi -run '^TestAQueryThatTheBrowserBrokeOffAnswersA4xxThoughItsErrorIsKeptInside$'
+mutate "a read of a rule that the browser broke off is an error" internal/app/app.go \
+  's.replace("level = slog.LevelDebug", "level = slog.LevelError")' $app -run '^TestAReadOfARuleThatTheBrowserBrokeOffIsNoError$'
+mutate "a refused first call of a site claims a missing scope" internal/confluenceapi/client.go \
+  's.replace("if call.First {\n\t\treturn \x26Error{Class: ClassCredential, Call: call, Status: http.StatusForbidden}", "if !call.First \x26\x26 call.Item {\n\t\treturn \x26Error{Class: ClassCredential, Call: call, Status: http.StatusForbidden}")' ./internal/confluenceapi/ -run '^TestARefusedFirstCallDoesNotClaimAMissingScope$'
+mutate_web "an emptied comment box is written to after it is gone" src/components/comments/comment-editor.ts \
+  's.replace("if (editor.isDestroyed) return;\n  editor.commands", "editor.commands")' src/components/comments/comment-editor.test.ts
+mutate_web "an uploaded picture goes into a comment box that is gone" src/components/comments/comment-editor.ts \
+  's.replace("if (editor.isDestroyed) return;\n  editor.chain", "editor.chain")' src/components/comments/comment-editor.test.ts
+mutate_web "a Word file goes into an editor that is gone" src/components/editor/word.ts \
+  's.replace("if (editor.isDestroyed) return;", "")' src/components/editor/word.test.ts
+mutate_web "a refusal from between says nothing of it" src/api.ts \
+  's.replace("!fromKenwerk \x26\x26 STOPPED_IN_BETWEEN", "fromKenwerk \x26\x26 STOPPED_IN_BETWEEN")' src/api.test.ts
+mutate_web "the wait of a refusal for going too fast is lost" src/api.ts \
+  's.replace("if (wait > 0) error.retryAfter = wait;", "")' src/api.test.ts
+
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies
