@@ -407,7 +407,7 @@ function NewUserDialog({ onClose }: { onClose: () => void }) {
           />
         </Field>
         <div className="dialog-actions">
-          <button type="submit" className="primary">
+          <button type="submit" className="primary" disabled={create.isPending}>
             {t('common.create')}
           </button>
         </div>
@@ -1412,7 +1412,7 @@ function ScimTab() {
           title={t('admin.tokenEndsHelp')}
           onChange={(e) => setUntil(e.target.value)}
         />
-        <button type="submit" className="primary">
+        <button type="submit" className="primary" disabled={create.isPending}>
           {t('admin.newToken')}
         </button>
       </form>

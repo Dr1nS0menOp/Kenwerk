@@ -8,6 +8,7 @@ import { App } from './app';
 import { askWhenShown, createPersonClient } from './person-cache';
 import { dropOldDrafts, dropOldSharedCopies, dropUnkeyedData } from './personal';
 import { applyStoredTheme } from './preferences';
+import { drawBeforeNextInput } from './press-once';
 import './i18n';
 import './design/app.css';
 
@@ -19,6 +20,7 @@ const client = createPersonClient({
   },
 });
 
+drawBeforeNextInput();
 askWhenShown(client);
 applyStoredTheme();
 dropUnkeyedData();

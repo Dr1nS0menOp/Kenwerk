@@ -248,7 +248,9 @@ export function TemplateManager({
               placeholder={t('templates.newName')}
               onChange={(e) => setName(e.target.value)}
             />
-            <button type="submit">{t('templates.create')}</button>
+            <button type="submit" disabled={create.isPending}>
+              {t('templates.create')}
+            </button>
           </>
         )}
         <FilePicker label={t('templates.import')} accept=".json" onPick={(f) => upload.mutate(f)} />

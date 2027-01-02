@@ -42,7 +42,7 @@ function NewSite({ space }: { space: Space }) {
         <Field label={t('common.name')}>
           <input value={name} onChange={(e) => setName(e.target.value)} required />
         </Field>
-        <button type="submit" className="primary">
+        <button type="submit" className="primary" disabled={create.isPending}>
           {t('sites.create')}
         </button>
       </form>

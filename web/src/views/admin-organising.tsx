@@ -282,7 +282,9 @@ function SaveSpaceAsTemplate() {
           placeholder={t('common.name')}
           onChange={(e) => setName(e.target.value)}
         />
-        <button type="submit">{t('common.save')}</button>
+        <button type="submit" disabled={save.isPending}>
+          {t('common.save')}
+        </button>
       </form>
     </section>
   );

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { pagePath } from '../addresses';
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Page, type Space, type TemplateSummary } from '../api';
+import { useOneAtATime } from '../press-once';
 import { navigate } from '../router';
 import { AnimalChoice } from './animal-choice';
 import { TemplateGallery } from './template-gallery';
@@ -16,20 +17,6 @@ const VALID_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$/;
 export function suggestKey(name: string): string {
   const letters = name.normalize('NFKD').replace(/[^A-Za-z0-9]/g, '');
   return letters.slice(0, SUGGESTED_KEY_LENGTH).toUpperCase();
-}
-
-/** Starts a mutation once: the second click of a double click comes before its button is disabled. */
-function useOneAtATime<V>(mutate: (value: V, options: { onSettled: () => void }) => void) {
-  const isRunning = useRef(false);
-  return (value: V) => {
-    if (isRunning.current) return;
-    isRunning.current = true;
-    mutate(value, {
-      onSettled: () => {
-        isRunning.current = false;
-      },
-    });
-  };
 }
 
 /** Where the Create button in the top bar puts a new page. */

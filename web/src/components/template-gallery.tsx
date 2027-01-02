@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Space, type TemplateSummary } from '../api';
 import { useCapabilities } from '../capabilities';
+import { useOneAtATime } from '../press-once';
 import { randomId } from '../random-id';
 import { DocumentView } from './editor/editor';
 import { CloseFormDialog, startPage, TemplateForm } from './template-form';
@@ -157,6 +158,8 @@ export function TemplateGallery({
       else setQueued(true);
     },
   });
+  // A row of the list cannot be disabled, and a second click would make a second page.
+  const use = useOneAtATime<void>(start.mutate);
   const keys = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -165,7 +168,7 @@ export function TemplateGallery({
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      start.mutate();
+      use();
     }
   };
   if (chosen) {
@@ -219,7 +222,7 @@ export function TemplateGallery({
                 className={index === markedIndex ? 'quick-row marked' : 'quick-row'}
                 // Only a mouse that moves marks a row: one that rests where the dialog opened does not.
                 onMouseMove={() => setMarked(index)}
-                onClick={() => start.mutate()}
+                onClick={() => use()}
               >
                 <span className="quick-title">
                   {x.name}
@@ -251,7 +254,7 @@ export function TemplateGallery({
         </div>
       </div>
       <div className="dialog-actions">
-        <button type="button" className="primary" disabled={!row} onClick={() => start.mutate()}>
+        <button type="button" className="primary" disabled={!row} onClick={() => use()}>
           {t('organise.useTemplate')}
         </button>
       </div>

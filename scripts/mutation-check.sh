@@ -10996,6 +10996,8 @@ mutate_web "the network coming back sends a refused save" src/views/draft-saver.
   's.replace("this.isWaitingToRetry \x26\x26 this.withText === 0", "this.withText === 0")' src/views/draft-saver.test.ts
 mutate_web "the audit log looks up a part of the system" src/components/audit-actor.tsx \
   's.replace("type === \x27user\x27 \x26\x26 id", "id")' src/components/audit-actor.test.tsx
+mutate_web "a second click of a double click comes before its button is disabled" src/press-once.ts \
+  's.replace("notifyManager.setScheduler(queueMicrotask);", "")' src/press-once.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

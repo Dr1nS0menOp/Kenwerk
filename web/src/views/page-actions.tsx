@@ -142,7 +142,7 @@ export function SaveTemplateDialog({ page, onClose }: { page: PageSummary; onClo
           <input value={name} required autoFocus onChange={(e) => setName(e.target.value)} />
         </Field>
         <div className="dialog-actions">
-          <button type="submit" className="primary">
+          <button type="submit" className="primary" disabled={save.isPending}>
             {t('common.save')}
           </button>
         </div>

@@ -662,7 +662,9 @@ export function Categories() {
           onChange={(e) => setName(e.target.value)}
           required
         />
-        <button type="submit">{t('common.add')}</button>
+        <button type="submit" disabled={add.isPending}>
+          {t('common.add')}
+        </button>
       </form>
     </section>
   );

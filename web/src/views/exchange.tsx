@@ -1017,7 +1017,7 @@ export function PublicLinkDialog({ page, onClose }: { page: { id: string }; onCl
           <p className="muted">{t('exchange.linkHelp')}</p>
           <div className="dialog-actions">
             {!madePath && (
-              <button type="button" onClick={() => make.mutate()}>
+              <button type="button" disabled={make.isPending} onClick={() => make.mutate()}>
                 {t('exchange.makeNewLink')}
               </button>
             )}
@@ -1030,7 +1030,7 @@ export function PublicLinkDialog({ page, onClose }: { page: { id: string }; onCl
         <>
           <p>{t('exchange.linkIntro')}</p>
           <div className="dialog-actions">
-            <button type="button" className="primary" onClick={() => make.mutate()}>
+            <button type="button" className="primary" disabled={make.isPending} onClick={() => make.mutate()}>
               {t('exchange.makeLink')}
             </button>
           </div>
@@ -1060,7 +1060,7 @@ export function ExportSection({ space }: { space: Space }) {
           </button>
         )}
         {capabilities.bundles && space.can?.['space.bundle'] && space.can?.['space.export'] && (
-          <button type="button" onClick={() => start.mutate()}>
+          <button type="button" disabled={start.isPending} onClick={() => start.mutate()}>
             {t('exchange.exportBundle')}
           </button>
         )}

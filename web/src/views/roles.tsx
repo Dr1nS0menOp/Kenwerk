@@ -190,11 +190,16 @@ function RoleDialog({
             {t('common.cancel')}
           </button>
           {impact ? (
-            <button type="button" className="primary" onClick={() => save.mutate(true)}>
+            <button
+              type="button"
+              className="primary"
+              disabled={save.isPending}
+              onClick={() => save.mutate(true)}
+            >
               {t('roles.confirmChange')}
             </button>
           ) : (
-            <button type="submit" className="primary" disabled={chosen.length === 0}>
+            <button type="submit" className="primary" disabled={chosen.length === 0 || save.isPending}>
               {t('common.save')}
             </button>
           )}

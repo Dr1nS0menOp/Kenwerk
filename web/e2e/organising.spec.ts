@@ -692,3 +692,18 @@ test('a copy says when it would lose a restriction from above, and stops there',
   await expect(dialog.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await context.close();
 });
+
+test('a double click on Copy makes one copy', async ({ page }) => {
+  const space = await newSpace(page, 'Double copies');
+  const id = await publishedPage(page, space.id, 'Only once', 'x', space.home_page_id);
+  await page.goto(`/pages/${id}`);
+  await moreActions(page, 'Copy');
+  const dialog = page.getByRole('dialog', { name: 'Copy' });
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith(`/pages/${id}/copy`)) sent.push(request.url());
+  });
+  await dialog.getByRole('button', { name: 'Copy' }).dblclick();
+  await expect(page.getByRole('heading', { name: 'Copy of Only once', level: 1 })).toBeVisible();
+  expect(sent).toHaveLength(1);
+});

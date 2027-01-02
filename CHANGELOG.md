@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a double click makes one thing, not two (wave FX61)
+- Double-clicking Copy made two copies. A second click now finds the button disabled, in every dialog
+- Create, Save and Add buttons that stayed active while their request ran are disabled until it is answered, and a double click in the template list makes one page
+- Upgrade impact: none
+
 ### Fixed: the audit log no longer asks for people who do not exist (wave FX61)
 - Parts of the system, such as the worker, were looked up as people, which filled the browser's console with errors. The log of a space now says in the API too whether a person did it (`actor_type`)
 - Upgrade impact: none
