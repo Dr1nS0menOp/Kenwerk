@@ -365,6 +365,19 @@ test.describe('editing together', () => {
     await expect(editorOf(page)).toHaveText('Mine alone.');
   });
 
+  test('publishing the shared draft leaves a private draft, which stays offered', async ({ page }) => {
+    await makePrivateDraft(page, target);
+    await openEditor(page, target);
+    await expect(privateDraftOffer(page)).toBeVisible();
+    await typeAtEnd(page, ' Together.');
+    await publishFromEditor(page);
+    await published(page);
+    expect(await publishedText(page, target)).toContain('Start. Together.');
+    expect(await hasPrivateDraft(page, target)).toBe(true);
+    await openEditor(page, target);
+    await expect(privateDraftOffer(page)).toBeVisible();
+  });
+
   test('subscript and superscript are kept in the shared draft and published', async ({ page }) => {
     await openEditor(page, target);
     await typeAtEnd(page, ' H');
@@ -1004,7 +1017,7 @@ test.describe('editing together', () => {
     await openEditor(page, target);
     await useDraftButton(page).click();
     await expect.poll(() => hasPrivateDraft(page, target), STORED).toBe(false);
-    await page.route(`**/api/v1/pages/${target}/draft`, (route) =>
+    await page.route(`**/api/v1/pages/${target}/draft*`, (route) =>
       route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: {} }) : route.fallback(),
     );
     await editorOf(page).click();

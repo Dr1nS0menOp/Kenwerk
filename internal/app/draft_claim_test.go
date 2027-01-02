@@ -6,12 +6,14 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/kenwerk/kenwerk/internal/identity"
+	"github.com/kenwerk/kenwerk/internal/pending"
 )
 
 // twoWindows is one person with the same page open for editing twice.
@@ -274,13 +276,18 @@ func TestAPublishWithProposalsLeavesANewerDraftAlone(t *testing.T) {
 
 func TestASaveNamesALimitedNumberOfRevisions(t *testing.T) {
 	w := openTwice(t)
-	many := make([]string, 101)
+	many := make([]string, 51)
 	for i := range many {
 		many[i] = uuid.NewString()
 	}
 	w.who.want(http.StatusBadRequest, "PUT", w.path+"/draft"+claiming(uuid.NewString(), many...), draftText("words"))
 	w.who.want(http.StatusBadRequest, "POST", w.path+"/publish"+claiming(uuid.NewString(), many...), draftText("words"))
-	w.save("words", many[:100]...)
+	w.save("words", many[:50]...)
+	// A save through an assistant can have to wait for approval, and its address is kept until then.
+	longest := url.Values{"revision": {many[0]}, "replaces": {strings.Join(many[:50], ",")}}.Encode()
+	if len(longest) > pending.MaxQuery {
+		t.Fatalf("an address of %d bytes does not fit a request that waits for approval", len(longest))
+	}
 }
 
 func TestAClaimThatCannotBeReadIsRefused(t *testing.T) {
@@ -290,4 +297,99 @@ func TestAClaimThatCannotBeReadIsRefused(t *testing.T) {
 	}
 	w.who.want(http.StatusBadRequest, "POST", w.path+"/publish?replaces=1", draftText("words"))
 	w.who.want(http.StatusNotFound, "GET", w.path+"/draft", nil)
+}
+
+func TestADiscardDoesNotRemoveANewerDraftOfAnotherWindow(t *testing.T) {
+	w := openTwice(t)
+	first := w.save("words")
+	newer := w.save("newer words", first)
+	w.refuses("DELETE", "/draft?replaces="+first, nil)
+	w.wantDraft("newer words", newer)
+	w.who.want(http.StatusBadRequest, "DELETE", w.path+"/draft?replaces=1", nil)
+	// The second one finds no draft, which is what it asked for.
+	for range 2 {
+		w.who.want(http.StatusNoContent, "DELETE", w.path+"/draft?replaces="+newer, nil)
+	}
+	w.who.want(http.StatusNotFound, "GET", w.path+"/draft", nil)
+}
+
+// A publish whose text did not come from the private draft, such as one of a tool, leaves that draft,
+// which then starts from an older version: publishing it asks first.
+func TestAPublishThatDidNotStartFromTheDraftLeavesIt(t *testing.T) {
+	w := openTwice(t)
+	draft := w.save("my words")
+	w.who.ok("POST", w.path+"/publish?keep_draft=true", draftText("words from elsewhere"))
+	w.wantVersion(2)
+	w.wantDraft("my words", draft)
+	out := w.who.want(http.StatusConflict, "POST", w.path+"/publish"+claiming(uuid.NewString(), draft), draftText("my words"))
+	if errorCode(t, out) != "version_conflict" {
+		t.Fatalf("refused for another reason: %s", out)
+	}
+	// One that took the draft in names it, and then it goes.
+	body := draftText("my words, for everyone")
+	body["base_version"] = 2
+	w.who.ok("POST", w.path+"/publish?keep_draft=true&replaces="+draft, body)
+	w.who.want(http.StatusNotFound, "GET", w.path+"/draft", nil)
+}
+
+func TestADraftFromBeforeRevisionsStaysBesideAPublishThatDidNotStartFromIt(t *testing.T) {
+	w := openTwice(t)
+	w.save("my words")
+	w.e.sql("ALTER TABLE drafts DISABLE TRIGGER drafts_revision")
+	w.e.sql("UPDATE drafts SET revision = NULL")
+	w.e.sql("ALTER TABLE drafts ENABLE TRIGGER drafts_revision")
+	w.who.ok("POST", w.path+"/publish?keep_draft=true", draftText("words from elsewhere"))
+	w.e.wantRows(1, "SELECT count(*) FROM drafts WHERE page_id = $1", w.page)
+}
+
+// Without the editing service a publish keeps its own proposals as the draft, but not over another text.
+func TestAPublishWithProposalsThatDidNotStartFromTheDraftLeavesIt(t *testing.T) {
+	p := newTurns(t)
+	path := "/api/v1/pages/" + p.page
+	p.anna.ok("PUT", path+"/draft", draftText("my words"))
+	p.anna.ok("POST", path+"/publish?keep_draft=true", map[string]any{"title": "Page",
+		"document": proposing(added(proposalID(1), p.anna.id)), "base_version": 1})
+	if d := p.anna.ok("GET", path+"/draft", nil); !strings.Contains(mustJSON(t, d["document"]), "my words") {
+		t.Fatalf("the draft was replaced: %v", d)
+	}
+}
+
+func TestARuleThatAddsATaskLeavesTheDraftOfItsAccount(t *testing.T) {
+	e := newEnv(t)
+	owner, _, space, page := ruleTeam(t, e)
+	owner.saveDraft(page, "Plan", 1, "my words")
+	owner.runByHand(owner.rule(space, "Add a task", manualRule(map[string]any{"type": "assign_task", "to": "user", "target_id": owner.id, "text": "Do"})), page)
+	if head, _ := headOf(owner, page); head != 2 {
+		t.Fatalf("the rule did not publish: version %d", head)
+	}
+	if d := owner.ok("GET", "/api/v1/pages/"+page+"/draft", nil); !strings.Contains(mustJSON(t, d["document"]), "my words") {
+		t.Fatalf("the draft was replaced: %v", d)
+	}
+}
+
+func TestAPlannedPublishOfTheSharedDraftLeavesAPrivateOne(t *testing.T) {
+	c := newCollabTeam(t)
+	c.editor.saveDraft(c.page, "Shared", 1, "private words")
+	c.storeShared("shared words", 1)
+	c.scheduleNow()
+	if head, _ := headOf(c.editor, c.page); head != 2 {
+		t.Fatalf("the shared draft was not published: version %d", head)
+	}
+	d := c.editor.ok("GET", "/api/v1/pages/"+c.page+"/draft", nil)
+	if !strings.Contains(mustJSON(t, d["document"]), "private words") || d["base_version"] != float64(1) {
+		t.Fatalf("the private draft changed: %v", d)
+	}
+}
+
+// The private draft of a page nobody published yet is what its shared draft was filled from.
+func TestTheFirstPlannedPublishOfASharedDraftEndsTheDraftItWasFilledFrom(t *testing.T) {
+	c := newCollabTeam(t)
+	c.page = c.editor.ok("POST", "/api/v1/pages", map[string]any{"space_id": c.space, "title": "New"})["id"].(string)
+	c.editor.saveDraft(c.page, "Shared", 0, "first words")
+	c.storeShared("first words", 0)
+	c.scheduleNow()
+	if head, _ := headOf(c.editor, c.page); head != 1 {
+		t.Fatalf("the shared draft was not published: version %d", head)
+	}
+	c.editor.want(http.StatusNotFound, "GET", "/api/v1/pages/"+c.page+"/draft", nil)
 }

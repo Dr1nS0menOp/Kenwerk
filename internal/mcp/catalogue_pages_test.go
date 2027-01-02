@@ -90,6 +90,10 @@ func TestCreatePageWithoutAKindStillMakesAPageFromMarkdownAndPublishesIt(t *test
 	if body := bodyOf(t, sent[0]); body["kind"] != nil || body["link"] != nil {
 		t.Errorf("a plain page was sent with a kind or an address: %v", body)
 	}
+	// The person may have a private draft of a page that a tool writes, and the tool never saw it.
+	if sent[1].Query.Get("keep_draft") != "true" {
+		t.Errorf("the publish does not leave the draft of the person alone: %v", sent[1].Query)
+	}
 }
 
 // A live document is published empty as it is made, so its text goes out as the version after

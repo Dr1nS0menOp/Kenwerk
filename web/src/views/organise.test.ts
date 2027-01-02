@@ -6,7 +6,7 @@ import { forReaders } from '../components/publish-options';
 import { stepsOf } from '../components/template-gallery';
 import { rangeOfRows, toggleRow } from '../components/tree-model';
 import { selectWithChildren } from './content';
-import { readBackup } from './edit';
+import { backupOf, readBackup } from './edit';
 import { stateAfterSave } from './edit-strip';
 import { changedTitle, changesTitles } from './move-dialogs';
 import { searchParamsFor } from './search';
@@ -190,6 +190,26 @@ describe('text kept in the browser', () => {
   it('reads what was kept', () => {
     const kept = { title: 'T', document: { type: 'doc' }, at: '2026-11-05T12:00:00Z' };
     expect(readBackup(JSON.stringify(kept))).toEqual(kept);
+  });
+
+  it('keeps of another draft the version it was made on and what it knew of the proposals', () => {
+    const decisions = { accept: ['a'], reject: null, withdraw: null };
+    const draft = {
+      title: 'T',
+      document: { type: 'doc' },
+      base_version: 3,
+      updated_at: '2026-11-05T12:00:00Z',
+      proposal_generation: 7,
+      proposal_decisions: decisions,
+    };
+    expect(readBackup(JSON.stringify({ ...backupOf(draft), isOtherDraft: true }))).toEqual({
+      title: 'T',
+      document: { type: 'doc' },
+      at: '2026-11-05T12:00:00Z',
+      base: 3,
+      turn: { generation: 7, decisions: { accept: ['a'], reject: [], withdraw: [] } },
+      isOtherDraft: true,
+    });
   });
 
   it('ignores anything else', () => {
