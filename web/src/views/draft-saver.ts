@@ -44,7 +44,6 @@ export class DraftSaver {
 
   /** Leaves what changed unsaved, for a text that gives way to another one. */
   abandon(): void {
-    clearTimeout(this.timer);
     this.isChanged = false;
   }
 

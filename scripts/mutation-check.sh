@@ -5504,9 +5504,9 @@ mutate "a scheduled publish leaves the proposals of the draft behind" internal/p
   's.replace("Proposals: text.proposals, ", "")' $app -run '^TestAScheduledPublishSharesTheProposalsOfTheDraft$'
 mutate "a draft gives a shared proposal another author" internal/pages/versions.go \
   's.replace("standings[p.ID].Author != p.By {", "standings[p.ID].Author == uuid.Nil {")' $app -run '^TestNobodyIsNamedAsTheAuthorOfProposalsTheyDidNotMake$'
-mutate "an older tab makes a draft forget where it started" internal/pages/versions.go \
+mutate "an older tab makes a draft forget where it started" internal/pages/draft_claim.go \
   's.replace("COALESCE(EXCLUDED.proposal_generation, drafts.proposal_generation)", "EXCLUDED.proposal_generation")' $app -run '^TestADraftStartedFromSharedProposalsKeepsThemAndItsDecisions$'
-mutate "an older tab makes a draft forget its decisions" internal/pages/versions.go \
+mutate "an older tab makes a draft forget its decisions" internal/pages/draft_claim.go \
   's.replace("COALESCE(EXCLUDED.proposal_decisions, drafts.proposal_decisions)", "EXCLUDED.proposal_decisions")' $app -run '^TestADraftStartedFromSharedProposalsKeepsThemAndItsDecisions$'
 mutate "shared proposals never reach the shared draft" internal/collab/collab.go \
   's.replace("if shared.Document != nil \x26\x26 shared.BaseVersion >= base {", "if false \x26\x26 shared.Document != nil \x26\x26 shared.BaseVersion >= base {")' $app -run '^TestASharedDocumentThatOnlyRepeatsAVersionMakesWayForSharedProposals$'
@@ -9827,7 +9827,7 @@ mutate "a store keeps a snapshot nobody can read" internal/collab/collab.go \
 mutate "a publish of the shared draft is not remembered" internal/pages/versions.go \
   's.replace("rememberDraftVersion(ctx, tx, p.ID, number, w.Snapshot)", "rememberDraftVersion(ctx, tx, p.ID, number, nil)")' $app -run '^(TestAPublishBuildsOnAVersionMadeFromTheSameSharedDraft|TestTwoPublishesOfTheSameSharedDraftAtOnceAreNoConflict|TestAVersionMadeAnotherWayStillConflictsWithTheSharedDraft|TestASharedDraftThatLacksWhatWasPublishedAsks|TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft|TestALiveDocumentGoesOnAfterAPublishByHandWhoseNumberWasLost|TestTurningAPageLiveAfterAPublishWhoseNumberWasLost)$'
 mutate "a schedule does not say what its shared draft holds" internal/pages/schedule.go \
-  's.replace("SharedDraft: text.shared, Snapshot: text.snapshot})", "SharedDraft: text.shared})")' $app -run '^TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft$'
+  's.replace("SharedDraft: text.shared, Snapshot: text.snapshot, ", "SharedDraft: text.shared, ")' $app -run '^TestAScheduleAndTheEditorTakeTurnsOnOneSharedDraft$'
 mutate "a snapshot counts for a text stored after it" internal/collab/collab.go \
   's.replace("CASE WHEN snapshot_at = updated_at THEN snapshot END", "snapshot")' $app -run '^TestAScheduleAsksForASharedDraftThatLacksWhatWasPublished$'
 mutate "a live document pauses after a publish by hand whose number was lost" internal/pages/live_publish.go \
@@ -11013,13 +11013,11 @@ mutate_web "an editor forgets the draft the server last answered with" src/views
 mutate_web "the address of a save grows with every lost answer" src/views/draft-claim.ts \
   's.replace(".slice(2 - MAX_REVISIONS)", "")' src/views/draft-claim.test.ts
 mutate_web "a draft from before revisions is replaced unasked" src/views/draft-claim.ts \
-  's.replace(" || stored.revision === null", " || stored.revision === \x27\x27")' src/views/draft-claim.test.ts
+  's.replace(" || stored.revision === null", "").replace("=== undefined ?", "== null ?")' src/views/draft-claim.test.ts
 mutate_web "an answer without a revision counts as no draft" src/views/draft-claim.ts \
   's.replace("stored.revision === undefined ? null :", "stored.revision === undefined ? [] :")' src/views/draft-claim.test.ts
 mutate_web "a text that gave way is saved again on leaving" src/views/draft-saver.ts \
-  's.replace("  abandon(): void {\n    clearTimeout(this.timer);\n    this.isChanged = false;", "  abandon(): void {\n    clearTimeout(this.timer);")' src/views/draft-saver.test.ts
-mutate_web "a text that gave way is still saved after the pause" src/views/draft-saver.ts \
-  's.replace("  abandon(): void {\n    clearTimeout(this.timer);", "  abandon(): void {")' src/views/draft-saver.test.ts
+  's.replace("  abandon(): void {\n    this.isChanged = false;", "  abandon(): void {")' src/views/draft-saver.test.ts
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   check_applies
