@@ -31,8 +31,9 @@ type Catalogue struct {
 	tools []builtTool
 	// pageScope and treeScope are the scopes of the two resources.
 	pageScope, treeScope string
-	// parsed is the one part that changes: the description as describe_api last read it.
-	parsed parsedDescription
+	// parsed is the one part that changes: the description as describe_api last read it. Every
+	// ForParts copy shares it.
+	parsed *parsedDescription
 }
 
 // The routes the two resources read.
@@ -49,7 +50,7 @@ func NewCatalogue(routeScope func(pattern string) string) (*Catalogue, error) {
 }
 
 func newCatalogue(tools []toolSpec, routeScope func(pattern string) string) (*Catalogue, error) {
-	c := &Catalogue{}
+	c := &Catalogue{parsed: &parsedDescription{}}
 	for _, t := range tools {
 		// Without routes a tool would need no scope and be offered to every credential. Only
 		// call_api names methods instead: it is offered by what a credential can change.

@@ -94,7 +94,7 @@ func NewServer(o Options) (*sdk.Server, error) {
 	if o.Catalogue == nil {
 		return nil, errors.New("mcp: a server needs a catalogue")
 	}
-	s := &session{caller: o.Caller, scopes: o.Scopes, parsed: &o.Catalogue.parsed}
+	s := &session{caller: o.Caller, scopes: o.Scopes, parsed: o.Catalogue.parsed}
 	for _, t := range o.Catalogue.offeredTools(o.Scopes) {
 		srv.AddTool(t.tool, t.spec.handler(s, t.resolved))
 	}
