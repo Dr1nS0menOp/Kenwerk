@@ -1242,6 +1242,11 @@ a.byline-part:hover {
   color: var(--color-brand);
 }
 
+/* The tabs of a screen's column wrap on a phone, so none of them stands outside the window. */
+.column > .tabs {
+  flex-wrap: wrap;
+}
+
 .section-head {
   display: flex;
   flex-wrap: wrap;

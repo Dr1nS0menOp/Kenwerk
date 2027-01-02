@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: every tab of a space's People screen stays on a phone (wave FX61)
+- The tabs wrap instead of running past the window
+- Upgrade impact: none
+
 ### Fixed: a double click makes one thing, not two (wave FX61)
 - Double-clicking Copy made two copies. A second click now finds the button disabled, in every dialog
 - Create, Save and Add buttons that stayed active while their request ran are disabled until it is answered, and a double click in the template list makes one page

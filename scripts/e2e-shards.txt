@@ -12,6 +12,7 @@ design 497 0-design.spec.ts
 a 6 access-roles.spec.ts
 a 8 addresses.spec.ts
 a 8 admin-connections.spec.ts
+b - narrow-screens.spec.ts
 a 21 admin-frame.spec.ts
 a 5 admin-mail.spec.ts
 a 3 confluence-site.spec.ts
