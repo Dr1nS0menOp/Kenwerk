@@ -26,3 +26,4 @@
 - The report of a browser is described as `application/csp-report` only, though the route also takes the newer form.
 - Some nested values stay open. Documents and stored JSON are free in the code too. `processes` of the configuration page and the options and responses of the passkey routes have types in the code and are left open here.
 - The text of the description is kept for the life of the server; no test shows that it is built only once.
+- The check of `described_test.go` has a test of its own for what it compares, but no mutation shows that the request helper still calls it.
