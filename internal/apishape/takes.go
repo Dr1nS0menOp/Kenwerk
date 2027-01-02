@@ -29,7 +29,8 @@ var wrappers = []string{"net/http.MaxBytesReader", "io.LimitReader", "io.NopClos
 
 // requestTakers are the functions of other packages that may be handed a whole request without
 // reading a query parameter that the route offers.
-var requestTakers = []string{"net/http.ServeContent", "net/http.Redirect", "(net/http.Handler).ServeHTTP"}
+var requestTakers = []string{"net/http.ServeContent", "net/http.Redirect", "(net/http.Handler).ServeHTTP",
+	"(*github.com/modelcontextprotocol/go-sdk/mcp.StreamableHTTPHandler).ServeHTTP"}
 
 // handedOn looks at what a call hands on of the request.
 func (r *reader) handedOn(call *ast.CallExpr, in *frame) {

@@ -35,9 +35,9 @@ func shapesByHand() map[string]routeShape {
 		"DELETE " + mcpPath:                      {Failure: "Not used: send each message with POST."},
 		"POST " + mcpPath:                        answerOf("200", jsonMedia).taking(messageBody()),
 		"GET /api/v1/admin/system":               {Answers: map[string]map[string]any{"200": systemStatus()}},
-		// The bodies these read as they are: a report of a browser, a list of people, a token.
+		// The bodies these read as they are: a report of a browser, and the call of a hook.
 		"POST /api/v1/csp-reports":                  {OtherBody: "application/csp-report"},
-		"POST /api/v1/auth/oidc/backchannel-logout": {OtherBody: formMedia},
+		"POST /hooks/in/{address}":                  {OtherBody: "application/octet-stream"},
 		"POST " + assistants.TokenPath: answerOf("200", jsonMedia).takingOther(formMedia).failing("An error, as RFC 6749 writes it."),
 		"POST " + assistants.RevokePath: {OtherBody: formMedia, Answers: map[string]map[string]any{"200": nil},
 			Failure: "An error, as RFC 7009 writes it."},

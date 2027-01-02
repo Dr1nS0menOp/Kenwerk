@@ -23,27 +23,27 @@ import (
 // sentOnPurpose are query names a test sends to see that they are ignored or refused.
 var sentOnPurpose = []string{}
 
-type described struct {
-	Paths      map[string]map[string]describedOperation `json:"paths"`
+type wireDescription struct {
+	Paths      map[string]map[string]wireOperation `json:"paths"`
 	Components struct {
 		Schemas map[string]any `json:"schemas"`
 	} `json:"components"`
 }
 
-type describedOperation struct {
+type wireOperation struct {
 	Parameters []struct{ Name, In string }  `json:"parameters"`
-	Responses  map[string]describedResponse `json:"responses"`
+	Responses  map[string]wireResponse `json:"responses"`
 }
 
-type describedResponse struct {
+type wireResponse struct {
 	Content map[string]struct {
 		Schema any `json:"schema"`
 	} `json:"content"`
 }
 
 // theDescription is the file as it is committed, which another test holds equal to the routes.
-var theDescription = sync.OnceValues(func() (described, error) {
-	var d described
+var theDescription = sync.OnceValues(func() (wireDescription, error) {
+	var d wireDescription
 	raw, err := os.ReadFile("../../docs/api/openapi.json")
 	if err != nil {
 		return d, err
@@ -83,7 +83,7 @@ func (e *env) holdToDescription(req *http.Request, resp *http.Response, body str
 }
 
 // missing names what the request sent, and the answer holds, that op does not say.
-func (d described) missing(op describedOperation, query url.Values, resp *http.Response, body string) []string {
+func (d wireDescription) missing(op wireOperation, query url.Values, resp *http.Response, body string) []string {
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(query)) {
 		known := slices.ContainsFunc(op.Parameters, func(p struct{ Name, In string }) bool { return p.In == "query" && p.Name == name })
@@ -102,7 +102,7 @@ func (d described) missing(op describedOperation, query url.Values, resp *http.R
 	return append(out, d.missingOfKind(answer, kind, body)...)
 }
 
-func (d described) missingOfKind(answer describedResponse, kind, body string) []string {
+func (d wireDescription) missingOfKind(answer wireResponse, kind, body string) []string {
 	for declared, content := range answer.Content {
 		if base, _, err := mime.ParseMediaType(declared); err == nil && base == kind {
 			var value any
@@ -119,7 +119,7 @@ func (d described) missingOfKind(answer describedResponse, kind, body string) []
 }
 
 // members names the members of value that schema does not have.
-func (d described) members(schema, value any, at string) []string {
+func (d wireDescription) members(schema, value any, at string) []string {
 	s, ok := schema.(map[string]any)
 	if !ok || len(s) == 0 {
 		return nil
@@ -144,7 +144,7 @@ func (d described) members(schema, value any, at string) []string {
 	return nil
 }
 
-func (d described) membersOfObject(s, value map[string]any, at string) []string {
+func (d wireDescription) membersOfObject(s, value map[string]any, at string) []string {
 	properties, known := s["properties"].(map[string]any)
 	others, mapped := s["additionalProperties"]
 	if !known && !mapped {
@@ -167,7 +167,7 @@ func (d described) membersOfObject(s, value map[string]any, at string) []string 
 
 // fewestMembers is the answer of the choice that fits best. A value that is no object or array fits
 // any.
-func (d described) fewestMembers(choices []any, value any, at string) []string {
+func (d wireDescription) fewestMembers(choices []any, value any, at string) []string {
 	var best []string
 	first := true
 	for _, choice := range choices {
@@ -182,11 +182,11 @@ func (d described) fewestMembers(choices []any, value any, at string) []string {
 }
 
 func TestWhatTheDescriptionLacksIsSeen(t *testing.T) {
-	var d described
+	var d wireDescription
 	if err := json.Unmarshal([]byte(`{"components":{"schemas":{"P":{"type":"object","properties":{"id":{}}}}}}`), &d); err != nil {
 		t.Fatal(err)
 	}
-	var op describedOperation
+	var op wireOperation
 	if err := json.Unmarshal([]byte(`{"parameters":[{"name":"q","in":"query"}],"responses":{"200":{"content":{
 		"application/json":{"schema":{"type":"object","properties":{"list":{"type":"array","items":{"anyOf":[{"type":"null"},{"$ref":"#/components/schemas/P"}]}}}}}}}}}`), &op); err != nil {
 		t.Fatal(err)

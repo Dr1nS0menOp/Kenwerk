@@ -356,7 +356,7 @@ func isRequestPart(t types.Type) bool {
 
 // errorAnswers are the helpers that answer a failure. Every route can, and the description says so
 // once.
-var errorAnswers = []string{"writeExpected", "fail", "internalError"}
+var errorAnswers = []string{"writeExpected", "fail", "internalError", "failEngine", "failEngineExpected"}
 
 // follow visits every call that serving a request can lead to, from body on, with the frame it
 // stands in.
