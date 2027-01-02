@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -183,10 +184,12 @@ type Deps struct {
 
 // Server is the API handler.
 type Server struct {
-	deps       Deps
-	router     *Router
-	handler    http.Handler
-	cookieName string
+	deps Deps
+	// description builds the API description on its first reading and keeps it.
+	description func() ([]byte, error)
+	router      *Router
+	handler     http.Handler
+	cookieName  string
 	// flowCookie binds a login through the identity provider to the browser that started it.
 	flowCookie, flowCookiePath string
 	// nextcloudCookie binds a round trip through Nextcloud's sign-in to the browser that started it.
@@ -309,6 +312,8 @@ func New(d Deps) (*Server, error) {
 	}
 	s.router = newRouter(s.enforce, routeScopes)
 	s.registerRoutes()
+	// No route is registered from here on, so one description serves the life of the server.
+	s.description = sync.OnceValues(func() ([]byte, error) { return OpenAPI(s.Routes()) })
 	s.inner = chain(s.router, s.admission.innerMiddleware, withQueryLimit, withPermissionMemo, withReadFreshness, s.withMaintenance)
 
 	cop := http.NewCrossOriginProtection()

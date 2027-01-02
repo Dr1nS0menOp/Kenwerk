@@ -4,6 +4,12 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: the API description names what each route takes and answers (wave FX57)
+- `openapi.json` now describes the body, the query parameters and the answers of the routes, with the type of each field. It is read from the code of the routes, and a test fails when the stored file differs from what the code gives. A form of code that the reader knows it cannot follow fails a test until someone writes that part by hand; a form it does not know can still give less than the route does
+- Assistants get this too: `describe_api` names what each route takes, and given the path of one route it tells all of it
+- A refusal with `approval_required` is described with its `pending_action`. The answer on the wire is the same as before
+- Upgrade impact: no migration and no setting. The description is larger, and a program that reads it finds more in it. For assistants: `call_api` no longer fetches `GET /api/v1/openapi.json`, which is far too large for a model, and says to use `describe_api`; `describe_api` now refuses a tag that has no route, and a tag given together with a path
+
 ### Fixed: a timeline reads well on every page width (wave TL1)
 - The words in a Timeline block keep the size of other small text. On a wide page they grew with the block
 - Items of one lane that overlap in time, or whose words would, stand on rows of their own

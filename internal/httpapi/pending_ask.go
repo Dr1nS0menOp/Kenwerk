@@ -109,11 +109,10 @@ func (s *Server) pendingURL(id uuid.UUID) string {
 
 // writeApprovalRequired answers 403 approval_required with the pending action (spec 096).
 func writeApprovalRequired(w http.ResponseWriter, ref pendingRef) {
-	writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]any{
-		"code":           "approval_required",
-		"message":        "This waits for the person's approval in Kenwerk. Ask them to open the address, check it and approve it there.",
-		"pending_action": ref,
-	}})
+	var b errorBody
+	b.Error.Code, b.Error.PendingAction = "approval_required", &ref
+	b.Error.Message = "This waits for the person's approval in Kenwerk. Ask them to open the address, check it and approve it there."
+	writeJSON(w, http.StatusForbidden, b)
 }
 
 // administrationMayBeAsked refuses an assistant's request for a change of Administration while

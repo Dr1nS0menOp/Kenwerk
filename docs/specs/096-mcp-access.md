@@ -845,6 +845,8 @@ The event held its credential since wave MC2, but only the detail of an event in
 - **D77. A row about a hidden page keeps what it came through,** as it keeps the person and the time: it says nothing about the page.
 - **D78. Background work and a planned publish keep the credential that asked for them** (`jobs.via` and `scheduled_publications.via`, migration 0150). Planning again by hand clears it. The runs of rules and the work of the system have none.
 - **D79. No filter on the credential yet.** The promise above to filter by it is withdrawn: the log is found by person, action and time, and the export holds the credential as its last column.
+- **D80. `openapi.json` holds bodies, query parameters and answers, read from the handlers** by a generator of our own (`internal/apishape`), instead of growing with the tools. It is the same for every reader, and `describe_api` passes it on.
+- **D81. `describe_api` answers in three steps, each under 200 kB:** the tags, the routes of a tag with the names of what each takes, and with a new argument `path` all that the routes at that path take and answer, with the parts they refer to. A part that does not fit is named under `left_out` and never cut in the middle.
 
 ## How the product owner tests it
 

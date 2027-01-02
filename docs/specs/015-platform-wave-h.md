@@ -81,7 +81,7 @@ If the product owner agrees, the 31 requirement numbers in this table stay open 
 | D16 | Webhooks are built now, although the roadmap says phase 7 | Rules need the same delivery, signing and log, and PLT-029 asks for it. |
 | D17 | Webhooks follow the Standard Webhooks format | Receivers have code for it, and it needs only the standard library. |
 | D18 | The incoming rule trigger is the one new public route, with a 256-bit token stored hashed | PLT-025. The token is the permission, and the route says so in a comment. |
-| D19 | The API description is OpenAPI 3.1, written from a table in Go next to the routes, and a test fails on any difference | Spec-first in blueprint 04 never happened, and a generator is a dependency. |
+| D19 | The API description is OpenAPI 3.1, written from a table in Go next to the routes, and a test fails on any difference | Spec-first in blueprint 04 never happened, and a generator is a dependency. Since wave FX57 a generator of our own reads the bodies, query parameters and answers from the handlers, with the standard library and only in a test, so it is no dependency. |
 | D20 | Scopes on tokens are few: `read`, `write`, `export`, `admin`. A token never exceeds its owner | ACC-019 asks for a limited scope. More words can follow from real use. |
 | D21 | `/api/v1` only grows. A removal needs a new version and a `Sunset` header for at least 12 months | PLT-037. |
 | D22 | The command line tool is a set of subcommands in the same binary, and reads its token from the environment or a file | No second binary, and no token in the process list. |
@@ -402,7 +402,7 @@ Migration 0012, expand only:
 | A rule with a powerful account does damage | Test run, the audit trail, and it can only do what the account may do |
 | Our outward client misses a trick | The allow-list starts empty, and each OWASP case is a test |
 | Polling for presence costs requests | Every 20 seconds, only on open pages, and it can be turned off. Phase 3 measures it |
-| The OpenAPI table drifts from the code in detail | The test covers routes and rules, not every field. Fields are checked by hand, and the docs say so |
+| The OpenAPI table drifts from the code in detail | The fields come from the types the handlers read and write (`internal/apishape`, wave FX57). A test fails when the stored description differs from them, knows nothing of a route, or meets a form it knows it cannot follow. A form it does not know can still leave something out |
 | "The whole of 03" and this spec differ | Said at the top, and asked as question 1 |
 | Part 5 changes the promise of private drafts | It waits for the product owner |
 

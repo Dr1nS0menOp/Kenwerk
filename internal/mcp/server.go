@@ -91,10 +91,10 @@ func (t toolSpec) lacking(held identity.ScopeSet) []string {
 func NewServer(o Options) (*sdk.Server, error) {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "kenwerk", Title: "Kenwerk", Version: o.Version},
 		&sdk.ServerOptions{Instructions: serverInstructions, SupportedProtocolVersions: o.ProtocolVersions})
-	s := &session{caller: o.Caller, scopes: o.Scopes}
 	if o.Catalogue == nil {
 		return nil, errors.New("mcp: a server needs a catalogue")
 	}
+	s := &session{caller: o.Caller, scopes: o.Scopes, parsed: o.Catalogue.parsed}
 	for _, t := range o.Catalogue.offeredTools(o.Scopes) {
 		srv.AddTool(t.tool, t.spec.handler(s, t.resolved))
 	}
