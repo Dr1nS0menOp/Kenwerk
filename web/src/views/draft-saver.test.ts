@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api';
 import { acceptPerson, endPerson } from '../request-person';
 import { SaveQueue } from '../save-queue';
 import { DraftSaver, type DraftPorts } from './draft-saver';
@@ -9,11 +10,12 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 
 /** An editor whose requests are answered one by one, each when the test says so. */
 function editor() {
-  const requests: { text: string; answer: () => void; refuse: () => void }[] = [];
+  const requests: { text: string; answer: () => void; refuse: (failure?: Error) => void }[] = [];
   const screen = { text: '', kept: null as string | null, state: 'idle' as SaveState };
   const request = () =>
     new Promise<void>((answer, reject) => {
-      requests.push({ text: screen.text, answer, refuse: () => reject(new Error('refused')) });
+      const refuse = (failure: Error = new Error('refused')) => reject(failure);
+      requests.push({ text: screen.text, answer, refuse });
     });
   const queue = new SaveQueue('anna');
   const ports: DraftPorts = {
@@ -236,5 +238,124 @@ describe('saving the draft of an open editor', () => {
     requests[1]?.refuse();
     await settle();
     expect(screen).toEqual({ text: 'ab', kept: 'ab', state: 'failed' });
+  });
+});
+
+describe('a save that did not reach the server', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    endPerson();
+    acceptPerson('anna');
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  const unreachable = () => new TypeError('Failed to fetch');
+  const answered = (status: number) => new ApiError(status, 'error', 'no');
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  /** An editor whose first save of one word was just refused with the given failure. */
+  const failedWith = async (failure: Error) => {
+    const made = editor();
+    await made.typeAndPause('a');
+    made.requests[0]?.refuse(failure);
+    await settle();
+    return made;
+  };
+
+  it.each([
+    ['there is no network', unreachable()],
+    ['the server fails', answered(503)],
+    ['there are too many requests', answered(429)],
+    ['the request took too long', answered(408)],
+  ])('is sent again without another keystroke when %s', async (_, failure) => {
+    const { requests, screen } = await failedWith(failure);
+    await pass(2000);
+    expect(requests).toHaveLength(2);
+    requests[1]?.answer();
+    await settle();
+    expect(screen).toEqual({ text: 'a', kept: null, state: 'saved' });
+  });
+
+  it.each([400, 401, 403, 404, 409, 413, 422])(
+    'is not sent again after a refusal with %i',
+    async (status) => {
+      const { requests, saver } = await failedWith(answered(status));
+      await pass(600_000);
+      saver.retryNow();
+      await settle();
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it('waits longer after each failure, never more than a minute', async () => {
+    const { requests } = await failedWith(unreachable());
+    const waits = [2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000];
+    for (const [i, wait] of waits.entries()) {
+      await pass(wait - 1);
+      expect(requests).toHaveLength(i + 1);
+      await pass(1);
+      expect(requests).toHaveLength(i + 2);
+      requests[i + 1]?.refuse(unreachable());
+      await settle();
+    }
+  });
+
+  it('starts with a short wait again after a save that went through', async () => {
+    const { requests, typeAndPause } = await failedWith(unreachable());
+    await pass(2000);
+    requests[1]?.answer();
+    await settle();
+    await typeAndPause('b');
+    requests[2]?.refuse(unreachable());
+    await settle();
+    await pass(2000);
+    expect(requests).toHaveLength(4);
+  });
+
+  it('is sent at once when the network is back, and only once', async () => {
+    const { requests, saver } = await failedWith(unreachable());
+    saver.retryNow();
+    saver.retryNow();
+    await settle();
+    await pass(600_000);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('is not sent beside a save under way', async () => {
+    const { requests, saver, typeAndPause } = await failedWith(unreachable());
+    await typeAndPause('b');
+    saver.retryNow();
+    await pass(2000);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('takes the newest text along, not the one that failed', async () => {
+    const { requests, type } = await failedWith(unreachable());
+    type('b');
+    await pass(2000);
+    expect(requests.map((r) => r.text)).toEqual(['a', 'ab']);
+  });
+
+  it('is sent again after a publish that did not reach the server either', async () => {
+    const { requests, saver, request } = await failedWith(unreachable());
+    const refused = expect(saver.sendWithText(request)).rejects.toThrow('Failed to fetch');
+    await settle();
+    requests[1]?.refuse(unreachable());
+    await refused;
+    await pass(60_000);
+    expect(requests).toHaveLength(3);
+  });
+
+  it('is not sent again once the editor was left, so no old text goes over a newer one', async () => {
+    const { requests, saver } = editor();
+    const leave = saver.open();
+    saver.change();
+    await pass(1500);
+    leave();
+    requests[0]?.refuse(unreachable());
+    await settle();
+    await pass(600_000);
+    saver.retryNow();
+    await settle();
+    expect(requests).toHaveLength(1);
   });
 });

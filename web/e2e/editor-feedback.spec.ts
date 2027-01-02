@@ -995,3 +995,26 @@ test('when saving fails on leaving, the text can still be brought back', async (
   await page.getByRole('button', { name: 'Put it back' }).click();
   await expect(body(page)).toContainText('not saved');
 });
+
+test('a save that failed without a network is sent again once the network is back', async ({ page }) => {
+  const space = await newSpace(page, 'Offline');
+  const id = await publishedPage(page, space.id, 'Offline', 'start');
+  await page.goto(`/pages/${id}/edit`);
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  let refused = 0;
+  page.on('requestfailed', (request) => {
+    if (request.url().endsWith(`/pages/${id}/draft`)) refused++;
+  });
+  await page.context().setOffline(true);
+  await page.keyboard.type(' typed offline');
+  // After the third try the next one is eight seconds away.
+  await expect.poll(() => refused, { timeout: 30_000 }).toBe(3);
+  await expect(page.locator('.edit-status')).toHaveText('The draft could not be saved.');
+  await page.context().setOffline(false);
+  // No keystroke follows, and the network coming back is not kept waiting for that try.
+  await expect(page.locator('.edit-status')).toHaveText('Draft saved', { timeout: 4000 });
+  await page.reload();
+  await expect(body(page)).toHaveText('start typed offline');
+});

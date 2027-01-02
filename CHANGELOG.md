@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: a draft that could not be saved is saved without another keystroke (wave FX61)
+- Without a network, or when the server could not answer, the editor tries again after a pause that grows to a minute, and at once when the network is back
+- Upgrade impact: none
+
 ### Fixed: what you type in a database cell stays in the cell (wave FX61)
 - Typing a word in a selected cell kept only its first letter when that letter is a shortcut, such as `c` for Create. `/` jumped to search and `?` opened the list of shortcuts
 - A letter that no entry of an open menu starts with no longer runs a shortcut either

@@ -10986,6 +10986,14 @@ mutate_web "a key that a widget used still runs a shortcut" src/components/plain
   's.replace("e.defaultPrevented || e.ctrlKey", "e.ctrlKey")' src/components/plain-keys.test.ts
 mutate_web "a letter on an entry of a menu runs a shortcut" src/components/plain-keys.ts \
   's.replace("e.key.length === 1 \x26\x26", "e.key.length === 0 \x26\x26")' src/components/plain-keys.test.ts
+mutate_web "a failed save is tried again after the editor was left" src/views/draft-saver.ts \
+  's.replace("if (this.isLeft) return;", "")' src/views/draft-saver.test.ts
+mutate_web "a refused save is tried again" src/views/draft-saver.ts \
+  's.replace("failure.status \x3e= 500", "failure.status \x3e= 400")' src/views/draft-saver.test.ts
+mutate_web "a failed save is tried again without a longer pause" src/views/draft-saver.ts \
+  's.replace("FIRST_RETRY_MS * 2 ** this.failures", "FIRST_RETRY_MS")' src/views/draft-saver.test.ts
+mutate_web "the network coming back sends a refused save" src/views/draft-saver.ts \
+  's.replace("this.isWaitingToRetry \x26\x26 this.withText === 0", "this.withText === 0")' src/views/draft-saver.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -518,7 +518,17 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
 
   // Leaving is one click away in the tree, so what was typed last must not depend on a
   // timer. If saving fails, the text stays in the browser and a message leads back to it.
-  useEffect(() => () => void saver.save(), [saver]);
+  // A save that did not get through is tried again, at the latest when the network is back.
+  useEffect(() => {
+    const leave = saver.open();
+    const retry = () => saver.retryNow();
+    window.addEventListener('online', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+      leave();
+      void saver.save();
+    };
+  }, [saver]);
 
   // A reload offered for a new version saves the draft first, so the text is simply there after it.
   useSaveBeforeReload(() => saver.saveNow());
