@@ -73,7 +73,7 @@ async function holdPublish(page: Page, id: string) {
   const asked = new Promise<void>((resolve) => (answer = resolve));
   let noteMade = () => {};
   const made = new Promise<void>((resolve) => (noteMade = resolve));
-  await page.route(`**/api/v1/pages/${id}/publish`, async (route) => {
+  await page.route(`**/api/v1/pages/${id}/publish*`, async (route) => {
     const response = await route.fetch();
     noteMade();
     await asked;
@@ -763,7 +763,7 @@ test.describe('editing together', () => {
     await held.made;
     await page.getByRole('link', { name: 'Your tasks' }).click();
     await expect(page).toHaveURL(/\/tasks\b/);
-    const answered = page.waitForResponse((res) => res.url().endsWith(`/pages/${target}/publish`));
+    const answered = page.waitForResponse((res) => res.url().includes(`/pages/${target}/publish`));
     held.answer();
     await answered;
     // Longer than the editor took to go to the page when it still did.
@@ -1108,7 +1108,7 @@ test.describe('editing together', () => {
     page.on('request', (r) => {
       if (r.method() === 'PUT' && r.url().includes(`/pages/${target}/draft`)) drafts.push(r.url());
     });
-    await page.route(`**/api/v1/pages/${target}/publish`, (route) =>
+    await page.route(`**/api/v1/pages/${target}/publish*`, (route) =>
       route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Something went wrong.' } } }),
     );
     await publishFromEditor(page);

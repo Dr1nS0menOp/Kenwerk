@@ -814,7 +814,9 @@ func (s *Server) handleDraftDiscard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.spaceAction(w, r, func(c identity.Caller, id uuid.UUID) error { return s.deps.Pages.DiscardDraft(r.Context(), c, id, claim) })
+	s.spaceAction(w, r, func(c identity.Caller, id uuid.UUID) error {
+		return s.deps.Pages.DiscardDraft(r.Context(), c, id, claim)
+	})
 }
 
 func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {

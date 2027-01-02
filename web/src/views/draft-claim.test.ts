@@ -61,7 +61,9 @@ describe('a save that is refused because of another draft', () => {
     const send = (address: string) => {
       const { replaces = [] } = read(address);
       sent.push(replaces);
-      return holds && !replaces.includes(holds.revision) ? Promise.reject(refusal) : Promise.resolve('stored');
+      return holds && !replaces.includes(holds.revision)
+        ? Promise.reject(refusal)
+        : Promise.resolve('stored');
     };
     return { sent, send, readDraft: () => Promise.resolve(holds) };
   }

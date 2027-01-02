@@ -301,7 +301,8 @@ function BackupNote({
   const dates = useDates();
   return (
     <p role="status" className="note">
-      {t(backup.isOtherDraft ? 'editor.otherDraftKept' : 'editor.backupFound')} <time dateTime={backup.at}>{dates.moment(backup.at)}</time>{' '}
+      {t(backup.isOtherDraft ? 'editor.otherDraftKept' : 'editor.backupFound')}{' '}
+      <time dateTime={backup.at}>{dates.moment(backup.at)}</time>{' '}
       <button type="button" className="ghost" onClick={onRestore}>
         {t('editor.backupRestore')}
       </button>
@@ -505,8 +506,7 @@ function Form({
       {
         read: () => readStoredDraft(page.id),
         // What was decided about shared proposals is no part of the words, so those drafts are not compared.
-        isSame: (stored: Draft) =>
-          !turn.current && isSameText(JSON.stringify(stored), presentText().copy),
+        isSame: (stored: Draft) => !turn.current && isSameText(JSON.stringify(stored), presentText().copy),
       },
       send,
     );
@@ -867,8 +867,13 @@ function Form({
         () => void saver.save(),
       );
     } catch (e) {
-      if (isDraftChanged(e)) await askWhichDraft();
-      else setError(e);
+      if (!isDraftChanged(e)) {
+        setError(e);
+        return;
+      }
+      // The choice is in the editor, which the step covers.
+      setStepOpen(false);
+      await askWhichDraft();
       return;
     }
     await finish();
@@ -1154,11 +1159,7 @@ function Form({
       )}
       <SharedNotes pageId={page.id} behind={data.behind} alsoTyped={data.alsoTyped} />
       {newerDraft && (
-        <NewerDraftNote
-          at={newerDraft.updated_at}
-          onUse={takeNewerDraft}
-          onKeepThis={keepThisDraft}
-        />
+        <NewerDraftNote at={newerDraft.updated_at} onUse={takeNewerDraft} onKeepThis={keepThisDraft} />
       )}
       {offer && (
         <BackupNote

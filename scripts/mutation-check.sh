@@ -11019,7 +11019,7 @@ mutate_web "an answer without a revision counts as no draft" src/views/draft-cla
 mutate_web "a text that gave way is saved again on leaving" src/views/draft-saver.ts \
   's.replace("  abandon(): void {\n    this.isChanged = false;", "  abandon(): void {")' src/views/draft-saver.test.ts
 mutate "a discard throws away a newer draft nobody saw there" internal/httpapi/handlers_content.go \
-  's.replace("c, id, claim) })", "c, id, pages.DraftClaim{Leave: claim.Leave}) })")' $app -run '^TestADiscardDoesNotRemoveANewerDraftOfAnotherWindow$'
+  's.replace("DiscardDraft(r.Context(), c, id, claim)", "DiscardDraft(r.Context(), c, id, pages.DraftClaim{Leave: claim.Leave})")' $app -run '^TestADiscardDoesNotRemoveANewerDraftOfAnotherWindow$'
 mutate "nobody can say that a text did not start from the draft" internal/httpapi/handlers_content.go \
   's.replace("Leave: query.Get(\"keep_draft\") == \"true\"", "Leave: false")' $app -run '^TestAPublishThatDidNotStartFromTheDraftLeavesIt$'
 mutate "a draft without a revision goes with a publish that never saw it" internal/pages/draft_claim.go \

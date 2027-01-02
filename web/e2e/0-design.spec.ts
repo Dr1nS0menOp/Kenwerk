@@ -2031,7 +2031,7 @@ test.describe('the look of every kind of screen', () => {
           updated_at: '2026-11-09T12:00:00Z',
           revision: '7d0c8a52-3f5e-4b59-9a0e-2f6f0f1c9b11',
         };
-        const error = { code: 'draft_changed', message: 'You saved a newer draft of this page somewhere else.' };
+        const error = { code: 'draft_changed', message: 'There is a newer draft of this page.' };
         return route.fulfill({ status: 409, json: { error } });
       }
       return newer ? route.fulfill({ json: newer }) : route.fallback();
@@ -2041,9 +2041,8 @@ test.describe('the look of every kind of screen', () => {
     await editorSettled(page);
     await page.keyboard.press('End');
     await page.keyboard.type(' Ask for a tour.');
-    await expect(page.getByRole('button', { name: 'Keep the text on this screen', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    const keep = page.getByRole('button', { name: 'Keep the text on this screen', exact: true });
+    await expect(keep).toBeVisible({ timeout: 10_000 });
     // Away from the text, where the handle of a block would show.
     await page.mouse.move(0, 0);
     await fixText(page.locator('.note time'), LAST_LOGIN);
@@ -2060,9 +2059,7 @@ test.describe('the look of every kind of screen', () => {
     });
   }
 
-  test('EditView: the text that gave way to the newer draft, offered back', async ({
-    browser,
-  }) => {
+  test('EditView: the text that gave way to the newer draft, offered back', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     await besideNewerDraft(page);
     await page.getByRole('button', { name: 'Open the newer draft', exact: true }).click();
