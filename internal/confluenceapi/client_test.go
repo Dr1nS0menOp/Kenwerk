@@ -631,3 +631,14 @@ func TestAFailedScopeCheckSaysTheTokenLacksAScopeAndListsThemAll(t *testing.T) {
 		t.Fatalf("%d calls were made, want one", h.site.asked())
 	}
 }
+
+// The first call of all is refused too when the address or the token is wrong, and without a
+// check of the scopes that failed, nothing says that a scope is what is missing.
+func TestARefusedFirstCallDoesNotClaimAMissingScope(t *testing.T) {
+	h := newHarness(t, status(403))
+	_, err := h.get(CallSpaces)
+	e := wantClass(t, err, ClassCredential)
+	if !e.Stops() || !strings.Contains(e.Error(), "did not accept the e-mail address and the token together, or the account of the token has no access") {
+		t.Fatalf("%v", e)
+	}
+}

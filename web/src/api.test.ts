@@ -169,3 +169,36 @@ describe('a query that moves on to the next key', () => {
     expect(results.some((r) => r.isError)).toBe(false);
   });
 });
+
+describe('a refusal that does not come from Kenwerk', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const answers = (status: number, body: string, headers: Record<string, string> = {}) =>
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(body, { status, headers })));
+
+  const refused = async () => (await api.get('/people').catch((e: unknown) => e)) as ApiError;
+
+  it('says that something between the browser and Kenwerk stopped the request', async () => {
+    for (const status of [403, 406]) {
+      answers(status, '<h1>Blocked</h1>');
+      const error = await refused();
+      expect(error.code).toBe('stopped_in_between');
+      expect(error.message).toBe('Something between your browser and Kenwerk stopped this request.');
+    }
+  });
+
+  it('keeps what Kenwerk itself says', async () => {
+    answers(403, JSON.stringify({ error: { code: 'forbidden', message: 'No.' } }));
+    expect(await refused()).toMatchObject({ code: 'forbidden', message: 'No.' });
+  });
+
+  it('leaves a refusal of another kind as it was', async () => {
+    answers(413, '<h1>Too large</h1>');
+    expect((await refused()).code).toBe('error');
+  });
+
+  it('holds the wait that a refusal for going too fast names', async () => {
+    answers(429, JSON.stringify({ error: { code: 'rate_limited', message: 'Slow.' } }), { 'Retry-After': '60' });
+    expect((await refused()).retryAfter).toBe(60);
+  });
+});

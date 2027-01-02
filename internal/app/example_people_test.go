@@ -405,3 +405,34 @@ func (e *env) keeps(person string) string {
 	}
 	return ""
 }
+
+// givesNothingMore checks that a request which would give an example person a permission is
+// answered with why, not with a failure of the server.
+func givesNothingMore(admin *user, method, path string, body any) {
+	admin.e.t.Helper()
+	if out := admin.want(409, method, path, body); !strings.Contains(out, "example_person") {
+		admin.e.t.Fatalf("%s %s: %s", method, path, out)
+	}
+}
+
+func TestAnExamplePersonIsNotGivenARoleAcrossTheInstance(t *testing.T) {
+	e, admin := exampleSpace(t)
+	role := admin.ok("POST", "/api/v1/admin/roles", map[string]any{"scope": "instance", "name": "Makes spaces", "permissions": []string{"use_product", "create_space"}})["id"]
+	for id := range e.examplePeople() {
+		givesNothingMore(admin, "PUT", "/api/v1/admin/role-assignments",
+			map[string]any{"subject": map[string]any{"type": "user", "id": id}, "roles": []any{role}})
+		return
+	}
+}
+
+func TestARoleAnExamplePersonHoldsGainsNothingMore(t *testing.T) {
+	e, admin := exampleSpace(t)
+	role := admin.ok("POST", "/api/v1/admin/roles", map[string]any{"scope": "instance", "name": "Only uses", "permissions": []string{"use_product"}})["id"].(string)
+	for id := range e.examplePeople() {
+		admin.ok("PUT", "/api/v1/admin/role-assignments",
+			map[string]any{"subject": map[string]any{"type": "user", "id": id}, "roles": []any{role}})
+		break
+	}
+	givesNothingMore(admin, "PUT", "/api/v1/admin/roles/"+role,
+		map[string]any{"name": "Only uses", "permissions": []string{"use_product", "create_space"}, "confirm": true})
+}

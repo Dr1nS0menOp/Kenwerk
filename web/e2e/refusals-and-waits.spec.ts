@@ -124,3 +124,24 @@ test('the status menu stays on the screen when its entries arrive after it opene
   const box = await entry.boundingBox();
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(577);
 });
+
+test('the form of the AI model shows what to enter, also on a narrow screen', async ({ page }) => {
+  await page.route('**/api/v1/admin/ai-connection', (route) =>
+    route.fulfill({ json: { connection: null, key_locked: null } }),
+  );
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/admin/ai-model');
+  await page.getByRole('button', { name: 'Connect an AI' }).click();
+  for (const address of [
+    'https://api.anthropic.com/v1',
+    'https://api.openai.com/v1',
+    'http://<the machine>:11434/v1',
+  ]) {
+    await expect(page.getByRole('listitem').filter({ hasText: address })).toBeVisible();
+  }
+  await expect(page.getByText('A key for programs (API key)')).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});

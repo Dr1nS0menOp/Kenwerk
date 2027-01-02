@@ -287,3 +287,12 @@ func TestARefusalOfAPieceEndsTheAnswer(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// Someone who left the version out of the address gets the same answer as someone who named a
+// model that does not exist.
+func TestNotFoundNamesTheVersionOfTheAddressAndTheModel(t *testing.T) {
+	got := FailUnknown.Message()
+	if !strings.Contains(got, "/v1") || !strings.Contains(got, "model name") {
+		t.Fatalf("%q", got)
+	}
+}
