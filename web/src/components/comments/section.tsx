@@ -33,8 +33,8 @@ function wordsOf(document: Json | null): string {
  * Marks the comments of a page as seen. A failure, such as in maintenance, stays in the mutation:
  * there is nothing for the reader to do, and the next look marks them again.
  */
-function useMarkSeen(pageId: string): () => void {
-  return useMutation({ mutationFn: () => api.put(`/pages/${pageId}/comments/seen`) }).mutate;
+function useMarkSeen(): (pageId: string) => void {
+  return useMutation({ mutationFn: (pageId: string) => api.put(`/pages/${pageId}/comments/seen`) }).mutate;
 }
 
 /** The threads of one tab. */
@@ -58,7 +58,7 @@ export function CommentSection({ page, order }: { page: PageDetail; order: strin
   const canWrite = !!page.can['comment.add'] && page.features.comments && !q.data?.closed;
   const threads = q.data?.threads ?? [];
   const end = useRef<HTMLDivElement>(null);
-  const markSeen = useMarkSeen(page.id);
+  const markSeen = useMarkSeen();
 
   // Reaching the end of the page counts as seeing its comments.
   useEffect(() => {
@@ -67,11 +67,11 @@ export function CommentSection({ page, order }: { page: PageDetail; order: strin
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.isIntersecting)) return;
       observer.disconnect();
-      markSeen();
+      markSeen(page.id);
     });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [markSeen, q.data?.unread]);
+  }, [markSeen, page.id, q.data?.unread]);
 
   return (
     <section className="comments" aria-label={t('comments.title')}>
@@ -248,8 +248,8 @@ export function CommentsPanel({
     setPicked(openId);
   }
 
-  const markSeen = useMarkSeen(page.id);
-  useEffect(() => markSeen(), [markSeen]);
+  const markSeen = useMarkSeen();
+  useEffect(() => markSeen(page.id), [markSeen, page.id]);
 
   const list = useMemo(() => {
     if (!q.data) return [];

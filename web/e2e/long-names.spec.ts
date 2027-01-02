@@ -60,6 +60,12 @@ async function fill(page: Page, personId: string): Promise<Made> {
   const expires_at = new Date(Date.now() + 86_400_000).toISOString();
   await post(page, '/me/tokens', { name: LONG, scopes: ['content:read'], expires_at });
   await post(page, '/admin/invitations', { email: `${unique(LONG.toLowerCase())}@example.com`, type: 'member' });
+  const allowed = await page.request.get('/api/v1/admin/outgoing-hosts');
+  const { hosts } = (await allowed.json()) as { hosts: string[] };
+  const also = await page.request.put('/api/v1/admin/outgoing-hosts', {
+    data: { hosts: [...hosts, 'example.com'] },
+  });
+  expect(also.ok(), await also.text()).toBeTruthy();
   await post(page, '/admin/webhooks', {
     address: `https://example.com/${LONG}${LONG}`,
     events: ['page.published'],

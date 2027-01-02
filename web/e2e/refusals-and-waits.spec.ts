@@ -121,8 +121,13 @@ test('the status menu stays on the screen when its entries arrive after it opene
   release();
   const entry = page.getByRole('menuitem', { name: 'Needs review' });
   await expect(entry).toBeVisible();
-  const box = await entry.boundingBox();
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(577);
+  // Polled, because the menu is placed again one frame after it grew.
+  await expect
+    .poll(async () => {
+      const box = await entry.boundingBox();
+      return (box?.x ?? 0) + (box?.width ?? 0);
+    })
+    .toBeLessThanOrEqual(577);
 });
 
 test('the form of the AI model shows what to enter, also on a narrow screen', async ({ page }) => {

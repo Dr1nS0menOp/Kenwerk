@@ -235,16 +235,28 @@ func (s *Service) ApplyPreset(ctx context.Context, c identity.Caller, spaceID uu
 	})
 }
 
-// ApplyPresetIn is ApplyPreset inside tx, for a space that is being made in it.
-func (s *Service) ApplyPresetIn(ctx context.Context, tx pgx.Tx, c identity.Caller, spaceID uuid.UUID, preset string) error {
-	template := ""
+// templateOfPreset is the role template that a whole-space preset gives to all members.
+func templateOfPreset(preset string) (string, error) {
 	switch preset {
 	case PresetTeamSpace:
-		template = TemplateEditor
+		return TemplateEditor, nil
 	case PresetReadOnly:
-		template = TemplateViewer
-	default:
-		return apperr.Invalid("Unknown preset.")
+		return TemplateViewer, nil
+	}
+	return "", apperr.Invalid("Unknown preset.")
+}
+
+// CheckPreset refuses a preset that does not exist, before anything is made with it.
+func CheckPreset(preset string) error {
+	_, err := templateOfPreset(preset)
+	return err
+}
+
+// ApplyPresetIn is ApplyPreset inside tx, for a space that is being made in it.
+func (s *Service) ApplyPresetIn(ctx context.Context, tx pgx.Tx, c identity.Caller, spaceID uuid.UUID, preset string) error {
+	template, err := templateOfPreset(preset)
+	if err != nil {
+		return err
 	}
 	if err := s.RequireSpace(ctx, tx, c.UserID, spaceID, SpaceAdminister); err != nil {
 		return err

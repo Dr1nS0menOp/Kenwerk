@@ -10986,8 +10986,8 @@ mutate "an example person gets an instance role and the server fails" internal/p
   's.replace("if sub.Type == SubjectUser {\n\t\t\tif err := identity.RefuseExamplePermissionsIn", "if sub.Type != SubjectUser {\n\t\t\tif err := identity.RefuseExamplePermissionsIn")' $app -run '^TestAnExamplePersonIsNotGivenARoleAcrossTheInstance$'
 mutate "a role of an example person widens and the server fails" internal/permissions/roles.go \
   's.replace("if changed && r.Scope == ScopeInstance {", "if changed && r.Scope != ScopeInstance {")' $app -run '^TestARoleAnExamplePersonHoldsGainsNothingMore$'
-mutate "a space with a refused preset stays" internal/spaces/spaces.go \
-  's.replace("return then(tx, out)", "_ = then(tx, out)\n\t\treturn nil")' $app -run '^TestAnUnknownPresetMakesNoSpace$'
+mutate "a space that is refused halfway stays" internal/spaces/spaces.go \
+  's.replace("return then(tx, out)", "_ = then(tx, out)\n\t\treturn nil")' $app -run '^TestASpaceTemplateThatFailsHalfwayMakesNoSpace$'
 mutate "a query the browser broke off is not noted" internal/db/db.go \
   's.replace("ok \x26\x26 errors.Is(err, context.Canceled)", "ok \x26\x26 errors.Is(err, context.DeadlineExceeded)")' $httpapi -run '^TestAQueryThatTheBrowserBrokeOffAnswersA4xxThoughItsErrorIsKeptInside$'
 mutate "a read of a rule that the browser broke off is an error" internal/app/app.go \

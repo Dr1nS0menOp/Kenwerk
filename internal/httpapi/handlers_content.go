@@ -241,6 +241,11 @@ func (s *Server) createSpace(ctx context.Context, c identity.Caller, in spaceBod
 	if err != nil {
 		return spaces.Space{}, err
 	}
+	if preset != "" {
+		if err := permissions.CheckPreset(preset); err != nil {
+			return spaces.Space{}, err
+		}
+	}
 	start := func(tx pgx.Tx, sp spaces.Space) error {
 		if preset == "" {
 			return nil
