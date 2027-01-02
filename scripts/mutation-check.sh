@@ -8110,7 +8110,7 @@ mutate "an error of cancelling counts as the browser leaving while it is still t
 mutate "a request that ran out of its own time counts as the browser leaving" internal/httpapi/server.go \
   's.replace("!errors.Is(r.Context().Err(), context.Canceled)", "r.Context().Err() == nil")' $httpapi -run '^TestARequestThatRanOutOfTimeIsStillAnErrorAndA500$'
 mutate "every error of a request the browser left counts as the browser leaving" internal/httpapi/server.go \
-  's.replace("if !errors.Is(err, context.Canceled) || !errors.Is(r.Context().Err(), context.Canceled) {", "if !errors.Is(r.Context().Err(), context.Canceled) {")' $httpapi -run '^TestAnotherErrorOfARequestTheBrowserGaveUpOnIsStillAnErrorAndA500$'
+  's.replace("if !cancelled || !errors.Is(r.Context().Err(), context.Canceled) {", "_ = cancelled\n\tif !errors.Is(r.Context().Err(), context.Canceled) {")' $httpapi -run '^TestAnotherErrorOfARequestTheBrowserGaveUpOnIsStillAnErrorAndA500$'
 mutate "a token without content:read learns the version of the header and footer" internal/httpapi/handlers_pulse.go \
   's.replace("!p.Holds(routeScopes[\"GET /api/v1/header-footer\"])", "!p.Holds(routeScopes[\"GET /api/v1/header-footer\"]) \x26\x26 false")' $app -run '^TestAPulseOfATokenWithoutContentReadCarriesNoVersionOfTheHeaderAndFooter$'
 mutate_web "the part around the open page is left out of the levels that go on" src/components/tree-data.ts \
