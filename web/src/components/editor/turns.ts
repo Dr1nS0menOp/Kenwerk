@@ -122,6 +122,15 @@ export function draftTurn(turn: Turn | null, text: Json) {
   return { proposal_generation: turn.generation, proposal_decisions: decisionsFor(turn.decisions, text) };
 }
 
+/** Whether a stored draft says the same of the shared proposals as a save of this text would. */
+export const isSameTurn = (
+  turn: Turn | null,
+  text: Json,
+  stored: Pick<Draft, 'document' | 'proposal_generation' | 'proposal_decisions'>,
+) =>
+  !turn ||
+  JSON.stringify(draftTurn(turn, text)) === JSON.stringify(draftTurn(turnOf(stored), stored.document));
+
 /**
  * What a publish says of them. `over` is the generation the person was shown when they chose to
  * publish anyway, and `only` whether they were told that the published page does not change.

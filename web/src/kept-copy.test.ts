@@ -11,6 +11,15 @@ describe('whether two copies hold the same words', () => {
       '{"revision":"r1","title":"Plan","document":{"type":"doc","content":[{"text":"one","type":"text"},{"text":"two","type":"text"}]}}';
     expect(isSameText(answered, typed)).toBe(true);
   });
+  it('does not depend on the empty attributes that only the editor writes', () => {
+    const shown = (attrs: string) =>
+      `{"title":"Plan","document":{"type":"doc","content":[{"type":"paragraph"${attrs}}]}}`;
+    expect(isSameText(shown(''), shown(',"attrs":{"dir":null,"align":null}'))).toBe(true);
+    expect(isSameText(shown(',"attrs":{"align":"end"}'), shown(',"attrs":{"dir":null,"align":"end"}'))).toBe(
+      true,
+    );
+    expect(isSameText(shown(''), shown(',"attrs":{"dir":null,"align":"end"}'))).toBe(false);
+  });
   it('depends on the order of the words', () => {
     const turned =
       '{"title":"Plan","document":{"type":"doc","content":[{"type":"text","text":"two"},{"type":"text","text":"one"}]}}';

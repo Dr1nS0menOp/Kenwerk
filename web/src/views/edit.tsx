@@ -78,6 +78,7 @@ import {
   draftToShare,
   draftTurn,
   isBehind,
+  isSameTurn,
   isStillToTake,
   onlyProposes,
   publishTurn,
@@ -505,8 +506,9 @@ function Form({
       claim,
       {
         read: () => readStoredDraft(page.id),
-        // What was decided about shared proposals is no part of the words, so those drafts are not compared.
-        isSame: (stored: Draft) => !turn.current && isSameText(JSON.stringify(stored), presentText().copy),
+        isSame: (stored: Draft) =>
+          isSameTurn(turn.current, doc.current, stored) &&
+          isSameText(JSON.stringify(stored), presentText().copy),
       },
       send,
     );

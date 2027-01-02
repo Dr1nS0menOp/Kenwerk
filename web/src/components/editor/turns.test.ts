@@ -11,6 +11,7 @@ import {
   draftTurn,
   isBehind,
   holdsProposals,
+  isSameTurn,
   isStillToTake,
   lacksShared,
   NO_DECISIONS,
@@ -71,6 +72,26 @@ const DRAFT: Draft = {
   proposal_generation: null,
   proposal_decisions: null,
 };
+
+describe('whether a stored draft knows the same of the shared proposals', () => {
+  const turn = { generation: 4, decisions: { ...NO_DECISIONS, accept: [ONE] } };
+  const stored: Draft = {
+    ...DRAFT,
+    proposal_generation: 4,
+    proposal_decisions: { accept: [ONE], reject: [], withdraw: [] },
+  };
+
+  it('holds for the same generation and decisions', () => {
+    expect(isSameTurn(turn, textWith(TWO), stored)).toBe(true);
+  });
+  it('does not hold after another decision, or from another generation', () => {
+    expect(isSameTurn({ ...turn, decisions: NO_DECISIONS }, textWith(TWO), stored)).toBe(false);
+    expect(isSameTurn({ ...turn, generation: 5 }, textWith(TWO), stored)).toBe(false);
+  });
+  it('holds when this text knows of no shared proposals', () => {
+    expect(isSameTurn(null, textWith(TWO), stored)).toBe(true);
+  });
+});
 
 describe('the text an editor starts from', () => {
   it('is the shared text, with its own version and generation', () => {

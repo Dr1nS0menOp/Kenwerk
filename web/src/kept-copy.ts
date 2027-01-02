@@ -16,15 +16,20 @@ export function isSameText(one: string, other: string): boolean {
 
 const replacedPrefix = (key: string) => `${key}.replaced.`;
 
-/** Writes the fields of every object in one order: the database answers them in an order of its own. */
-const inOneOrder = (_name: string, value: unknown): unknown =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([one], [other]) => (one < other ? -1 : 1)))
-    : value;
+/**
+ * Gives a document of the editor and one the server answers the same form: the server keeps the fields
+ * in an order of its own, and no attribute that is empty.
+ */
+function inOneForm(name: string, value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+  const fields = Object.entries(value).filter(([, held]) => held !== null);
+  if (name === 'attrs' && fields.length === 0) return undefined;
+  return Object.fromEntries(fields.sort(([one], [other]) => (one < other ? -1 : 1)));
+}
 
 function wordsOf(copy: string): string {
   const { title, document } = JSON.parse(copy) as { title: unknown; document: unknown };
-  return JSON.stringify([title, document], inOneOrder);
+  return JSON.stringify([title, document], inOneForm);
 }
 
 function keysOf(key: string): string[] {

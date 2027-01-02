@@ -11051,7 +11051,13 @@ mutate_web "deleting one draft asks about another" src/views/draft-claim.ts \
 mutate_web "a request about a draft without a revision names no draft" src/views/draft-claim.ts \
   's.replace("replaces=${revision ?? \x27\x27}", "replaces=${revision}")' src/views/draft-claim.test.ts
 mutate_web "equal words in the order of the database count as other words" src/kept-copy.ts \
-  's.replace("[title, document], inOneOrder", "[title, document]")' src/kept-copy.test.ts
+  's.replace("fields.sort(([one], [other]) => (one \x3c other ? -1 : 1))", "fields")' src/kept-copy.test.ts
+mutate_web "an empty attribute counts as another word" src/kept-copy.ts \
+  's.replace(".filter(([, held]) => held !== null)", "")' src/kept-copy.test.ts
+mutate_web "attributes that are all empty count as another word" src/kept-copy.ts \
+  's.replace("fields.length === 0", "false")' src/kept-copy.test.ts
+mutate_web "a draft with other decisions on proposals is replaced unasked" src/components/editor/turns.ts \
+  's.replace("  !turn ||\n  JSON.stringify(draftTurn(turn, text)) ===", "  true ||\n  JSON.stringify(draftTurn(turn, text)) ===")' src/components/editor/turns.test.ts
 mutate_web "a kept draft forgets the version it was made on" src/views/edit.tsx \
   's.replace("    base: draft.base_version,\n", "")' src/views/organise.test.ts
 mutate_web "a kept draft forgets what it knew of the proposals" src/views/edit.tsx \
