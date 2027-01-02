@@ -2036,11 +2036,15 @@ test.describe('the look of every kind of screen', () => {
       }
       return newer ? route.fulfill({ json: newer }) : route.fallback();
     });
+    await page.route(`**/api/v1/pages/${pageId}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), has_draft: newer !== null } });
+    });
     await page.goto(`/pages/${pageId}/edit`);
-    await page.locator('.prose.editing p').first().click();
+    await page.locator('.prose.editing li').last().click();
     await editorSettled(page);
     await page.keyboard.press('End');
-    await page.keyboard.type(' Ask for a tour.');
+    await page.keyboard.type(' first');
     const keep = page.getByRole('button', { name: 'Keep the text on this screen', exact: true });
     await expect(keep).toBeVisible({ timeout: 10_000 });
     // Away from the text, where the handle of a block would show.

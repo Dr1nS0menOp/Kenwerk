@@ -833,6 +833,12 @@ a.file-tile:hover {
   .toolbar {
     position: static;
   }
+
+  /* Room for the mark of the page and a lozenge: with words about the draft beside them that do not
+     fit, the end of the strip takes a row of its own instead of lying over the lozenge. */
+  .edit-strip-start:has(.lozenge) {
+    min-inline-size: 11.5rem;
+  }
 }
 
 /* Headings have an address, and the link to it shows on hover or focus. */
