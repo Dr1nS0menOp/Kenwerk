@@ -10983,7 +10983,7 @@ mutate "a page with a very long history is read to its end" internal/exchange/co
 
 # Wave FX60: what a random click test found.
 mutate "an example person gets an instance role and the server fails" internal/permissions/roles.go \
-  's.replace("if sub.Type == SubjectUser {\n\t\t\tif err := identity.RefuseExamplePermissionsIn", "if sub.Type != SubjectUser {\n\t\t\tif err := identity.RefuseExamplePermissionsIn")' $app -run '^TestAnExamplePersonIsNotGivenARoleAcrossTheInstance$'
+  's.replace("if sub.Type != SubjectUser {\n\t\treturn nil", "if true {\n\t\treturn nil")' $app -run '^TestAnExamplePersonIsNotGivenARoleAcrossTheInstance$'
 mutate "a role of an example person widens and the server fails" internal/permissions/roles.go \
   's.replace("if changed && r.Scope == ScopeInstance {", "if changed && r.Scope != ScopeInstance {")' $app -run '^TestARoleAnExamplePersonHoldsGainsNothingMore$'
 mutate "a space that is refused halfway stays" internal/spaces/spaces.go \

@@ -750,21 +750,15 @@ func (s *Service) SetInstanceRoles(ctx context.Context, c identity.Caller, sub S
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT permission FROM global_grants WHERE subject_type = $1 AND subject_id = $2", sub.Type, sub.ID)
-		if err != nil {
-			return err
-		}
-		before, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		before, err := globalPermissionsOf(ctx, tx, sub)
 		if err != nil {
 			return err
 		}
 		if err := s.maySystemAdministrator(ctx, tx, c, before, after); err != nil {
 			return err
 		}
-		if sub.Type == SubjectUser {
-			if err := identity.RefuseExamplePermissionsIn(ctx, tx, []uuid.UUID{sub.ID}, after); err != nil {
-				return err
-			}
+		if err := refuseExampleSubject(ctx, tx, sub, after); err != nil {
+			return err
 		}
 		beforeRoles, err := currentRoleNames(ctx, tx, nil, sub)
 		if err != nil {
@@ -781,6 +775,23 @@ func (s *Service) SetInstanceRoles(ctx context.Context, c identity.Caller, sub S
 			"after":  map[string]any{"roles": roleNames(roles), "permissions": after},
 		})
 	})
+}
+
+// globalPermissionsOf is what the subject may do across the instance now.
+func globalPermissionsOf(ctx context.Context, tx pgx.Tx, sub Subject) ([]string, error) {
+	rows, err := tx.Query(ctx, "SELECT permission FROM global_grants WHERE subject_type = $1 AND subject_id = $2", sub.Type, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// refuseExampleSubject stops an example person from getting a permission they may not have.
+func refuseExampleSubject(ctx context.Context, tx pgx.Tx, sub Subject, perms []string) error {
+	if sub.Type != SubjectUser {
+		return nil
+	}
+	return identity.RefuseExamplePermissionsIn(ctx, tx, []uuid.UUID{sub.ID}, perms)
 }
 
 func idsOf(roles []Role) []uuid.UUID {

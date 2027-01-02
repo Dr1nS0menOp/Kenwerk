@@ -57,7 +57,9 @@ test('marking comments as seen in maintenance fails without a script error', asy
   await page.getByRole('menuitem', { name: 'Comments', exact: true }).click();
   await expect.poll(() => asked).toBeGreaterThan(0);
   // The watch of every test fails it on a rejection nobody caught; this gives one time to arrive.
-  await expect(page.getByRole('complementary', { name: 'Comments' })).toContainText('First words');
+  const panel = page.getByRole('complementary', { name: 'Comments' });
+  await panel.getByRole('tab', { name: 'Page comments' }).click();
+  await expect(panel).toContainText('First words');
 });
 
 test('an undo of a deleted comment in maintenance says why it did not happen', async ({ page }) => {
