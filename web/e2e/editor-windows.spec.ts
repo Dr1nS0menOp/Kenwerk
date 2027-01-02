@@ -122,6 +122,36 @@ test('keeping this text over the draft of another window offers that one back', 
   await expect(newer(other)).toBeVisible(AUTOSAVE);
 });
 
+test('a window that holds the same words as the newer draft asks nothing', async ({ page }) => {
+  const { id } = await twoWindows(page);
+  const refused = page.waitForResponse(
+    (r) => r.request().method() === 'PUT' && r.url().includes(`/${id}/draft`),
+  );
+  await page.keyboard.type(' newer');
+  expect((await refused).status()).toBe(409);
+  await expect(status(page)).toHaveText('Draft saved', AUTOSAVE);
+  await expect(newer(page)).toHaveCount(0);
+});
+
+test('the editor of the next page does not take the focus that opening a newer draft gave', async ({
+  page,
+}) => {
+  await twoWindows(page);
+  await page.keyboard.type(' older');
+  await button(page, 'Open the newer draft').click(AUTOSAVE);
+  await expect(body(page)).toBeFocused();
+  await button(page, 'Create in this space').click();
+  await page.getByRole('menuitem', { name: 'Page', exact: true }).click();
+  const naming = page.getByRole('dialog');
+  await naming.getByLabel('Title', { exact: true }).fill('Next');
+  await naming.getByRole('button', { name: 'Create' }).click();
+  await expect(page.locator('.title-input')).toHaveValue('Next');
+  await expect(body(page)).toBeVisible();
+  // The focus comes once the editor is ready, so a look at this very moment would prove nothing.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+  expect(await body(page).evaluate((text) => text.contains(document.activeElement))).toBe(false);
+});
+
 test('a publish does not remove a newer draft of another window unasked', async ({ page }) => {
   const { id } = await twoWindows(page);
   await publishFromEditor(page);

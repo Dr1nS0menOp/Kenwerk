@@ -50,6 +50,14 @@ func (w twoWindows) save(text string, replaces ...string) string {
 	return revision
 }
 
+// forgetRevision makes the draft one from before revisions existed.
+func (w twoWindows) forgetRevision() {
+	w.t.Helper()
+	w.e.sql("ALTER TABLE drafts DISABLE TRIGGER drafts_revision")
+	w.e.sql("UPDATE drafts SET revision = NULL")
+	w.e.sql("ALTER TABLE drafts ENABLE TRIGGER drafts_revision")
+}
+
 func (w twoWindows) wantDraft(text, revision string) {
 	w.t.Helper()
 	d := w.who.ok("GET", w.path+"/draft", nil)
@@ -240,9 +248,7 @@ func TestAWarningAboutADraftLeavesItsRevision(t *testing.T) {
 func TestADraftFromBeforeRevisionsIsReplacedOnceByTheWindowsThatOpenedIt(t *testing.T) {
 	w := openTwice(t)
 	w.save("words")
-	w.e.sql("ALTER TABLE drafts DISABLE TRIGGER drafts_revision")
-	w.e.sql("UPDATE drafts SET revision = NULL")
-	w.e.sql("ALTER TABLE drafts ENABLE TRIGGER drafts_revision")
+	w.forgetRevision()
 	newer := w.save("newer words")
 	w.refuses("PUT", "/draft"+claiming(uuid.NewString()), draftText("older words"))
 	w.wantDraft("newer words", newer)
@@ -299,6 +305,30 @@ func TestAClaimThatCannotBeReadIsRefused(t *testing.T) {
 	w.who.want(http.StatusNotFound, "GET", w.path+"/draft", nil)
 }
 
+func TestAKeepDraftThatIsNeitherTrueNorFalseRemovesNothing(t *testing.T) {
+	w := openTwice(t)
+	draft := w.save("my words")
+	for _, value := range []string{"", "1", "True", "yes"} {
+		w.who.want(http.StatusBadRequest, "DELETE", w.path+"/draft?keep_draft="+value, nil)
+		w.who.want(http.StatusBadRequest, "POST", w.path+"/publish?keep_draft="+value, draftText("words from elsewhere"))
+	}
+	w.wantVersion(1)
+	w.wantDraft("my words", draft)
+	w.who.want(http.StatusNoContent, "DELETE", w.path+"/draft?keep_draft=false", nil)
+	w.who.want(http.StatusNotFound, "GET", w.path+"/draft", nil)
+}
+
+// An editor that read a draft from before revisions has no revision to name.
+func TestARequestAboutADraftWithoutARevisionLeavesANewerOne(t *testing.T) {
+	w := openTwice(t)
+	newer := w.save("newer words")
+	w.who.want(http.StatusNoContent, "DELETE", w.path+"/draft?keep_draft=true&replaces=", nil)
+	w.wantDraft("newer words", newer)
+	w.forgetRevision()
+	w.who.want(http.StatusNoContent, "DELETE", w.path+"/draft?keep_draft=true&replaces=", nil)
+	w.who.want(http.StatusNotFound, "GET", w.path+"/draft", nil)
+}
+
 func TestADiscardDoesNotRemoveANewerDraftOfAnotherWindow(t *testing.T) {
 	w := openTwice(t)
 	first := w.save("words")
@@ -335,9 +365,7 @@ func TestAPublishThatDidNotStartFromTheDraftLeavesIt(t *testing.T) {
 func TestADraftFromBeforeRevisionsStaysBesideAPublishThatDidNotStartFromIt(t *testing.T) {
 	w := openTwice(t)
 	w.save("my words")
-	w.e.sql("ALTER TABLE drafts DISABLE TRIGGER drafts_revision")
-	w.e.sql("UPDATE drafts SET revision = NULL")
-	w.e.sql("ALTER TABLE drafts ENABLE TRIGGER drafts_revision")
+	w.forgetRevision()
 	w.who.ok("POST", w.path+"/publish?keep_draft=true", draftText("words from elsewhere"))
 	w.e.wantRows(1, "SELECT count(*) FROM drafts WHERE page_id = $1", w.page)
 }
@@ -381,15 +409,18 @@ func TestAPlannedPublishOfTheSharedDraftLeavesAPrivateOne(t *testing.T) {
 	}
 }
 
-// The private draft of a page nobody published yet is what its shared draft was filled from.
-func TestTheFirstPlannedPublishOfASharedDraftEndsTheDraftItWasFilledFrom(t *testing.T) {
+// A draft written while the editing service was off is not in the shared one, also when nobody
+// published the page yet.
+func TestTheFirstPlannedPublishOfASharedDraftLeavesAPrivateOne(t *testing.T) {
 	c := newCollabTeam(t)
 	c.page = c.editor.ok("POST", "/api/v1/pages", map[string]any{"space_id": c.space, "title": "New"})["id"].(string)
-	c.editor.saveDraft(c.page, "Shared", 0, "first words")
-	c.storeShared("first words", 0)
+	c.editor.saveDraft(c.page, "Shared", 0, "private words")
+	c.storeShared("shared words", 0)
 	c.scheduleNow()
 	if head, _ := headOf(c.editor, c.page); head != 1 {
 		t.Fatalf("the shared draft was not published: version %d", head)
 	}
-	c.editor.want(http.StatusNotFound, "GET", "/api/v1/pages/"+c.page+"/draft", nil)
+	if d := c.editor.ok("GET", "/api/v1/pages/"+c.page+"/draft", nil); !strings.Contains(mustJSON(t, d["document"]), "private words") {
+		t.Fatalf("the private draft changed: %v", d)
+	}
 }

@@ -108,8 +108,8 @@ describe('a request that is about one draft alone', () => {
     expect(onlyThisDraft('r1')).toBe('?keep_draft=true&replaces=r1');
   });
 
-  it('claims nothing of a draft without a revision', () => {
-    expect(onlyThisDraft(null)).toBe('');
-    expect(onlyThisDraft(undefined)).toBe('');
+  it('names a draft without a revision as the one that has none', () => {
+    expect(onlyThisDraft(null)).toBe('?keep_draft=true&replaces=');
+    expect(onlyThisDraft(undefined)).toBe('?keep_draft=true&replaces=');
   });
 });

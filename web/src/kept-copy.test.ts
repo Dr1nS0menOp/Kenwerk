@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropCopy, forgetCopy, keepCopy, keepReplaced, keptCopies } from './kept-copy';
+import { dropCopy, forgetCopy, isSameText, keepCopy, keepReplaced, keptCopies } from './kept-copy';
+
+describe('whether two copies hold the same words', () => {
+  const typed =
+    '{"title":"Plan","document":{"type":"doc","content":[{"type":"text","text":"one"},{"type":"text","text":"two"}]}}';
+
+  it('does not depend on the order the database keeps the fields in', () => {
+    const answered =
+      '{"revision":"r1","title":"Plan","document":{"type":"doc","content":[{"text":"one","type":"text"},{"text":"two","type":"text"}]}}';
+    expect(isSameText(answered, typed)).toBe(true);
+  });
+  it('depends on the order of the words', () => {
+    const turned =
+      '{"title":"Plan","document":{"type":"doc","content":[{"type":"text","text":"two"},{"type":"text","text":"one"}]}}';
+    expect(isSameText(turned, typed)).toBe(false);
+  });
+});
 
 describe('the copy the browser keeps of a text', () => {
   const stored = new Map<string, string>();
