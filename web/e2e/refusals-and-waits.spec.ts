@@ -115,11 +115,20 @@ test('the status menu stays on the screen when its entries arrive after it opene
   await page.setViewportSize({ width: 577, height: 800 });
   const space = await newSpace(page, 'Status menu');
   const id = await publishedPage(page, space.id, 'Status', 'text');
-  const release = await hold(page, `**/api/v1/spaces/${space.id}/statuses`, 'GET');
+  // The entries arrive late and are wide, so a menu placed while it was empty would stick out.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/spaces/${space.id}/statuses`, async (route) => {
+    await released;
+    const response = await route.fetch();
+    const { statuses, free } = (await response.json()) as { statuses: { text: string }[]; free: boolean };
+    const wide = statuses.map((s) => ({ ...s, text: `${s.text} by the whole of the team` }));
+    await route.fulfill({ response, json: { statuses: wide, free } });
+  });
   await page.goto(`/pages/${id}/edit`);
   await page.getByRole('button', { name: 'Set status' }).click();
   release();
-  const entry = page.getByRole('menuitem', { name: 'Needs review' });
+  const entry = page.getByRole('menuitem', { name: /^Needs review/ });
   await expect(entry).toBeVisible();
   // Polled, because the menu is placed again one frame after it grew.
   await expect

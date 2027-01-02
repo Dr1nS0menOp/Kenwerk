@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -35,8 +36,9 @@ func readRules(ctx context.Context, t *testing.T, err error) string {
 	var out bytes.Buffer
 	a := &App{log: slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		settings: settings.NewService(nil, nil)}
-	if got := a.accessPolicy().IdleLimit(ctx, failingRead{err: err}); got <= 0 {
-		t.Errorf("no idle limit without the settings: %v", got)
+	want := time.Duration(settings.DefaultAccess.IdleMinutes) * time.Minute
+	if got := a.accessPolicy().IdleLimit(ctx, failingRead{err: err}); got != want {
+		t.Errorf("the idle limit without the settings: %v, want %v", got, want)
 	}
 	if got := a.secondFactorRule(ctx, failingRead{err: err}, settings.FactorAfterGrace); got != settings.FactorAdministrators {
 		t.Errorf("the stricter rule did not hold: %q", got)

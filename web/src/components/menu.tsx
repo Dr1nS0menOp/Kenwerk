@@ -96,7 +96,7 @@ function placeBeside(list: HTMLElement, button: HTMLElement) {
   const top = staysBelow
     ? anchor.bottom + FLOATING_GAP_PX
     : anchor.top - FLOATING_GAP_PX - Math.min(height, room);
-  const left = Math.min(anchor.left, window.innerWidth - list.offsetWidth - FLOATING_GAP_PX);
+  const left = Math.min(anchor.left, document.documentElement.clientWidth - list.offsetWidth - FLOATING_GAP_PX);
   list.style.top = `${Math.max(top, FLOATING_GAP_PX)}px`;
   list.style.left = `${Math.max(left, FLOATING_GAP_PX)}px`;
   if (height > room) list.style.maxBlockSize = `${room}px`;
@@ -116,7 +116,8 @@ export function sidewaysShift(left: number, right: number, windowWidth: number):
 /** A long menu stays on the screen: shorter when that leaves enough, or else above its button. */
 function keepOnScreen(list: HTMLElement, button: HTMLElement) {
   const sides = list.getBoundingClientRect();
-  const shift = sidewaysShift(sides.left, sides.right, window.innerWidth);
+  // Without the scrollbar, which takes a part of the window where it is not drawn over the page.
+  const shift = sidewaysShift(sides.left, sides.right, document.documentElement.clientWidth);
   // Moved by its own left edge, not by a transform: a transform would become the frame of the
   // sub-menus inside it, which stand on the screen.
   if (shift !== 0) {
