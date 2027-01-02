@@ -12,7 +12,8 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - In maintenance, marking comments as seen, undoing a delete and dropping a private draft no longer fail unnoticed by the screen
 - A request the browser broke off is no longer counted as a failure of the server
 - A start refused for going too fast offers "Try again", and tries once by itself
-- A menu whose entries arrive after it opened stays on the screen
+- A menu whose entries arrive after it opened stays on the screen, and an open menu is never wider than it
+- Names, titles and addresses without a space no longer make People, a person's page, Drafts, the Automation settings, Import a space, Webhooks or the filters of Users scroll sideways
 - An import from a site that refuses the first call no longer claims a missing scope, and the form that asks for the token again keeps the e-mail address while the page is open
 - The form of the AI model shows examples of what to enter
 - The second step of the login no longer reuses the e-mail field for the code, so browser extensions do not treat it as one. Code fields are named as password managers know them
