@@ -208,6 +208,16 @@ describe('saving the draft of an open editor', () => {
     expect(saver.isAtRisk).toBe(false);
   });
 
+  it('sends nothing of a text that gave way to another one', async () => {
+    const { requests, saver, type } = editor();
+    type('a');
+    saver.abandon();
+    expect(saver.isAtRisk).toBe(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await saver.save()).toBe(true);
+    expect(requests).toHaveLength(0);
+  });
+
   it('sends nothing for a text that has no draft of its own', async () => {
     const { requests, screen, ports, saver, type } = editor();
     ports.send = null;

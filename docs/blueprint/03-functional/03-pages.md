@@ -19,7 +19,7 @@ A page goes through a simple life: a private draft, a published page, new versio
 
 - **PAG-011** · built · While the editor is open, the draft is saved after each pause in typing.
 - **PAG-012** · built · A status in the strip says saving, saved, or that saving failed. Since spec 082 it sits at the end of the strip, before the people editing and Publish (EDT-165).
-- **PAG-013** · built · Every person has at most one draft per page. It is private until the page is published.
+- **PAG-013** · built · Every person has at most one draft per page. It is private until the page is published. When the page is open for editing in more than one window, tab or device, a window never replaces a text it did not know of, also not by publishing: it says that there is a newer draft, and the person goes on with that one or keeps the text in front of them. The other text stays in the browser and is offered back (wave TT1).
 - **PAG-014** · built · A person who leaves with a draft sees a note on the page, with a link back to the draft.
 - **PAG-015** · built · Discarding a draft asks first, and cannot be undone.
 - **PAG-016** · built · If saving fails, the text stays in the browser until it can be saved, and is offered back after a crash or a closed tab.

@@ -10980,9 +10980,48 @@ mutate "a long name of an imported file is refused" internal/attachments/attachm
   's.replace("if len(name) <= maxNameBytes {", "if len(name) \x3e 0 {")' $app -run '^TestABundleCutsLongFileNamesAndLeavesBlockedTypesOut$'
 mutate "a page with a very long history is read to its end" internal/exchange/confluence_site_write.go \
   's.replace("return errEnoughVersions", "return nil")' $app -run '^TestTheListOfVersionsIsNotReadPastWhatAPageKeeps$'
+mutate "a save replaces a newer draft its editor did not know of" internal/pages/draft_claim.go \
+  's.replace("drafts.revision = ANY($10) OR drafts.revision = $9", "drafts.revision = ANY($10) OR true")' $app -run '^TestAnOlderWindowDoesNotReplaceTheDraftOfANewerOne$'
+mutate "a save that is sent twice conflicts with itself" internal/pages/draft_claim.go \
+  's.replace(" OR drafts.revision = $9", "")' $app -run '^TestASaveThatIsSentTwiceIsNoConflictWithItself$'
+mutate "a draft from before revisions can never be saved again" internal/pages/draft_claim.go \
+  's.replace("drafts.revision IS NULL OR drafts.revision = ANY($10)", "drafts.revision = ANY($10)")' $app -run '^TestADraftFromBeforeRevisionsIsReplacedOnceByTheWindowsThatOpenedIt$'
+mutate "a save names any number of revisions" internal/pages/draft_claim.go \
+  's.replace("len(d.Replaces) \x3e maxReplaces", "len(d.Replaces) \x3c 0")' $app -run '^TestASaveNamesALimitedNumberOfRevisions$'
+mutate "a publish removes a newer draft of another window" internal/pages/draft_claim.go \
+  's.replace("revision = ANY($3)", "$3 IS NOT NULL")' $app -run '^TestAPublishDoesNotRemoveANewerDraftOfAnotherWindow$'
+mutate "a publish goes out beside a newer draft without a word" internal/pages/draft_claim.go \
+  's.replace("if err != nil || !stays {", "if err != nil || w != nil {")' $app -run '^TestASaveThatComesDuringAPublishIsNotRemovedByIt$'
+mutate "a publish does not say which draft it knew" internal/httpapi/handlers_content.go \
+  's.replace("if publish.Draft, err = draftClaim(r); err != nil {", "if _, err = draftClaim(r); err != nil {")' $app -run '^TestAPublishDoesNotRemoveANewerDraftOfAnotherWindow$'
+mutate "a publish with proposals writes over a newer draft" internal/pages/share_proposals.go \
+  's.replace("drafts.revision = ANY($8)", "$8 IS NOT NULL")' $app -run '^TestAPublishWithProposalsLeavesANewerDraftAlone$'
+mutate "a publish with proposals goes out beside a newer draft without a word" internal/pages/share_proposals.go \
+  's.replace("kept.RowsAffected() == 0", "kept.RowsAffected() \x3c 0")' $app -run '^TestAPublishWithProposalsLeavesANewerDraftAlone$'
+mutate "a planned publish removes words saved while it ran" internal/pages/schedule.go \
+  's.replace(", Draft: text.draft})", "})")' $app -run '^TestASaveThatComesDuringAScheduledPublishGoesOutWithTheNextRun$'
+mutate "a planned publish that met newer words is given up" internal/pages/schedule.go \
+  's.replace("refusal.Code == codeDraftChanged", "refusal.Code == \"\"")' $app -run '^TestASaveThatComesDuringAScheduledPublishGoesOutWithTheNextRun$'
+mutate "a draft the previous release writes keeps its revision" internal/db/migrations/0163_which_draft_this_is.sql \
+  's.replace("NEW.revision := gen_random_uuid();", "NEW.revision := OLD.revision;")' $app -run '^TestADraftWrittenByThePreviousReleaseGetsARevisionOfItsOwn$'
+mutate "a warning about a draft counts as a new text" internal/db/migrations/0163_which_draft_this_is.sql \
+  's.replace("\n        AND (NEW.title, NEW.document) IS DISTINCT FROM (OLD.title, OLD.document) THEN", " THEN")' $app -run '^TestAWarningAboutADraftLeavesItsRevision$'
+mutate_web "an editor does not know its own save after a lost answer" src/views/draft-claim.ts \
+  's.replace(", revision];", "];")' src/views/draft-claim.test.ts
+mutate_web "an editor forgets the draft the server last answered with" src/views/draft-claim.ts \
+  's.replace("...replaces.slice(0, 1), ", "")' src/views/draft-claim.test.ts
+mutate_web "the address of a save grows with every lost answer" src/views/draft-claim.ts \
+  's.replace(".slice(2 - MAX_REVISIONS)", "")' src/views/draft-claim.test.ts
+mutate_web "a draft from before revisions is replaced unasked" src/views/draft-claim.ts \
+  's.replace(" || stored.revision === null", " || stored.revision === \x27\x27")' src/views/draft-claim.test.ts
+mutate_web "an answer without a revision counts as no draft" src/views/draft-claim.ts \
+  's.replace("stored.revision === undefined ? null :", "stored.revision === undefined ? [] :")' src/views/draft-claim.test.ts
+mutate_web "a text that gave way is saved again on leaving" src/views/draft-saver.ts \
+  's.replace("  abandon(): void {\n    clearTimeout(this.timer);\n    this.isChanged = false;", "  abandon(): void {\n    clearTimeout(this.timer);")' src/views/draft-saver.test.ts
+mutate_web "a text that gave way is still saved after the pause" src/views/draft-saver.ts \
+  's.replace("  abandon(): void {\n    clearTimeout(this.timer);", "  abandon(): void {")' src/views/draft-saver.test.ts
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
-  read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
     echo "$survived of $ran mutation(s) no longer apply"
