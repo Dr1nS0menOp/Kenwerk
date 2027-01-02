@@ -131,7 +131,8 @@ func (r *reader) merged(base, added Schema, at value) Schema {
 	members, _ := added["properties"].(Schema)
 	for key, member := range members {
 		before, _ := properties[key].(Schema)
-		properties[key] = either(before, member)
+		after, _ := member.(Schema)
+		properties[key] = either(before, after)
 	}
 	return Schema{"type": "object", "properties": properties}
 }
@@ -157,15 +158,15 @@ func (c *code) written(literal *ast.CompositeLit, made value, put *members) {
 func (r *reader) ofKeys(keys map[string][]value, depth int) (Schema, error) {
 	properties := Schema{}
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		var either_ Schema
+		var held Schema
 		for _, v := range keys[key] {
 			schema, err := r.ofValue(v, depth+1)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", key, err)
 			}
-			either_ = either(either_, schema)
+			held = either(held, schema)
 		}
-		properties[key] = either_
+		properties[key] = held
 	}
 	return Schema{"type": "object", "properties": properties}, nil
 }

@@ -423,7 +423,9 @@ func (r *reader) worthFollowing(fn *types.Func, f *frame, at ast.Node) *ast.Func
 	}
 	decl := r.c.funcs[fn.Origin()]
 	if decl != nil && f.depth >= maxCalls {
-		r.gap(GapAnswer, at, "the calls go deeper than they are followed")
+		for _, part := range []string{GapAnswer, GapBody, GapQuery} {
+			r.gap(part, at, "the calls go deeper than they are followed")
+		}
 		return nil
 	}
 	return decl

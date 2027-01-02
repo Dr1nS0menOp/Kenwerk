@@ -265,3 +265,11 @@ func TestEveryReferenceOfTheDescriptionLeadsSomewhere(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAnswerKeepsEveryKind(t *testing.T) {
+	both := response("200", map[string]any{"type": "object"}, []string{"text/csv"})
+	kinds, _ := both["content"].(map[string]any)
+	if kinds["text/csv"] == nil || kinds[jsonMedia] == nil {
+		t.Errorf("got %v", both)
+	}
+}

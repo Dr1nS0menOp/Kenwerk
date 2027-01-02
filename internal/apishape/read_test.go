@@ -128,6 +128,8 @@ func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
 		"GET /api/things/{id}/ranged":   `{` + none + `,"gaps":["query"]}`,
 		"GET /api/things/{id}/passed":   `{` + none + `,"gaps":["query"]}`,
 		"GET /api/things/{id}/raw":      `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/asked":    `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/parsed":   `{` + none + `,"gaps":["query"]}`,
 		"POST /api/things/{id}/form":    `{"other_body":"application/x-www-form-urlencoded",` + none + `}`,
 		"PUT /api/things/{id}/inner":    `{` + none + `}`,
 		"GET /api/things/{id}/export":   `{` + query("format", text) + `,"answers":{"200":` + thing + `},"media":{"200":["text/csv"]}}`,
@@ -135,7 +137,7 @@ func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
 		"GET /api/things/{id}/either":   media(`"application/jsonl","text/csv"`),
 		"GET /api/things/{id}/content":  media(`"*/*"`),
 		"GET /api/things/{id}/status":   `{"answers":{},"gaps":["answer"]}`,
-		"GET /api/things/{id}/deep":     `{"answers":{},"gaps":["answer"]}`,
+		"GET /api/things/{id}/deep":     `{"answers":{},"gaps":["answer","body","query"]}`,
 		"POST /api/things/{id}/kept":    `{` + none + `,"gaps":["body"]}`,
 		"POST /api/things/{id}/upload":  `{"other_body":"application/octet-stream",` + none + `}`,
 		"GET /api/things/{id}/look": object(`"font":{"anyOf":[{"type":"null"},` + part + `]},"name":` + text +

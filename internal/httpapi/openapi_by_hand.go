@@ -37,7 +37,6 @@ func shapesByHand() map[string]routeShape {
 		"GET /api/v1/admin/system":               {Answers: map[string]map[string]any{"200": systemStatus()}},
 		// The bodies these read as they are: a report of a browser, a list of people, a token.
 		"POST /api/v1/csp-reports":                  {OtherBody: "application/csp-report"},
-		"POST /hooks/in/{address}":                  {OtherBody: "application/octet-stream"},
 		"POST /api/v1/auth/oidc/backchannel-logout": {OtherBody: formMedia},
 		"POST " + assistants.TokenPath: answerOf("200", jsonMedia).takingOther(formMedia).failing("An error, as RFC 6749 writes it."),
 		"POST " + assistants.RevokePath: {OtherBody: formMedia, Answers: map[string]map[string]any{"200": nil},

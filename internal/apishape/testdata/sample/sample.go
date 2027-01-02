@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,8 @@ func (s *server) routes(on func(http.HandlerFunc) http.HandlerFunc) {
 	r.HandleFunc("GET "+base+"/{id}/look", "any", s.look)
 	r.HandleFunc("GET "+base+"/{id}/hidden", "any", s.hiddenMap)
 	r.HandleFunc("GET "+base+"/{id}/next", "any", s.next)
+	r.HandleFunc("GET "+base+"/{id}/asked", "any", s.asked)
+	r.HandleFunc("GET "+base+"/{id}/parsed", "any", s.parsed)
 	r.HandleFunc("GET "+base+"/silent", "any", func(http.ResponseWriter, *http.Request) {})
 }
 
@@ -304,4 +307,15 @@ func (s *server) next(w http.ResponseWriter, _ *http.Request) {
 		next = 1
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"next": next})
+}
+
+func (s *server) asked(w http.ResponseWriter, r *http.Request) {
+	_ = r.FormValue("a")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) parsed(w http.ResponseWriter, _ *http.Request) {
+	q, _ := url.ParseQuery("")
+	_ = q.Get("x")
+	w.WriteHeader(http.StatusNoContent)
 }
