@@ -9,6 +9,11 @@ import (
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/apishape"
+
+	// The generator reads these two and imports neither. Without this, go test could answer from
+	// its cache after one of them changed.
+	_ "github.com/kenwerk/kenwerk/internal/app"
+	_ "github.com/kenwerk/kenwerk/internal/httpapi"
 )
 
 // The file the API description is made with. It is generated from the handlers, so a handler that

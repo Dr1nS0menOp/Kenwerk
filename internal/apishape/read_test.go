@@ -34,7 +34,7 @@ func TestARouteIsDescribedByItsHandler(t *testing.T) {
 			`"answers":{"201":{"properties":{"name":{"type":"string"},"ready":{"type":"boolean"}},"type":"object"}}}`,
 		"GET /api/things/{id}":       `{"answers":{"200":` + thing + `}}`,
 		"DELETE /api/things/{id}":    `{"answers":{"204":null}}`,
-		"GET /api/things/{id}/file":  `{"answers":{"200":{"contentMediaType":"text/csv; charset=utf-8","type":"string"}}}`,
+		"GET /api/things/{id}/file":  `{"answers":{"200":null},"media":{"200":["text/csv; charset=utf-8"]}}`,
 		"GET /api/things/{id}/count": `{"answers":{"200":{"properties":{"count":{"type":"integer"}},"type":"object"}}}`,
 		"GET /api/things/silent":     `{"answers":{}}`,
 		"GET /api/things/{id}/run":   `{"answers":{"202":{"properties":{"things":{"items":` + thing + `,"type":"array"}},"type":"object"}}}`,
@@ -90,5 +90,63 @@ func TestATypeIsNamedWhereTheHandlerDoesNotShowIt(t *testing.T) {
 	_, err = apishape.Read(".", "./testdata/sample", map[string]apishape.Named{"GET /api/things/{id}/wired": {Answer: []string{sample + ".Gone"}}})
 	if err == nil || !strings.Contains(err.Error(), "no type") {
 		t.Errorf("a type that is not there: %v", err)
+	}
+}
+
+// none is a route that answers without a body.
+const none = `"answers":{"204":null}`
+
+func query(params ...string) string {
+	var out []string
+	for i := 0; i+1 < len(params); i += 2 {
+		out = append(out, `{"name":"`+params[i]+`","schema":`+params[i+1]+`}`)
+	}
+	return `"query":[` + strings.Join(out, ",") + `]`
+}
+
+// Every form here was once described with less than it takes or answers.
+func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
+	d, err := apishape.Read(".", "./testdata/sample", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		text  = `{"type":"string"}`
+		day   = `{"format":"date","type":"string"}`
+		when  = `{"format":"date-time","type":"string"}`
+		count = `{"type":"integer"}`
+		thing = `{"$ref":"#/components/schemas/sample.Thing"}`
+		part  = `{"$ref":"#/components/schemas/sample.Part"}`
+	)
+	media := func(kinds string) string { return `{"answers":{"200":null},"media":{"200":[` + kinds + `]}}` }
+	object := func(properties string) string {
+		return `{"answers":{"200":{"properties":{` + properties + `},"type":"object"}}}`
+	}
+	for route, want := range map[string]string{
+		"GET /api/things/{id}/period":   `{` + query("from", day, "min", count, "since", when, "to", day, "until", when) + `,` + none + `}`,
+		"GET /api/things/{id}/unread":   `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/ranged":   `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/passed":   `{` + none + `,"gaps":["query"]}`,
+		"GET /api/things/{id}/raw":      `{` + none + `,"gaps":["query"]}`,
+		"POST /api/things/{id}/form":    `{"other_body":"application/x-www-form-urlencoded",` + none + `}`,
+		"PUT /api/things/{id}/inner":    `{` + none + `}`,
+		"GET /api/things/{id}/export":   `{` + query("format", text) + `,"answers":{"200":` + thing + `},"media":{"200":["text/csv"]}}`,
+		"GET /api/things/{id}/computed": media(`"*/*"`),
+		"GET /api/things/{id}/either":   media(`"application/jsonl","text/csv"`),
+		"GET /api/things/{id}/content":  media(`"*/*"`),
+		"GET /api/things/{id}/status":   `{"answers":{},"gaps":["answer"]}`,
+		"GET /api/things/{id}/deep":     `{"answers":{},"gaps":["answer"]}`,
+		"POST /api/things/{id}/kept":    `{` + none + `,"gaps":["body"]}`,
+		"POST /api/things/{id}/upload":  `{"other_body":"application/octet-stream",` + none + `}`,
+		"GET /api/things/{id}/look": object(`"font":{"anyOf":[{"type":"null"},` + part + `]},"name":` + text +
+			`,"revision":` + text),
+		"GET /api/things/{id}/hidden": `{"answers":{"200":{"properties":{"revision":` + text + `},"type":"object"}},"gaps":["answer"]}`,
+		"GET /api/things/{id}/next":   object(`"next":{"anyOf":[{"type":"null"},` + count + `]}`),
+	} {
+		if d.Routes[route] == nil {
+			t.Errorf("%s is not described", route)
+		} else if got := asJSON(t, d.Routes[route]); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", route, got, want)
+		}
 	}
 }

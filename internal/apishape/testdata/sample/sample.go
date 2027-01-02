@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package sample is a small HTTP API with every form that a handler of the real one has.
+// Package sample is a small HTTP API with the forms of handlers that the generator is tested on.
 package sample
 
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +59,24 @@ func (s *server) routes(on func(http.HandlerFunc) http.HandlerFunc) {
 	r.HandleFunc("GET "+base+"/{id}/count", "any", s.count)
 	r.HandleFunc("GET "+base+"/{id}/run", "any", s.running)
 	r.HandleFunc("GET "+base+"/{id}/wired", "any", s.wired(s.load))
+	r.HandleFunc("GET "+base+"/{id}/period", "any", s.period)
+	r.HandleFunc("GET "+base+"/{id}/unread", "any", s.unread)
+	r.HandleFunc("GET "+base+"/{id}/ranged", "any", s.ranged)
+	r.HandleFunc("GET "+base+"/{id}/passed", "any", s.passed)
+	r.HandleFunc("GET "+base+"/{id}/raw", "any", s.raw)
+	r.HandleFunc("POST "+base+"/{id}/form", "any", s.posted)
+	r.HandleFunc("PUT "+base+"/{id}/inner", "any", s.inner)
+	r.HandleFunc("GET "+base+"/{id}/export", "any", s.export)
+	r.HandleFunc("GET "+base+"/{id}/computed", "any", s.computed)
+	r.HandleFunc("GET "+base+"/{id}/either", "any", s.either)
+	r.HandleFunc("GET "+base+"/{id}/content", "any", s.content)
+	r.HandleFunc("GET "+base+"/{id}/status", "any", s.status)
+	r.HandleFunc("GET "+base+"/{id}/deep", "any", s.deep)
+	r.HandleFunc("POST "+base+"/{id}/kept", "any", s.kept)
+	r.HandleFunc("POST "+base+"/{id}/upload", "any", s.upload)
+	r.HandleFunc("GET "+base+"/{id}/look", "any", s.look)
+	r.HandleFunc("GET "+base+"/{id}/hidden", "any", s.hiddenMap)
+	r.HandleFunc("GET "+base+"/{id}/next", "any", s.next)
 	r.HandleFunc("GET "+base+"/silent", "any", func(http.ResponseWriter, *http.Request) {})
 }
 
@@ -156,3 +177,131 @@ func (s *server) wired(read func() (any, error)) http.HandlerFunc {
 }
 
 func (s *server) load() (any, error) { return s, nil }
+
+func parseCount(raw string) int {
+	n, _ := strconv.Atoi(raw)
+	return n
+}
+
+// period reads parameters whose names come from a local function and from a loop.
+func (s *server) period(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	parse := func(key string) time.Time {
+		at, _ := time.Parse(time.RFC3339, q.Get(key))
+		return at
+	}
+	_, _ = parse("since"), parse("until")
+	for name, into := range map[string]*time.Time{"from": nil, "to": nil} {
+		at, _ := time.Parse(time.DateOnly, r.URL.Query().Get(name))
+		_, _ = at, into
+	}
+	_ = parseCount(q.Get("min"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) unread(w http.ResponseWriter, r *http.Request) {
+	_ = r.URL.Query().Get(r.PathValue("which"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) ranged(w http.ResponseWriter, r *http.Request) {
+	for name := range r.URL.Query() {
+		_ = name
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) passed(w http.ResponseWriter, r *http.Request) {
+	_ = url.Values.Encode(r.URL.Query())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) raw(w http.ResponseWriter, r *http.Request) {
+	_ = strings.TrimSpace(r.URL.RawQuery)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) posted(w http.ResponseWriter, r *http.Request) {
+	_ = r.PostForm.Get("token")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// inner sets a header of a request it makes, which says nothing of the answer.
+func (s *server) inner(w http.ResponseWriter, r *http.Request) {
+	again := r.Clone(r.Context())
+	again.Header.Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) export(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("format") != "csv" {
+		writeJSON(w, http.StatusOK, thing{})
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv")
+}
+
+func (s *server) computed(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", r.PathValue("kind"))
+}
+
+func (s *server) either(w http.ResponseWriter, r *http.Request) {
+	kind := "text/csv"
+	if r.PathValue("kind") != "" {
+		kind = "application/jsonl"
+	}
+	w.Header().Set("Content-Type", kind)
+}
+
+func (s *server) content(w http.ResponseWriter, r *http.Request) {
+	http.ServeContent(w, r, "", time.Time{}, strings.NewReader(""))
+}
+
+func (s *server) status(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, parseCount(r.PathValue("status")), thing{})
+}
+
+func (s *server) deep(w http.ResponseWriter, r *http.Request) { s.deep(w, r) }
+
+func keep(io.Reader) {}
+
+func (s *server) kept(w http.ResponseWriter, r *http.Request) {
+	keep(r.Body)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Upload is a name the generator knows as a reader of a file.
+func Upload(io.Reader) {}
+
+func (s *server) upload(w http.ResponseWriter, r *http.Request) {
+	Upload(http.MaxBytesReader(w, r.Body, 1))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func looks() (map[string]any, string) {
+	out := map[string]any{"font": nil, "name": "x"}
+	out["font"] = part{}
+	return out, ""
+}
+
+func (s *server) look(w http.ResponseWriter, _ *http.Request) {
+	out, revision := looks()
+	out["revision"] = revision
+	writeJSON(w, http.StatusOK, out)
+}
+
+var elsewhere = func() (map[string]any, string) { return nil, "" }
+
+func (s *server) hiddenMap(w http.ResponseWriter, _ *http.Request) {
+	out, revision := elsewhere()
+	out["revision"] = revision
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) next(w http.ResponseWriter, _ *http.Request) {
+	var next any
+	if parseCount("") > 0 {
+		next = 1
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"next": next})
+}

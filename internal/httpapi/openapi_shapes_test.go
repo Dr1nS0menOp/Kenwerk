@@ -140,6 +140,7 @@ func TestASchemaThatLeavesAllOpenIsSeen(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
 func TestARouteWithoutADescriptionIsRefused(t *testing.T) {
 	_, err := OpenAPI([]Route{{Pattern: "GET /api/v1/nobody-described-this", Access: Authenticated()}})
 	if err == nil || !strings.Contains(err.Error(), "nobody-described-this") {

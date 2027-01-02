@@ -60,6 +60,35 @@ func TestDescribeAPITellsAllOfOnePath(t *testing.T) {
 	}
 }
 
+func TestDescribeAPIRefusesWhatItCannotAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		question map[string]any
+		says     string
+	}{
+		"an unknown tag":     {map[string]any{"tag": "nowhere"}, "pages"},
+		"a path and a tag":   {map[string]any{"path": "/api/v1/pages/{id}/draft", "tag": "pages"}, "not both"},
+	} {
+		if text, failed := described(t, c.question); !failed || !strings.Contains(text, c.says) {
+			t.Errorf("%s: failed %v: %.300s", name, failed, text)
+		}
+	}
+	text, _ := described(t, map[string]any{"path": "/api/v1/pages/{id}/draft"})
+	for _, word := range []string{"approval_required", "pending_action"} {
+		if !strings.Contains(text, word) {
+			t.Errorf("the words on errors do not name %s", word)
+		}
+	}
+}
+
+// The description is too large for a model to read whole.
+func TestCallAPISendsAModelToDescribeAPIForTheDescription(t *testing.T) {
+	api := &fakeAPI{answer: func(Request) Response { return theDescription(t) }}
+	text, failed := callTool(t, connect(t, api, everyScope), "call_api", map[string]any{"method": "GET", "path": "/api/v1/openapi.json"})
+	if !failed || !strings.Contains(text, "describe_api") || len(api.requests()) != 0 {
+		t.Errorf("failed %v, %d requests: %.300s", failed, len(api.requests()), text)
+	}
+}
+
 // allScopes is every scope a connection can hold, those of Administration too.
 func allScopes() []string {
 	return append(slices.Clone(everyScope), identity.ScopeAdminRead, identity.ScopeAdminWrite, identity.ScopeAdminAudit, identity.ScopeAdminSystem)
@@ -111,6 +140,7 @@ func TestEveryAnswerOfDescribeAPIStaysSmall(t *testing.T) {
 	}
 	t.Logf("%d questions, the largest answer %d bytes: %v; the description %d bytes", len(asked), largest, of, len(description.Body))
 }
+
 func TestWhatDoesNotFitIsNamedAndNotCut(t *testing.T) {
 	var d apiDescription
 	const big = `{"type":"object","properties":{"next":{"$ref":"#/components/schemas/Far"},"self":{"$ref":"#/components/schemas/Near"}}}`
