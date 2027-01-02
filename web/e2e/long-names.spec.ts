@@ -56,8 +56,9 @@ async function fill(page: Page, personId: string): Promise<Made> {
   const definition = { trigger: { kind: 'page.published' }, actions: [{ type: 'add_label', label: 'tidy' }] };
   await post(page, '/admin/rules', { name: unique(LONG), enabled: false, definition });
   await post(page, '/admin/workflow-templates', { name: unique(LONG), definition: SIGNED_FLOW });
-  await post(page, `/pages/${below.id}/labels`, { name: LONG.toLowerCase() });
-  await post(page, '/me/tokens', { name: LONG });
+  await post(page, `/pages/${below.id}/labels`, { label: LONG.toLowerCase() });
+  const expires_at = new Date(Date.now() + 86_400_000).toISOString();
+  await post(page, '/me/tokens', { name: LONG, scopes: ['content:read'], expires_at });
   await post(page, '/admin/invitations', { email: `${unique(LONG.toLowerCase())}@example.com` });
   await post(page, '/admin/webhooks', {
     address: `https://example.com/${LONG}${LONG}`,
