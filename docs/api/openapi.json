@@ -25848,6 +25848,12 @@
             },
             "description": "Done, as */*."
           },
+          "206": {
+            "content": {
+              "*/*": {}
+            },
+            "description": "Done, as */*."
+          },
           "default": {
             "content": {
               "application/json": {
@@ -25871,6 +25877,12 @@
         "parameters": [],
         "responses": {
           "200": {
+            "content": {
+              "*/*": {}
+            },
+            "description": "Done, as */*."
+          },
+          "206": {
             "content": {
               "*/*": {}
             },
@@ -26237,6 +26249,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "*/*": {},
+              "application/octet-stream": {}
+            },
+            "description": "Done, as */* or application/octet-stream."
+          },
+          "206": {
             "content": {
               "*/*": {},
               "application/octet-stream": {}
@@ -26759,6 +26778,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "*/*": {},
+              "application/octet-stream": {}
+            },
+            "description": "Done, as */* or application/octet-stream."
+          },
+          "206": {
             "content": {
               "*/*": {},
               "application/octet-stream": {}
@@ -32207,6 +32233,13 @@
             },
             "description": "Done, as */* or application/octet-stream."
           },
+          "206": {
+            "content": {
+              "*/*": {},
+              "application/octet-stream": {}
+            },
+            "description": "Done, as */* or application/octet-stream."
+          },
           "default": {
             "content": {
               "application/json": {
@@ -35736,6 +35769,12 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Done, as image/png."
+          },
+          "206": {
             "content": {
               "image/png": {}
             },
@@ -39524,6 +39563,12 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Done, as image/png."
+          },
+          "206": {
             "content": {
               "image/png": {}
             },
@@ -43937,6 +43982,12 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "*/*": {}
+            },
+            "description": "Done, as */*."
+          },
+          "206": {
             "content": {
               "*/*": {}
             },
@@ -49708,6 +49759,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "*/*": {},
+              "application/octet-stream": {}
+            },
+            "description": "Done, as */* or application/octet-stream."
+          },
+          "206": {
             "content": {
               "*/*": {},
               "application/octet-stream": {}

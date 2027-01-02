@@ -2171,20 +2171,28 @@
     }
    ],
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "*/*"
+    ],
+    "206": [
      "*/*"
     ]
    }
   },
   "GET /api/v1/appearance/logo": {
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "*/*"
+    ],
+    "206": [
      "*/*"
     ]
    }
@@ -2206,10 +2214,15 @@
     }
    ],
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "*/*",
+     "application/octet-stream"
+    ],
+    "206": [
      "*/*",
      "application/octet-stream"
     ]
@@ -2250,10 +2263,15 @@
   },
   "GET /api/v1/attachments/{id}/versions/{number}/content": {
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "*/*",
+     "application/octet-stream"
+    ],
+    "206": [
      "*/*",
      "application/octet-stream"
     ]
@@ -3146,10 +3164,15 @@
     }
    ],
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "*/*",
+     "application/octet-stream"
+    ],
+    "206": [
      "*/*",
      "application/octet-stream"
     ]
@@ -3590,10 +3613,14 @@
   },
   "GET /api/v1/pages/{id}/preview/picture": {
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "image/png"
+    ],
+    "206": [
      "image/png"
     ]
    }
@@ -4068,10 +4095,14 @@
   },
   "GET /api/v1/people/{id}/picture": {
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "image/png"
+    ],
+    "206": [
      "image/png"
     ]
    }
@@ -5058,10 +5089,14 @@
   "GET /api/v1/spaces/{id}/icon": {
    "answers": {
     "200": null,
+    "206": null,
     "304": null
    },
    "media": {
     "200": [
+     "*/*"
+    ],
+    "206": [
      "*/*"
     ]
    }
@@ -6004,10 +6039,15 @@
     }
    ],
    "answers": {
-    "200": null
+    "200": null,
+    "206": null
    },
    "media": {
     "200": [
+     "*/*",
+     "application/octet-stream"
+    ],
+    "206": [
      "*/*",
      "application/octet-stream"
     ]
