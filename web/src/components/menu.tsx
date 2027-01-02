@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { Link } from '../router';
 import { IconChevronRight } from './icons';
+import { isMenuLetter } from './plain-keys';
 
 const SUB_ARROW_SIZE = 16;
 
@@ -220,6 +221,7 @@ export function Menu({
     // Each list moves among its own entries, so the arrows in a sub-menu stay inside it.
     const items = itemsOf((e.target as Element).closest('[role=menu]'));
     const target = itemForKey(e.key, items, items.indexOf(document.activeElement as HTMLElement));
+    if (isMenuLetter(e.nativeEvent, (e.target as Element).getAttribute('role'))) e.preventDefault();
     if (!target) return;
     e.preventDefault();
     target.focus();

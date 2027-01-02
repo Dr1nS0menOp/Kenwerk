@@ -10981,6 +10981,11 @@ mutate "a long name of an imported file is refused" internal/attachments/attachm
 mutate "a page with a very long history is read to its end" internal/exchange/confluence_site_write.go \
   's.replace("return errEnoughVersions", "return nil")' $app -run '^TestTheListOfVersionsIsNotReadPastWhatAPageKeeps$'
 
+# Wave FX61: a key a widget used is not for the shortcuts of the app.
+mutate_web "a key that a widget used still runs a shortcut" src/components/plain-keys.ts \
+  's.replace("e.defaultPrevented || e.ctrlKey", "e.ctrlKey")' src/components/plain-keys.test.ts
+mutate_web "a letter on an entry of a menu runs a shortcut" src/components/plain-keys.ts \
+  's.replace("e.key.length === 1 \x26\x26", "e.key.length === 0 \x26\x26")' src/components/plain-keys.test.ts
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

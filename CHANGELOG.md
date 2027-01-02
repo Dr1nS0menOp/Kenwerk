@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: what you type in a database cell stays in the cell (wave FX61)
+- Typing a word in a selected cell kept only its first letter when that letter is a shortcut, such as `c` for Create. `/` jumped to search and `?` opened the list of shortcuts
+- A letter that no entry of an open menu starts with no longer runs a shortcut either
+- Upgrade impact: none
+
 ### Fixed: a timeline reads well on every page width (wave TL1)
 - The words in a Timeline block keep the size of other small text. On a wide page they grew with the block
 - Items of one lane that overlap in time, or whose words would, stand on rows of their own

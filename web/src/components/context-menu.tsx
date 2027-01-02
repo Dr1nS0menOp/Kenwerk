@@ -3,6 +3,7 @@
 // F10, a right click and a press and hold on a touch screen. It looks and moves as `Menu` does.
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { ENABLED_ITEMS, itemForKey, itemsOf } from './menu';
+import { isMenuLetter } from './plain-keys';
 
 const EDGE_GAP_PX = 4;
 
@@ -72,6 +73,7 @@ export function ContextMenu({
     }
     const items = itemsOf(list.current);
     const target = itemForKey(e.key, items, items.indexOf(document.activeElement as HTMLElement));
+    if (isMenuLetter(e.nativeEvent, (e.target as Element).getAttribute('role'))) e.preventDefault();
     if (!target) return;
     e.preventDefault();
     target.focus();

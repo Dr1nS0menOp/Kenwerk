@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useTranslation } from 'react-i18next';
 import { navigate } from '../router';
 import { GuideLink } from './guide-link';
+import { isSpokenFor } from './plain-keys';
 import { Dialog } from './ui';
 
 const SEQUENCE_MS = 1000;
@@ -113,7 +114,8 @@ export function ShortcutsProvider({ enabled, children }: { enabled: boolean; chi
     if (!enabled) return;
     let waitingSince = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      // A widget that used the key said so with preventDefault, such as a cell that starts to be edited.
+      if (isSpokenFor(e) || isTyping(e.target)) return;
       if (document.querySelector('dialog[open]')) return;
       const inSequence = Date.now() - waitingSince < SEQUENCE_MS;
       waitingSince = 0;

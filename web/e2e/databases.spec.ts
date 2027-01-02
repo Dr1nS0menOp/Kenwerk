@@ -253,3 +253,43 @@ test('an editor can change a database and history shows it', async ({ page, brow
   await expect(other.getByText('Version 2').first()).toBeVisible();
   await context.close();
 });
+
+// Letters typed in a cell belong to the cell: none may reach the shortcuts of the whole app.
+const CELL_TEXTS = ['celtekst', '/usr', '?why', 'ghost'];
+
+test('whole words, /, ? and g h typed in a cell stay in the cell', async ({ page }) => {
+  const { id } = await newDatabase(page, 'Typed');
+  const columns = CELL_TEXTS.map((_, i) => ({ id: `c${i}`, name: `Text ${i}`, type: 'text' }));
+  const sheet = {
+    type: 'doc',
+    content: [{ type: 'sheet', attrs: { columns, rows: [{ id: 'r', cells: {} }] } }],
+  };
+  const done = await page.request.post(`/api/v1/pages/${id}/publish`, {
+    data: { title: 'Typed', document: sheet, base_version: 1 },
+  });
+  expect(done.ok(), await done.text()).toBeTruthy();
+  await page.goto(`/pages/${id}/edit`);
+
+  for (const [i, text] of CELL_TEXTS.entries()) {
+    await cell(page, 0, i).click();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+    await expect(cell(page, 0, i)).toHaveText(text);
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/pages/${id}/edit$`));
+
+  await publish(page);
+  await page.reload();
+  for (const [i, text] of CELL_TEXTS.entries()) await expect(cell(page, 0, i)).toHaveText(text);
+});
+
+test('a key that no entry of an open menu starts with does not reach the shortcuts', async ({ page }) => {
+  const space = await newSpace(page, 'Menu keys space');
+  await page.goto(`/spaces/${space.key}`);
+  await page.getByRole('button', { name: 'More to create' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
