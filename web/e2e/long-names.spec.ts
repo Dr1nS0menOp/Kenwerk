@@ -6,8 +6,8 @@ import { ADMIN_SECTIONS } from '../src/views/admin-sections';
 import { SPACE_ENTRIES } from '../src/views/space-sections';
 import { createNamedUser, expect, login, PASSWORD, SIGNED_FLOW, test, unique, paragraph } from './helpers';
 
-/** Forty characters and nowhere to break. */
-const LONG = 'Verantwoordelijkheidsverdelingsoverzicht';
+/** Eighty characters and nowhere to break: wider than a phone, and than the text beside a sidebar. */
+const LONG = 'Verantwoordelijkheidsverdelingsoverzicht'.repeat(2);
 // A phone, the widest phone layout, and the narrowest layout with the sidebar beside the text.
 const WIDTHS = [320, 577, 801];
 const HEIGHT = 900;
@@ -53,18 +53,18 @@ async function fill(page: Page, personId: string): Promise<Made> {
   const template = await post<{ id: string }>(page, `/spaces/${space.id}/templates`, {
     name: LONG,
     description: LONG,
-    category: LONG,
+    category: LONG.slice(0, 50),
     document: paragraph(LONG),
   });
-  await post(page, '/admin/templates', { name: unique(LONG), document: paragraph(LONG) });
+  await post(page, '/admin/templates', { name: LONG, document: paragraph(LONG) });
   const definition = { trigger: { kind: 'page.published' }, actions: [{ type: 'add_label', label: 'tidy' }] };
   await post(page, '/admin/rules', { name: unique(LONG), enabled: false, definition });
-  await post(page, '/admin/workflow-templates', { name: unique(LONG), definition: SIGNED_FLOW });
-  await post(page, `/pages/${below.id}/labels`, { label: LONG.toLowerCase() });
+  await post(page, '/admin/workflow-templates', { name: LONG, definition: SIGNED_FLOW });
+  await post(page, `/pages/${below.id}/labels`, { label: LONG.toLowerCase().slice(0, 60) });
   const expires_at = new Date(Date.now() + 86_400_000).toISOString();
   await post(page, '/me/tokens', { name: LONG, scopes: ['content:read'], expires_at });
   await post(page, '/admin/invitations', {
-    email: `${unique(LONG.toLowerCase())}@example.com`,
+    email: `${unique(LONG.slice(0, 30).toLowerCase())}@example.com`,
     type: 'member',
   });
   const allowed = await page.request.get('/api/v1/admin/outgoing-hosts');
