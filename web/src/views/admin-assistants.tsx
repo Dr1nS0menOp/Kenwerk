@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useDates } from '../dates';
 import { TableBox, TableEmpty } from '../components/table-box';
-import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
+import { CodeInput, ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
 import { GrantHead, GrantRow, type Grant } from './connected-apps';
 
 type AssistantsMode = 'on' | 'read_only' | 'off';
@@ -192,10 +192,9 @@ function AllowAdministration({ current, onClose }: { current: AssistantsSettings
         <p>{t('assistantsAdmin.administrationAllowText')}</p>
         <ErrorNote error={allow.error} />
         <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-          <input
+          <CodeInput
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            autoComplete="one-time-code"
             inputMode="text"
             autoFocus
           />

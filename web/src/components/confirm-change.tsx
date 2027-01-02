@@ -3,7 +3,7 @@
 // weaker rule for logging in, is a system administrator's, with a second factor (spec 076).
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../api';
-import { Field } from './ui';
+import { CodeInput, Field } from './ui';
 import { Notice } from './notice';
 
 /** What a confirmed change adds to a form: a second factor, and a reason where one is asked. */
@@ -40,10 +40,9 @@ export function ConfirmFields({
         </Field>
       )}
       <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-        <input
+        <CodeInput
           value={value.code}
           onChange={(e) => onChange({ ...value, code: e.target.value })}
-          autoComplete="one-time-code"
           inputMode="text"
         />
       </Field>

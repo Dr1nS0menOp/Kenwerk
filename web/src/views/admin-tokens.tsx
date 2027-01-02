@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useDates } from '../dates';
-import { ErrorNote, Dialog, Field, Loading, RelativeTime } from '../components/ui';
+import { CodeInput, Dialog, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
 import { TableBox, TableEmpty } from '../components/table-box';
 import { FilterPerson, ToolRow, usePersonWords, type ToolFilter } from '../components/tool-row';
 import { choiceFilter } from '../components/tool-row-model';
@@ -164,10 +164,9 @@ function RevokeDialog({ token, onClose }: { token: ListedToken; onClose: () => v
         </Field>
         <p className="muted">{t('tokens.revokeConfirmNote')}</p>
         <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-          <input
+          <CodeInput
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            autoComplete="one-time-code"
             inputMode="text"
           />
         </Field>

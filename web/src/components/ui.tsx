@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, type Space } from '../api';
 import { useDates } from '../dates';
@@ -201,6 +208,14 @@ export const fieldErrorId = (id: string) => `${id}-error`;
  * input names in aria-describedby (fieldHelpId, fieldErrorId), and the error stands in
  * words under the input (WCAG 3.3.1).
  */
+/**
+ * The input of a one-time code, named as password managers and browser extensions know one, so that
+ * none takes it for another field. No numeric keyboard is forced: a recovery code holds letters.
+ */
+export function CodeInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input name="totp" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} {...props} />;
+}
+
 export function Field({
   label,
   help,

@@ -9,7 +9,7 @@ import { provePasskey } from '../passkey';
 import { acceptSignIn } from '../person-cache';
 import { Link, navigate, useLocation } from '../router';
 import { Logo } from '../components/icons';
-import { Field } from '../components/ui';
+import { CodeInput, Field } from '../components/ui';
 import { setupStateQuery } from '../setup-state';
 
 interface Providers {
@@ -173,12 +173,12 @@ export function LoginView() {
       {mfaToken ? (
         <>
           {mfaMethods.includes('code') && (
-            <form onSubmit={submitCode}>
+            <form key="code" onSubmit={submitCode}>
               <Field label={t('login.code')}>
-                <input
+                <CodeInput
+                  id="totp"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  autoComplete="one-time-code"
                   autoFocus
                   required
                 />
@@ -209,7 +209,7 @@ export function LoginView() {
       ) : (
         <>
           {showPassword && (
-            <form onSubmit={submit}>
+            <form key="password" onSubmit={submit}>
               <Field label={t('common.email')}>
                 <input
                   type="email"

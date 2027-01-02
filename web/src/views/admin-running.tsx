@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Me } from '../api';
 import { useCapabilities } from '../capabilities';
 import { ExperimentalOff } from '../components/experimental-off';
-import { ConfirmDialog, ErrorNote, Field, formatSize, Loading } from '../components/ui';
+import { CodeInput, ConfirmDialog, ErrorNote, Field, formatSize, Loading } from '../components/ui';
 import { Notice } from '../components/notice';
 import { useDates } from '../dates';
 import { TableBox } from '../components/table-box';
@@ -506,10 +506,9 @@ function RestoreOver({ data }: { data: BackupOverview }) {
             <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
           </Field>
           <Field label={t('running.restoreCode')} help={t('running.restoreCodeHelp')}>
-            <input
+            <CodeInput
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              autoComplete="one-time-code"
               inputMode="text"
             />
           </Field>

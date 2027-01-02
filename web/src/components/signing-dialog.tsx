@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, type SignatureMeaning, type SignaturePrompt } from '../api';
-import { Dialog, ErrorNote, Field, Loading } from './ui';
+import { CodeInput, Dialog, ErrorNote, Field, Loading } from './ui';
 import { pageTitle } from '../page-name';
 
 /** The step a person signs: an author's own step, or their approval as a reviewer. */
@@ -169,9 +169,8 @@ export function SigningDialog({
                     />
                   </Field>
                   <Field label={t('signing.code')} help={t('signing.codeHelp')}>
-                    <input
+                    <CodeInput
                       inputMode="numeric"
-                      autoComplete="one-time-code"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
                     />

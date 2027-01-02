@@ -15,6 +15,7 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 - A menu whose entries arrive after it opened stays on the screen
 - An import from a site that refuses the first call no longer claims a missing scope, and the form that asks for the token again keeps the e-mail address while the page is open
 - The form of the AI model shows examples of what to enter
+- The second step of the login no longer reuses the e-mail field for the code, so browser extensions do not treat it as one. Code fields are named as password managers know them
 - Upgrade impact: none
 
 ### Fixed: a timeline reads well on every page width (wave TL1)

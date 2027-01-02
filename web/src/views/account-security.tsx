@@ -10,7 +10,7 @@ import { Link, useLocation } from '../router';
 import { AccountSectionHead } from '../components/account-frame';
 import { GuideLink } from '../components/guide-link';
 import { Notice } from '../components/notice';
-import { Dialog, ErrorNote, Field, NewPasswordField } from '../components/ui';
+import { CodeInput, Dialog, ErrorNote, Field, NewPasswordField } from '../components/ui';
 import { useCapabilities } from '../capabilities';
 import { APPS_GUIDE, SIGN_IN_GUIDE, TOKENS_GUIDE, TOOLS_GUIDE } from './account-sections';
 
@@ -156,7 +156,7 @@ function TOTPSetup({
         {t('profile.totpSecret')} <code data-testid="totp-secret">{setup.secret}</code>
       </p>
       <Field label={t('profile.totpCode')}>
-        <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" required />
+        <CodeInput value={code} onChange={(e) => setCode(e.target.value)} required />
       </Field>
       <button type="submit" className="primary" disabled={busy}>
         {t('profile.totpConfirm')}

@@ -14,7 +14,7 @@ import { LoginCard } from './login';
 import { DECIDES_PROPOSALS, decisionCounts, refusalOf } from './pending-model';
 import { Notice } from '../components/notice';
 import { useCopy } from '../components/toast';
-import { ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
+import { CodeInput, ErrorNote, Field, Loading, RelativeTime } from '../components/ui';
 import { provePasskey } from '../passkey';
 import { Link } from '../router';
 
@@ -320,10 +320,9 @@ function Decide({ page }: { page: PendingPage }) {
         needsFactor && (
           <>
             <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-              <input
+              <CodeInput
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                autoComplete="one-time-code"
                 inputMode="text"
               />
             </Field>

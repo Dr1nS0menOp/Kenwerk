@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { setupStateQuery } from '../setup-state';
 import { navigate } from '../router';
-import { ErrorNote, Field, Loading, NewPasswordField } from '../components/ui';
+import { CodeInput, ErrorNote, Field, Loading, NewPasswordField } from '../components/ui';
 import { LoginCard } from './login';
 
 function browserZone(): string {
@@ -75,12 +75,10 @@ export function SetupView() {
       <ErrorNote error={finish.error} />
       <form onSubmit={submit}>
         <Field label={t('setup.code')} help={t('setup.codeHelp')}>
-          <input
+          <CodeInput
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            autoComplete="one-time-code"
             autoCapitalize="characters"
-            spellCheck={false}
             required
             autoFocus
           />
