@@ -1,0 +1,65 @@
+name: chosen checks of a branch
+on:
+  push:
+    branches: ["run-*"]
+permissions:
+  contents: read
+jobs:
+  go:
+    name: go ${{ matrix.one.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        one: [{"n": 1, "cmd": "F=\"internal/httpapi/handlers_content.go internal/pages/draft_claim.go internal/pages/schedule.go src/app.tsx src/kept-copy.ts src/views/draft-claim.ts src/views/edit.tsx src/components/editor/turns.ts\"; awk -v files=\"$F\" -v kind=mutate 'BEGIN{n=split(files,f,\" \")} /^mutate[_a-z]* \"/{k=0; c=1; if($1==kind) for(i=1;i<=n;i++) if(index($0,\" \" f[i] \" \")) k=1} !c||k{print} c&&!/\\\\$/{c=0}' scripts/mutation-check.sh > /tmp/own.sh; grep -c \"^mutate \" /tmp/own.sh; MUTATION_SHARD=1/4 bash /tmp/own.sh"}, {"n": 2, "cmd": "F=\"internal/httpapi/handlers_content.go internal/pages/draft_claim.go internal/pages/schedule.go src/app.tsx src/kept-copy.ts src/views/draft-claim.ts src/views/edit.tsx src/components/editor/turns.ts\"; awk -v files=\"$F\" -v kind=mutate 'BEGIN{n=split(files,f,\" \")} /^mutate[_a-z]* \"/{k=0; c=1; if($1==kind) for(i=1;i<=n;i++) if(index($0,\" \" f[i] \" \")) k=1} !c||k{print} c&&!/\\\\$/{c=0}' scripts/mutation-check.sh > /tmp/own.sh; grep -c \"^mutate \" /tmp/own.sh; MUTATION_SHARD=2/4 bash /tmp/own.sh"}, {"n": 3, "cmd": "F=\"internal/httpapi/handlers_content.go internal/pages/draft_claim.go internal/pages/schedule.go src/app.tsx src/kept-copy.ts src/views/draft-claim.ts src/views/edit.tsx src/components/editor/turns.ts\"; awk -v files=\"$F\" -v kind=mutate 'BEGIN{n=split(files,f,\" \")} /^mutate[_a-z]* \"/{k=0; c=1; if($1==kind) for(i=1;i<=n;i++) if(index($0,\" \" f[i] \" \")) k=1} !c||k{print} c&&!/\\\\$/{c=0}' scripts/mutation-check.sh > /tmp/own.sh; grep -c \"^mutate \" /tmp/own.sh; MUTATION_SHARD=3/4 bash /tmp/own.sh"}, {"n": 4, "cmd": "F=\"internal/httpapi/handlers_content.go internal/pages/draft_claim.go internal/pages/schedule.go src/app.tsx src/kept-copy.ts src/views/draft-claim.ts src/views/edit.tsx src/components/editor/turns.ts\"; awk -v files=\"$F\" -v kind=mutate 'BEGIN{n=split(files,f,\" \")} /^mutate[_a-z]* \"/{k=0; c=1; if($1==kind) for(i=1;i<=n;i++) if(index($0,\" \" f[i] \" \")) k=1} !c||k{print} c&&!/\\\\$/{c=0}' scripts/mutation-check.sh > /tmp/own.sh; grep -c \"^mutate \" /tmp/own.sh; MUTATION_SHARD=4/4 bash /tmp/own.sh"}]
+    runs-on: ubuntu-latest
+    # Above the limit of 60 minutes that test-race.sh gives a test process, so that a hanging
+    # test is stopped by Go, which names it.
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_USER: kenwerk
+          POSTGRES_PASSWORD: kenwerk
+          POSTGRES_DB: kenwerk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kenwerk"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A cache of its own for the build with the race detector. Under the key the other jobs
+      # use, the one that ends first saves it, and none of them builds with the race detector.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            scripts/test-race.sh
+      # The tests make and drop many databases, and this server is thrown away with the job, so
+      # it need not survive a crash; compose.dev.yaml runs them the same way. SHOW puts the
+      # settings in force into the log, and the last line fails the step if one is still on.
+      - name: the test database without crash safety
+        run: |
+          sql() { docker exec ${{ job.services.postgres.id }} psql -U kenwerk -d kenwerk -v ON_ERROR_STOP=1 -Atc "$1"; }
+          for setting in fsync synchronous_commit full_page_writes; do
+            sql "ALTER SYSTEM SET $setting = off"
+          done
+          sql "SELECT pg_reload_conf()"
+          # The reload takes a moment to reach a new session.
+          for _ in $(seq 1 20); do [ "$(sql 'SHOW fsync')" = off ] && break; sleep 0.5; done
+          for setting in fsync synchronous_commit full_page_writes; do
+            now=$(sql "SHOW $setting")
+            echo "$setting = $now"
+            test "$now" = off
+          done
+      # xmllint checks the OpenDocument export against the schema of OASIS (wave OD1); the
+      # test fails in CI without it rather than skip.
+      - name: install xmllint
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libxml2-utils
+      - name: the chosen check
+        env:
+          CHOSEN: ${{ matrix.one.cmd }}
+        run: bash -eo pipefail -c "$CHOSEN"
