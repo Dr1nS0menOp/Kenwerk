@@ -11020,6 +11020,7 @@ mutate_web "a text that gave way is saved again on leaving" src/views/draft-save
   's.replace("  abandon(): void {\n    this.isChanged = false;", "  abandon(): void {")' src/views/draft-saver.test.ts
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
+  read_changed_mutations
   check_applies
   if [ "$survived" -gt 0 ]; then
     echo "$survived of $ran mutation(s) no longer apply"
