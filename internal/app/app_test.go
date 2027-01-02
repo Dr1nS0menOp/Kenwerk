@@ -121,6 +121,7 @@ func (e *env) do(c *http.Client, method, path, body string, headers ...string) (
 	}
 	b, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
+	e.holdToDescription(req, resp, string(b))
 	return resp, string(b)
 }
 

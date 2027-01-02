@@ -26,6 +26,9 @@ type errorBody struct {
 		// scope of the route and the classic scope that would do as well (spec 129, D16).
 		Scope        string `json:"scope,omitempty"`
 		ClassicScope string `json:"classic_scope,omitempty"`
+		// PendingAction is the action that waits for a person, when the code is approval_required
+		// (spec 096).
+		PendingAction *pendingRef `json:"pending_action,omitempty"`
 	} `json:"error"`
 }
 

@@ -13,6 +13,8 @@ type session struct {
 	caller Caller
 	// scopes are what the connection's credential holds.
 	scopes []string
+	// parsed keeps the description of the API between calls.
+	parsed *parsedDescription
 }
 
 // do runs one request and reads a success as data; a refusal or failure becomes an *apiError.

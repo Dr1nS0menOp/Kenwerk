@@ -31,6 +31,8 @@ type Catalogue struct {
 	tools []builtTool
 	// pageScope and treeScope are the scopes of the two resources.
 	pageScope, treeScope string
+	// parsed is the one part that changes: the description as describe_api last read it.
+	parsed parsedDescription
 }
 
 // The routes the two resources read.

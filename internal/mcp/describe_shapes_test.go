@@ -3,6 +3,7 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"slices"
@@ -154,5 +155,21 @@ func TestWhatDoesNotFitIsNamedAndNotCut(t *testing.T) {
 	}
 	if parts, leftOut, err = d.parts(shapes, 3000); err != nil || len(parts) != 2 || len(leftOut) != 0 {
 		t.Fatalf("with room: %v %v %v", parts, leftOut, err)
+	}
+}
+
+func TestTheDescriptionIsParsedOnceUntilItChanges(t *testing.T) {
+	var kept parsedDescription
+	one := []byte(`{"paths":{"/api/v1/a":{}}}`)
+	first, err := kept.of(one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Paths["/api/v1/mark"] = nil
+	if again, err := kept.of(bytes.Clone(one)); err != nil || len(again.Paths) != 2 {
+		t.Errorf("the same description was parsed again: %v, %v", again.Paths, err)
+	}
+	if other, err := kept.of([]byte(`{"paths":{}}`)); err != nil || len(other.Paths) != 0 {
+		t.Errorf("another description was not parsed: %v, %v", other.Paths, err)
 	}
 }

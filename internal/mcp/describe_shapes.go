@@ -3,10 +3,12 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"regexp"
 	"slices"
+	"sync"
 )
 
 // maxShapes is how much describe_api tells of the parts one route refers to. What does not fit is
@@ -22,6 +24,29 @@ type apiDescription struct {
 	Components struct {
 		Schemas map[string]json.RawMessage `json:"schemas"`
 	} `json:"components"`
+}
+
+// parsedDescription parses the description once, and again only when the server answers with
+// another. Every call still asks the server, so the route's own rules hold for it.
+type parsedDescription struct {
+	mu     sync.Mutex
+	raw    []byte
+	parsed apiDescription
+}
+
+// of is the description that raw holds. Nothing changes what it returns.
+func (p *parsedDescription) of(raw []byte) (apiDescription, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.raw != nil && bytes.Equal(p.raw, raw) {
+		return p.parsed, nil
+	}
+	var d apiDescription
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return apiDescription{}, err
+	}
+	p.raw, p.parsed = bytes.Clone(raw), d
+	return d, nil
 }
 
 type apiOperation struct {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -17,6 +18,9 @@ import (
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
+// descriptionPath is the route of the API description, which describe_api reads.
+const descriptionPath = "/api/v1/openapi.json"
+
 // maxCallBody is the largest body call_api sends, as large as the largest document.
 const maxCallBody = 6 << 20
 
@@ -24,7 +28,7 @@ const maxCallBody = 6 << 20
 // makes from its own route table, so it is never behind the server it talks to.
 var describeAPI = toolSpec{name: "describe_api",
 	description: "List the routes of the Kenwerk API this connection may reach with call_api, with the scope and rule of each. Without a tag it lists the tags and how many routes each has; with a tag, the routes of that tag with the names of what each takes; with a path, all that the routes at that path take and answer.",
-	routes:      []string{"GET /api/v1/openapi.json"}, run: runDescribe, plain: true,
+	routes:      []string{"GET " + descriptionPath}, run: runDescribe, plain: true,
 	args: []arg{
 		{name: "tag", kind: argText, place: inTool, about: "The first part of the path after /api/v1/, such as pages or spaces."},
 		{name: "path", kind: argText, place: inTool, about: "The path of a route as the list of its tag gives it, such as /api/v1/pages/{id}."}}}
@@ -75,6 +79,9 @@ func callRequest(a args, methods []string) (Request, error) {
 	}
 	if err := cleanAPIPath(p); err != nil {
 		return Request{}, err
+	}
+	if method == http.MethodGet && p == descriptionPath {
+		return Request{}, errors.New("the description of the whole API is too large to answer with: call describe_api, with a tag or a path")
 	}
 	if reach := Classify(method, p); reach.Class != ClassCallAPI {
 		return Request{}, errors.New(reach.Reason)
@@ -166,31 +173,53 @@ func tagOf(p string) string {
 }
 
 func runDescribe(ctx context.Context, s *session, a args) (any, error) {
-	var description apiDescription
-	if err := s.getInto(ctx, "/api/v1/openapi.json", &description); err != nil {
+	resp, err := s.do(ctx, Request{Method: http.MethodGet, Path: descriptionPath})
+	if err != nil {
+		return nil, err
+	}
+	description, err := s.parsed.of(resp.Body)
+	if err != nil {
 		return nil, err
 	}
 	routes := description.reachable(s.scopes)
-	if p := a.text("path"); p != "" {
+	p, tag := a.text("path"), a.text("tag")
+	switch {
+	case p != "" && tag != "":
+		return nil, errTagAndPath
+	case p != "":
 		return description.ofPath(routes, p)
+	case tag != "":
+		return ofTag(routes, tag)
 	}
-	tag := a.text("tag")
-	if tag == "" {
-		tags := map[string]int{}
-		for _, r := range routes {
-			tags[tagOf(r.Path)]++
-		}
-		return map[string]any{"tags": tags, "next": "Call describe_api with one of these tags to see its routes."}, nil
+	return map[string]any{"tags": tagCounts(routes), "next": "Call describe_api with one of these tags to see its routes."}, nil
+}
+
+// tagCounts is how many routes each tag has.
+func tagCounts(routes []apiRoute) map[string]int {
+	tags := map[string]int{}
+	for _, r := range routes {
+		tags[tagOf(r.Path)]++
 	}
+	return tags
+}
+
+// ofTag lists the routes of one tag.
+func ofTag(routes []apiRoute, tag string) (any, error) {
 	var mine []apiRoute
 	for _, r := range routes {
 		if tagOf(r.Path) == tag {
 			mine = append(mine, r)
 		}
 	}
+	if len(mine) == 0 {
+		return nil, fmt.Errorf("no route this connection may reach has the tag %q: the tags are %s",
+			tag, strings.Join(slices.Sorted(maps.Keys(tagCounts(routes))), ", "))
+	}
 	return map[string]any{"tag": tag, "routes": mine,
 		"next": "Call describe_api with the path of a route to see what it takes and answers."}, nil
 }
+
+var errTagAndPath = errors.New("give a tag or a path, not both")
 
 var errNoSuchRoute = errors.New("no route this connection may reach has that path: give it as the list of its tag does, such as /api/v1/pages/{id}")
 
@@ -210,7 +239,8 @@ func (d apiDescription) ofPath(routes []apiRoute, p string) (any, error) {
 		return nil, err
 	}
 	out := map[string]any{"routes": shapes, "schemas": parts,
-		"errors": `A failure answers {"error": {"code", "message"}}; a refused body also has "fields", each with what is wrong.`}
+		"errors": `A failure answers {"error": {"code", "message"}}; a refused body also has "fields", each with what is wrong. ` +
+			`A request that waits for the person answers 403 with the code approval_required and "pending_action".`}
 	if len(leftOut) > 0 {
 		out["left_out"] = leftOut
 	}

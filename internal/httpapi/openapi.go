@@ -124,7 +124,7 @@ func OpenAPI(routes []Route) ([]byte, error) {
 }
 
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
-	raw, err := OpenAPI(s.Routes())
+	raw, err := s.description()
 	if err != nil {
 		s.fail(w, r, err)
 		return
