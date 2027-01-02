@@ -19,6 +19,10 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-ui);
   line-height: var(--leading-ui);
+  /* A word wider than its line breaks, so no name or address makes a screen scroll sideways. It
+     changes no width that content asks for, so tables and ordinary words stay as they are. A flex
+     or grid item that holds such a word still asks for its whole width, and says so itself. */
+  overflow-wrap: break-word;
 }
 
 a {

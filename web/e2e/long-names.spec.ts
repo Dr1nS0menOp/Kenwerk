@@ -112,6 +112,18 @@ function screens(made: Made): string[] {
   ];
 }
 
+/** Sets the banner and the instance's name, which stand on every screen, and gives what was there. */
+async function banner(page: Page, text: string) {
+  const look = await page.request.get('/api/v1/admin/settings/look');
+  expect(look.ok(), await look.text()).toBeTruthy();
+  const before = (await look.json()) as Record<string, unknown>;
+  const put = await page.request.put('/api/v1/admin/settings/look', {
+    data: { ...before, banner_text: text, banner_level: 'info' },
+  });
+  expect(put.ok(), await put.text()).toBeTruthy();
+  return String(before.banner_text ?? '');
+}
+
 /** How far the page scrolls sideways, and the innermost elements that stick out. */
 function overflow() {
   const width = document.documentElement.clientWidth;
@@ -167,5 +179,10 @@ test('no screen scrolls sideways for a long name without a space', async ({ page
 
   await login(page, 'admin@example.com');
   const made = await fill(page, personId);
-  expect(await sideways(page, screens(made))).toEqual([]);
+  const before = await banner(page, LONG);
+  try {
+    expect(await sideways(page, screens(made))).toEqual([]);
+  } finally {
+    await banner(page, before);
+  }
 });
