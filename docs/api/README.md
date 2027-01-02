@@ -2,7 +2,7 @@
 
 Our own web app uses the same API as everyone else. The routes and what each needs are in [`routes.txt`](routes.txt), and the same list is an OpenAPI 3.1 description in [`openapi.json`](openapi.json), also at `/api/v1/openapi.json` for anyone logged in. A test fails when either differs from the routes.
 
-The description covers each route, its method, its path parameters and its rule, as `x-access`. It does not describe every field: those are checked by hand.
+The description covers each route, its method, its path and query parameters, its body, its answers and its rule, as `x-access`. Bodies, query parameters and answers are read from the code of the handlers, so they follow it; what the code does not show is in `internal/apishape/named.go` and `internal/httpapi/openapi_by_hand.go`. The description names a field and its type. It does not say which fields must be given or how long a value may be: the answer to a refused request does. For the routes of a protocol of its own (SCIM, OAuth and MCP) it names the protocol. Whoever changes a handler runs `UPDATE_ROUTES=1 go test ./internal/apishape/` first, and then the same for `./internal/app/ -run 'RouteTable|APIDescription'`.
 
 ## What stays stable
 

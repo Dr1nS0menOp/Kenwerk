@@ -10981,6 +10981,21 @@ mutate "a long name of an imported file is refused" internal/attachments/attachm
 mutate "a page with a very long history is read to its end" internal/exchange/confluence_site_write.go \
   's.replace("return errEnoughVersions", "return nil")' $app -run '^TestTheListOfVersionsIsNotReadPastWhatAPageKeeps$'
 
+# The API description says what every route takes and answers (wave FX57).
+mutate "a route without a description is refused" internal/httpapi/openapi.go \
+  's.replace("unknown = append(unknown, ", "_ = append(unknown, ")' ./internal/httpapi -run '^TestARouteWithoutADescriptionIsRefused$'
+mutate "an entry by hand for no route is refused" internal/httpapi/openapi_by_hand.go \
+  's.replace("/access.csv\x22", "/access.cvs\x22")' ./internal/httpapi -run '^(TestOnlyWhatAHandlerDoesNotShowIsDescribedByHand|TestNoRouteLeavesOpenWhatItTakesOrAnswers)$'
+mutate "an answer left open is refused" internal/httpapi/openapi_by_hand.go \
+  's.replace("\x22200\x22: systemStatus()", "\x22201\x22: systemStatus()")' ./internal/httpapi -run '^TestNoRouteLeavesOpenWhatItTakesOrAnswers$'
+mutate "a member of the state of the system that is not described is seen" internal/app/ops.go \
+  's.replace("\x22trash_items\x22: trashItems,", "\x22trash_items\x22: trashItems, \x22extra\x22: 1,")' $app -run '^(TestTheAnswersNamedByHandAreThoseTheServerGives|TestTheStateOfTheSystemHoldsTheMembersDescribed)$'
+mutate "a type named by hand for what a handler shows is refused" internal/apishape/named.go \
+  's.replace("ok \x26\x26 !saysNothing(had) {", "ok \x26\x26 had == nil {")' ./internal/apishape -run '^TestATypeIsNamedWhereTheHandlerDoesNotShowIt$'
+mutate "a field of a type goes before one of a type embedded in it" internal/apishape/schema.go \
+  's.replace("; !taken {", "; !taken || true {")' ./internal/apishape -run '^(TestATypeIsDescribedAsItIsWritten|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+mutate "an answer of describe_api stops at its limit" internal/mcp/describe_shapes.go \
+  's.replace("if size+len(shown) \x3e limit {", "if size \x3c 0 \x26\x26 len(shown) \x3e limit {")' ./internal/mcp -run '^TestWhatDoesNotFitIsNamedAndNotCut$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

@@ -4,6 +4,11 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### New: the API description names what each route takes and answers (wave FX57)
+- `openapi.json` now holds the body, the query parameters and the answers of every route, with the type of each field. It is made from the code of the routes, so it cannot fall behind
+- Assistants get this too: `describe_api` names what each route takes, and given the path of one route it tells all of it
+- Upgrade impact: none. The description is larger, and a program that reads it finds more in it
+
 ### Fixed: a timeline reads well on every page width (wave TL1)
 - The words in a Timeline block keep the size of other small text. On a wide page they grew with the block
 - Items of one lane that overlap in time, or whose words would, stand on rows of their own
