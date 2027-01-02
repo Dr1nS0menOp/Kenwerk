@@ -198,7 +198,9 @@ describe('a refusal that does not come from Kenwerk', () => {
   });
 
   it('holds the wait that a refusal for going too fast names', async () => {
-    answers(429, JSON.stringify({ error: { code: 'rate_limited', message: 'Slow.' } }), { 'Retry-After': '60' });
+    answers(429, JSON.stringify({ error: { code: 'rate_limited', message: 'Slow.' } }), {
+      'Retry-After': '60',
+    });
     expect((await refused()).retryAfter).toBe(60);
   });
 });

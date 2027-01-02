@@ -1237,9 +1237,13 @@ a.byline-part:hover {
 
 .tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-1);
   border-block-end: 1px solid var(--color-line);
+}
+
+/* The tabs of a settings screen wrap on a phone; those of a dialog scroll in their own row. */
+.settings-area > .tabs {
+  flex-wrap: wrap;
 }
 
 .tabs [role='tab'] {

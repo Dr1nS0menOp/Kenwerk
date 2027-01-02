@@ -96,7 +96,10 @@ function placeBeside(list: HTMLElement, button: HTMLElement) {
   const top = staysBelow
     ? anchor.bottom + FLOATING_GAP_PX
     : anchor.top - FLOATING_GAP_PX - Math.min(height, room);
-  const left = Math.min(anchor.left, document.documentElement.clientWidth - list.offsetWidth - FLOATING_GAP_PX);
+  const left = Math.min(
+    anchor.left,
+    document.documentElement.clientWidth - list.offsetWidth - FLOATING_GAP_PX,
+  );
   list.style.top = `${Math.max(top, FLOATING_GAP_PX)}px`;
   list.style.left = `${Math.max(left, FLOATING_GAP_PX)}px`;
   if (height > room) list.style.maxBlockSize = `${room}px`;

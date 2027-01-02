@@ -29,7 +29,11 @@ async function post<T>(page: Page, path: string, data: unknown): Promise<T> {
 
 /** A page with a long title, published, below `parent`. */
 async function longPage(page: Page, spaceId: string, parent: string | null) {
-  const made = await post<{ id: string }>(page, '/pages', { space_id: spaceId, parent_id: parent, title: LONG });
+  const made = await post<{ id: string }>(page, '/pages', {
+    space_id: spaceId,
+    parent_id: parent,
+    title: LONG,
+  });
   await post(page, `/pages/${made.id}/publish`, { title: LONG, document: paragraph(LONG), base_version: 0 });
   const read = await page.request.get(`/api/v1/pages/${made.id}`);
   return { id: made.id, address: ((await read.json()) as { address: string }).address };
@@ -59,7 +63,10 @@ async function fill(page: Page, personId: string): Promise<Made> {
   await post(page, `/pages/${below.id}/labels`, { label: LONG.toLowerCase() });
   const expires_at = new Date(Date.now() + 86_400_000).toISOString();
   await post(page, '/me/tokens', { name: LONG, scopes: ['content:read'], expires_at });
-  await post(page, '/admin/invitations', { email: `${unique(LONG.toLowerCase())}@example.com`, type: 'member' });
+  await post(page, '/admin/invitations', {
+    email: `${unique(LONG.toLowerCase())}@example.com`,
+    type: 'member',
+  });
   const allowed = await page.request.get('/api/v1/admin/outgoing-hosts');
   const { hosts } = (await allowed.json()) as { hosts: string[] };
   const also = await page.request.put('/api/v1/admin/outgoing-hosts', {
@@ -91,7 +98,17 @@ function screens(made: Made): string[] {
   const personal = ['/', '/people', `/people/${made.personId}`, `/groups/${made.groupId}`, '/recent'];
   const lists = ['/drafts', '/favourites', '/spaces', '/tasks', '/notifications', '/labels', '/me/tokens'];
   const search = [`/search?q=${LONG}`, `/search?q=${LONG}&type=space`];
-  const inSpace = ['', '/overview', '/files', '/content', '/blog', '/archive', '/labels', '/templates', '/trash'];
+  const inSpace = [
+    '',
+    '/overview',
+    '/files',
+    '/content',
+    '/blog',
+    '/archive',
+    '/labels',
+    '/templates',
+    '/trash',
+  ];
   const admin = ADMIN_SECTIONS.map((section) => `/admin/${section.id}`);
   // The filters of the list of people show their value in words, and a space has a long name.
   const filtered = [`/admin/users?space_id=${made.spaceId}&group_id=${made.groupId}`];
@@ -138,9 +155,10 @@ function overflow() {
   const out = [...document.body.querySelectorAll('*')].filter(
     (element) => element.getBoundingClientRect().right > width + 1 && !clipped(element),
   );
-  const innermost = out.filter((element) => !out.some((other) => other !== element && element.contains(other)));
-  const name = (element: Element) =>
-    `${element.tagName.toLowerCase()}.${[...element.classList].join('.')}`;
+  const innermost = out.filter(
+    (element) => !out.some((other) => other !== element && element.contains(other)),
+  );
+  const name = (element: Element) => `${element.tagName.toLowerCase()}.${[...element.classList].join('.')}`;
   return {
     beyond,
     culprits: innermost.slice(0, 4).map((element) => {
