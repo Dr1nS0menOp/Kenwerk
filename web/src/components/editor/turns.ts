@@ -37,6 +37,12 @@ export interface StartText {
   base: number;
 }
 
+/** What a draft knows of the shared proposals. */
+export const turnOf = (draft: Pick<Draft, 'proposal_generation' | 'proposal_decisions'>): Turn => ({
+  generation: draft.proposal_generation ?? 0,
+  decisions: listsOf(draft.proposal_decisions),
+});
+
 /**
  * The text a person starts from: their own draft, else the shared proposals, else the published
  * page. A draft that names no generation is from before any proposal was shared, or from a time the
@@ -50,10 +56,7 @@ export function startOf(
   if (draft) {
     return {
       text: { title: draft.title || published.title, document: draft.document, base: draft.base_version },
-      turn: shared && {
-        generation: draft.proposal_generation ?? 0,
-        decisions: listsOf(draft.proposal_decisions),
-      },
+      turn: shared && turnOf(draft),
     };
   }
   const turn = shared && { generation: shared.generation, decisions: NO_DECISIONS };

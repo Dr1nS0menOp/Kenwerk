@@ -32,7 +32,7 @@ Every table holds ids and timestamps, which are Operational. The tables below na
 | Backups | The backup folder, and the operator's copies | S, C, P, O | Everything above but the queue, encrypted with the backup key ([backup-restore.md](../operations/backup-restore.md)) |
 | Secrets of the installation | `secrets/`, the environment, or `_FILE` settings | S | Database addresses and passwords, and settings such as `KENWERK_OIDC_CLIENT_SECRET` |
 | The publish folder | `KENWERK_PUBLISH_DIR` | Pub | Static public sites, written there for another host to serve |
-| The browser | Local and session storage of each device | P, C | Theme and sidebar for the device; per person: recent searches, tree state, unsaved comment and page text, recent emoji and blocks. Personal keys are removed at logout, except unsaved work |
+| The browser | Local and session storage of each device | P, C | Theme and sidebar for the device; per person: recent searches, tree state, unsaved comment and page text, a draft from another device that the person kept this one over, recent emoji and blocks. Personal keys are removed at logout, except unsaved work |
 | Cookies | The browser | S | One session cookie, and one short-lived cookie during single sign-on |
 | Traces | An OpenTelemetry collector, only when `KENWERK_TRACING` is on | O | Route patterns, operations and tables, never content (OPS-088) |
 

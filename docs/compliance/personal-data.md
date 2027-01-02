@@ -49,7 +49,7 @@ Written for: the organisation that runs an instance (the controller), its data p
 | Proxy access log | The operator's proxy | Operations | The operator | The operator's choice; [install.md](../operations/install.md#the-reverse-proxy) advises two weeks | By the operator |
 | Backups | The backup folder and its copies | Recovery | The operator, with the backup key | 42 backups by default, made every 4 hours: a week | Only when they expire; after a restore, anonymise again |
 | Photo metadata in attachments | Stored files | Nothing: it comes along with the file | Readers of the page | As long as the file | Public sites and profile pictures leave it out |
-| Recent searches, tree state, unsaved text | The browser | Convenience | The device | Until logout, except unsaved work | By the person |
+| Recent searches, tree state, unsaved text. Keeping the text on the screen over a newer draft also puts that draft, perhaps written on another device, in this browser | The browser | Convenience | The device | Until logout, except unsaved work, which goes after seven days | By the person |
 
 ## Cookies
 

@@ -5,11 +5,13 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 ## Unreleased
 
 ### Fixed: a page that is open for editing twice no longer loses the newer text (wave TT1)
-- With one page open for editing in two tabs, browsers or devices, the one that saved last replaced your draft, also when its text was the older one. Now that editor says that another window saved a newer draft, and when, and replaces nothing by itself
-- **Go on with that one** loads the newer draft. **Keep this one** saves the text in front of you instead. The other text stays in your browser for seven days and **Put it back** brings it back
-- Publishing no longer removes a newer draft of another window either, and a planned publish takes the words you saved while it was under way
+- With one page open for editing in two tabs, browsers or devices, the one that saved last replaced your draft, also when its text was the older one. Now that editor says that you saved a newer draft somewhere else, and when, and replaces nothing by itself
+- **Open the newer draft** loads it. **Keep the text on this screen** saves that text instead. The other text stays in your browser for seven days and **Put it back** brings it back
+- **Discard draft**, **Revert to published** and publishing no longer remove a newer draft you did not see there, and a planned publish takes the words you saved while it was under way
+- A private draft stays when a version is made that did not start from it: by an assistant through MCP, by a rule that adds a task, or from the shared draft
+- **Put it back** remembers which version the text was made on, so publishing it asks first when someone else published since
 - Editing together is unchanged: there everyone types in one text
-- Upgrade impact: a migration adds an empty column to the table of drafts, and a trigger that fills it. Nothing is rewritten, and nobody is asked anything because of the upgrade itself. Tabs that were open before the upgrade, and a server of the version before that still runs beside a new one, save as they did until they are reloaded or replaced. For users of the API: saving a draft and publishing take the optional parameters `revision` and `replaces`; without them nothing changes
+- Upgrade impact: a migration adds an empty column to the table of drafts, and a trigger that fills it. Nothing is rewritten, and nobody is asked anything because of the upgrade itself. Tabs that were open before the upgrade, and a server of the version before that still runs beside a new one, save as they did until they are reloaded or replaced. For users of the API: saving, discarding and publishing a draft take the optional parameter `replaces`, saving and publishing also `revision`, and discarding and publishing `keep_draft`; without them nothing changes. A text the browser kept before the upgrade does not say its version, so publishing it over a published page asks once
 
 ### Fixed: a timeline reads well on every page width (wave TL1)
 - The words in a Timeline block keep the size of other small text. On a wide page they grew with the block

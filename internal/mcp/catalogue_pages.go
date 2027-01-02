@@ -191,7 +191,8 @@ type pageText struct {
 // publish stores the next version of a page, and answers what the page lost by it.
 func (t pageText) publish(ctx context.Context, s *session, id string, body map[string]any) (any, error) {
 	body["document"] = t.document
-	page, err := s.send(ctx, "POST", "/api/v1/pages/"+url.PathEscape(id)+"/publish", body)
+	// The person may have a private draft of the page, which this text did not start from.
+	page, err := s.sendTo(ctx, Request{Method: "POST", Path: "/api/v1/pages/" + url.PathEscape(id) + "/publish", Query: url.Values{"keep_draft": {"true"}}}, body)
 	if err != nil {
 		return nil, err
 	}

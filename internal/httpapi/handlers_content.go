@@ -593,7 +593,7 @@ func (s *Server) handlePageDelete(w http.ResponseWriter, r *http.Request) {
 // refuses a body with a field it does not know, and then no draft would be saved during an upgrade.
 func draftClaim(r *http.Request) (pages.DraftClaim, error) {
 	query := r.URL.Query()
-	var claim pages.DraftClaim
+	claim := pages.DraftClaim{Leave: query.Get("keep_draft") == "true"}
 	if query.Has("revision") {
 		revision, err := uuid.Parse(query.Get("revision"))
 		if err != nil {
@@ -809,7 +809,12 @@ func (s *Server) handleDraftSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDraftDiscard(w http.ResponseWriter, r *http.Request) {
-	s.spaceAction(w, r, func(c identity.Caller, id uuid.UUID) error { return s.deps.Pages.DiscardDraft(r.Context(), c, id) })
+	claim, err := draftClaim(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.spaceAction(w, r, func(c identity.Caller, id uuid.UUID) error { return s.deps.Pages.DiscardDraft(r.Context(), c, id, claim) })
 }
 
 func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {

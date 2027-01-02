@@ -38,11 +38,17 @@ func (s *session) get(ctx context.Context, path string, query url.Values) (any, 
 
 // send changes something through a route with a JSON body, and reads its answer.
 func (s *session) send(ctx context.Context, method, path string, body any) (any, error) {
+	return s.sendTo(ctx, Request{Method: method, Path: path}, body)
+}
+
+// sendTo is send for a request that says more than its route.
+func (s *session) sendTo(ctx context.Context, req Request, body any) (any, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := s.do(ctx, Request{Method: method, Path: path, Body: raw})
+	req.Body = raw
+	resp, err := s.do(ctx, req)
 	if err != nil {
 		return nil, err
 	}

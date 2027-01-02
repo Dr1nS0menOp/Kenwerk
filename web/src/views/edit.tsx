@@ -61,7 +61,7 @@ import { useDates } from '../dates';
 import { Dialog, ErrorNote, Loading } from '../components/ui';
 import { MoveDialog } from './move-dialogs';
 import { pageTitle } from '../page-name';
-import { DraftClaim } from './draft-claim';
+import { DraftClaim, isDraftChanged, onlyThisDraft, sendKnowing } from './draft-claim';
 import { DraftSaver, type DraftPorts } from './draft-saver';
 import { EditStrip, type SaveState } from './edit-strip';
 import { EditorByline } from './edit-byline';
@@ -84,6 +84,7 @@ import {
   startOf,
   withDecisions,
   type SharedProposals,
+  turnOf,
   type Turn,
   type TurnConflict,
 } from '../components/editor/turns';
@@ -128,6 +129,10 @@ interface Backup {
   at: string;
   /** What the text knew of the shared proposals, so a text from before does not pass for one of now. */
   turn?: Turn | null;
+  /** The version the text was made on. A copy from before this was noted names none. */
+  base?: number;
+  /** Whether it is the draft of another place that the person chose this text over. */
+  isOtherDraft?: boolean;
 }
 
 /** What the browser kept of a text that never reached the server. */
@@ -141,11 +146,29 @@ export function readBackup(stored: string | null): Backup | null {
       document: value.document,
       at: value.at,
       ...(value.turn ? { turn: value.turn } : {}),
+      ...(typeof value.base === 'number' ? { base: value.base } : {}),
+      ...(value.isOtherDraft ? { isOtherDraft: true } : {}),
     };
   } catch {
     // Something else wrote here: there is no text to offer back.
     return null;
   }
+}
+
+/** A draft of the server as this browser keeps it. */
+export function backupOf(
+  draft: Pick<
+    Draft,
+    'title' | 'document' | 'updated_at' | 'base_version' | 'proposal_generation' | 'proposal_decisions'
+  >,
+): Backup {
+  return {
+    title: draft.title,
+    document: draft.document,
+    at: draft.updated_at,
+    base: draft.base_version,
+    turn: turnOf(draft),
+  };
 }
 
 /** A text that never reached the server, with the copy it was read from. */
@@ -206,9 +229,6 @@ async function load(page: PageDetail, suggestModeOn: boolean): Promise<Loaded> {
     alsoTyped: shared?.also_typed_together ?? false,
   };
 }
-
-/** Whether another window of this person saved a draft that this editor does not know of. */
-const isDraftChanged = (e: unknown) => e instanceof ApiError && e.code === 'draft_changed';
 
 const isUpgrading = (e: unknown) => e instanceof ApiError && e.code === 'older_release_running';
 
@@ -281,7 +301,7 @@ function BackupNote({
   const dates = useDates();
   return (
     <p role="status" className="note">
-      {t('editor.backupFound')} <time dateTime={backup.at}>{dates.moment(backup.at)}</time>{' '}
+      {t(backup.isOtherDraft ? 'editor.otherDraftKept' : 'editor.backupFound')} <time dateTime={backup.at}>{dates.moment(backup.at)}</time>{' '}
       <button type="button" className="ghost" onClick={onRestore}>
         {t('editor.backupRestore')}
       </button>
@@ -292,10 +312,19 @@ function BackupNote({
   );
 }
 
-function EditModes({ data, onReopen }: { data: Loaded; onReopen: () => void }) {
+function EditModes({
+  data,
+  isReopened,
+  onReopen,
+}: {
+  data: Loaded;
+  isReopened: boolean;
+  onReopen: () => void;
+}) {
   const { t } = useTranslation();
   const { together, link, ready } = useTogether(data.page.id, data.collab);
-  if (!data.collab) return <Form data={data} together={null} link="online" onReopen={onReopen} />;
+  const opened = { isReopened, onReopen };
+  if (!data.collab) return <Form data={data} together={null} link="online" {...opened} />;
   if (link === 'ended') {
     return (
       <p role="alert" className="note note-error">
@@ -304,7 +333,7 @@ function EditModes({ data, onReopen }: { data: Loaded; onReopen: () => void }) {
     );
   }
   if (!together || !ready) return <Loading />;
-  return <Form data={data} together={together} link={link} onReopen={onReopen} />;
+  return <Form data={data} together={together} link={link} {...opened} />;
 }
 
 function PrivateDraftOffer({ onUse, onDrop }: { onUse: () => void; onDrop: () => void }) {
@@ -326,11 +355,14 @@ function Form({
   data,
   together,
   link,
+  isReopened,
   onReopen,
 }: {
   data: Loaded;
   together: Together | null;
   link: LinkState;
+  /** Whether the person chose to go on here with the newer draft, so the text has their attention. */
+  isReopened: boolean;
   /** Opens the editor again, with the draft the server has now. */
   onReopen: () => void;
 }) {
@@ -359,7 +391,7 @@ function Form({
   // Set when Close could not save the text, to whether this browser keeps it.
   const [closeFailed, setCloseFailed] = useState<keyof typeof CLOSE_FAILED_TEXT | null>(null);
   const [claim] = useState(() => new DraftClaim(data.ownDraft));
-  // The draft another window saved, while the person has not chosen between it and this text.
+  // The draft saved somewhere else, while the person has not chosen between it and this text.
   const [newerDraft, setNewerDraft] = useState<Draft | null>(null);
   // Whether the last save or publish was refused because of it.
   const isOvertaken = useRef(false);
@@ -379,6 +411,8 @@ function Form({
   );
   const [talkAbout, setTalkAbout] = useState<string | null>(null);
   const { privateDraft } = data;
+  // The revision it has now, so that deleting it never deletes a newer one.
+  const privateRevision = useRef(privateDraft?.revision);
   const [offerDraft, setOfferDraft] = useState(
     !!privateDraft && !!together && !holdsDraft(together.doc, privateDraft.updated_at),
   );
@@ -387,6 +421,9 @@ function Form({
   const sharedEditor = useRef<Editor | null>(null);
   const [readyEditor, setReadyEditor] = useState<Editor | null>(null);
   const proposals = useProposalList(readyEditor, offersSuggesting);
+  useEffect(() => {
+    if (isReopened) readyEditor?.commands.focus();
+  }, [isReopened, readyEditor]);
   // The text put into the shared draft last in this visit, which a publish stores as well.
   const putText = useRef<FollowedChange | null>(null);
   const titleField = useRef<HTMLTextAreaElement>(null);
@@ -425,6 +462,7 @@ function Form({
       document: doc.current,
       at: new Date().toISOString(),
       turn: turn.current,
+      base: base.current,
     });
 
   /** The published text in the form of a copy, to compare one with. The history has it. */
@@ -460,7 +498,20 @@ function Form({
     });
   };
 
-  /** Shows the choice between this text and the newer draft of another window. */
+  /** Sends a request that replaces or ends the draft, which is no question when it holds this very text. */
+  const sendClaiming = <Answer,>(send: (claimed: string) => Promise<Answer>) =>
+    sendKnowing(
+      claim,
+      {
+        read: () => readStoredDraft(page.id),
+        // What was decided about shared proposals is no part of the words, so those drafts are not compared.
+        isSame: (stored: Draft) =>
+          !turn.current && isSameText(JSON.stringify(stored), presentText().copy),
+      },
+      send,
+    );
+
+  /** Shows the choice between this text and the newer draft from somewhere else. */
   const askWhichDraft = async () => {
     isOvertaken.current = true;
     try {
@@ -486,7 +537,7 @@ function Form({
     onReopen();
   };
 
-  /** Goes on with the draft of the other window. This text stays in the browser, which offers it there. */
+  /** Goes on with the newer draft. This text stays in the browser, which offers it there. */
   const takeNewerDraft = async () => {
     // A save under way can still find that draft gone, and then there is none to go on with.
     await requests.idle();
@@ -500,13 +551,12 @@ function Form({
     reopenWithNewerDraft();
   };
 
-  /** Saves this text over the draft of the other window, which the browser keeps and offers back. */
+  /** Saves this text over the newer draft, which the browser keeps and offers back. */
   const keepThisDraft = async () => {
     try {
       const other = await requests.run(() => readStoredDraft(page.id));
       if (other) {
-        const { title: otherTitle, document, updated_at: at } = other;
-        const replaced = offerOf({ title: otherTitle, document, at });
+        const replaced = offerOf({ ...backupOf(other), isOtherDraft: true });
         try {
           keepReplaced(backupKey, replaced.copy);
         } catch {
@@ -520,6 +570,7 @@ function Form({
       setError(e);
       return;
     }
+    sharedEditor.current?.commands.focus();
     saver.change();
     await saver.save();
   };
@@ -528,13 +579,15 @@ function Form({
     keep: keepInBrowser,
     forget: (copy) => forgetCopy(backupKey, copy),
     send: async () => {
-      const stored = await api.put<Draft>(`/pages/${page.id}/draft${claim.next()}`, {
-        title: titleRef.current,
-        document: doc.current,
-        base_version: base.current,
-        level: FORMAT_LEVEL,
-        ...draftTurn(turn.current, doc.current),
-      });
+      const stored = await sendClaiming((claimed) =>
+        api.put<Draft>(`/pages/${page.id}/draft${claimed}`, {
+          title: titleRef.current,
+          document: doc.current,
+          base_version: base.current,
+          level: FORMAT_LEVEL,
+          ...draftTurn(turn.current, doc.current),
+        }),
+      );
       claim.learn(stored);
     },
     tell: (now, failure) => {
@@ -660,6 +713,12 @@ function Form({
     else toast({ message: t('comments.selectFirst') });
   };
 
+  /** What a publish of the shared draft says of a private one: that stays, unless the shared one holds it. */
+  const claimOfShared = () => {
+    const filledFrom = offerDraft ? null : draftToShare(privateDraft, page.current_version);
+    return filledFrom ? onlyThisDraft(filledFrom.revision) : '?keep_draft=true';
+  };
+
   const publish = async (over: PublishOver, choice: { over?: number; only?: boolean } = {}) => {
     setError(null);
     try {
@@ -670,20 +729,20 @@ function Form({
           // A version leaves open proposals out, so it does not hold every word then.
           const isWhole = !sharedEditor.current || countProposals(sharedEditor.current.state.doc) === 0;
           const putInVersion = isWhole ? putText.current : null;
-          // Editing together, the shared draft is published and no private one is known of.
-          const known = together ? '' : claim.next();
-          const version = await publishDraft(together, base.current, over, (basis) =>
-            api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish${known}`, {
-              // The title of this moment, as the text is: the basis says the draft of now holds both.
-              title: titleRef.current,
-              document: doc.current,
-              ...basis,
-              summary: choices.summary,
-              silent: choices.silent,
-              ...(choices.stage ? { stage: choices.stage } : {}),
-              ...publishTurn(turn.current, doc.current, choice),
-            }),
-          );
+          const send = (claimed: string) =>
+            publishDraft(together, base.current, over, (basis) =>
+              api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish${claimed}`, {
+                // The title of this moment, as the text is: the basis says the draft of now holds both.
+                title: titleRef.current,
+                document: doc.current,
+                ...basis,
+                summary: choices.summary,
+                silent: choices.silent,
+                ...(choices.stage ? { stage: choices.stage } : {}),
+                ...publishTurn(turn.current, doc.current, choice),
+              }),
+            );
+          const version = await (together ? send(claimOfShared()) : sendClaiming(send));
           // Before the next request gets its turn: a draft that waits is one of this version.
           base.current = version.current_version;
           putInVersion?.noteStored();
@@ -793,7 +852,7 @@ function Form({
         !!something &&
         !differs.current &&
         published &&
-        data.base === page.current_version &&
+        base.current === page.current_version &&
         title.trim() === page.title &&
         onlyProposes(editor.state.doc, page.document),
     );
@@ -804,11 +863,12 @@ function Form({
     try {
       // After a refusal the text is still here, so its draft stays too.
       await saver.sendWithText(
-        () => api.del(`/pages/${page.id}/draft`),
+        () => sendClaiming((claimed) => api.del(`/pages/${page.id}/draft${claimed}`)),
         () => void saver.save(),
       );
     } catch (e) {
-      setError(e);
+      if (isDraftChanged(e)) await askWhichDraft();
+      else setError(e);
       return;
     }
     await finish();
@@ -854,6 +914,8 @@ function Form({
     setOffers([...replaced, ...offers.filter((other) => other.copy !== copy)]);
     doc.current = kept.document;
     titleRef.current = kept.title;
+    // So a publish asks before it goes over a version made since. A copy that names none asks always.
+    base.current = kept.base ?? 0;
     // What it does not say it did not know: the server then tells what it would leave out.
     if (turn.current)
       turn.current = kept.turn ?? { generation: 0, decisions: { accept: [], reject: [], withdraw: [] } };
@@ -944,8 +1006,8 @@ function Form({
   /** Stores the private draft again, or keeps it in this browser when the server does not take it. */
   const keepPrivateDraft = async (draft: Draft) => {
     try {
-      await requests.run(() =>
-        api.put(`/pages/${page.id}/draft`, {
+      const stored = await requests.run(() =>
+        api.put<Draft>(`/pages/${page.id}/draft?replaces=${privateRevision.current ?? ''}`, {
           title: draft.title,
           document: draft.document,
           base_version: draft.base_version,
@@ -954,11 +1016,14 @@ function Form({
           proposal_decisions: draft.proposal_decisions ?? undefined,
         }),
       );
+      privateRevision.current = stored.revision;
     } catch {
       setOfferDraft(false);
-      offerAgain(offerOf({ title: draft.title, document: draft.document, at: draft.updated_at }));
+      offerAgain(offerOf(backupOf(draft)));
     }
   };
+  const deletePrivateDraft = () =>
+    api.del(`/pages/${page.id}/draft${onlyThisDraft(privateRevision.current)}`);
   const usePrivateDraft = () => {
     if (!together || !privateDraft) return;
     let isDeleted = false;
@@ -967,7 +1032,7 @@ function Form({
       onStored: () => {
         isDeleted = true;
         // A draft that could not be deleted is offered again at the next visit, and nothing is lost.
-        requests.run(() => api.del(`/pages/${page.id}/draft`)).catch(setError);
+        requests.run(deletePrivateDraft).catch(setError);
       },
       onUndone: () => {
         setOfferDraft(true);
@@ -978,7 +1043,7 @@ function Form({
   };
   const dropPrivateDraft = () => {
     setOfferDraft(false);
-    void requests.run(() => api.del(`/pages/${page.id}/draft`));
+    void requests.run(deletePrivateDraft);
   };
 
   const published = page.status === 'published';
@@ -1091,8 +1156,8 @@ function Form({
       {newerDraft && (
         <NewerDraftNote
           at={newerDraft.updated_at}
-          onUse={() => void takeNewerDraft()}
-          onKeepThis={() => void keepThisDraft()}
+          onUse={takeNewerDraft}
+          onKeepThis={keepThisDraft}
         />
       )}
       {offer && (
@@ -1269,7 +1334,7 @@ function Form({
 export function EditView({ pageId }: { pageId: string }) {
   const client = useQueryClient();
   const person = usePerson();
-  // Goes up when the editor is opened again in place, with the draft another window saved.
+  // Goes up when the editor is opened again in place, with the draft saved somewhere else.
   const [visit, setVisit] = useState(0);
   // Loaded once per visit: a refetch must not replace what the user is typing.
   const q = useQuery({
@@ -1289,5 +1354,12 @@ export function EditView({ pageId }: { pageId: string }) {
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   if (q.data.board) return <BoardDrawing key={pageId} page={q.data.board} />;
-  return <EditModes key={`${pageId}.${visit}`} data={q.data.text} onReopen={() => setVisit(visit + 1)} />;
+  return (
+    <EditModes
+      key={`${pageId}.${visit}`}
+      data={q.data.text}
+      isReopened={visit > 0}
+      onReopen={() => setVisit(visit + 1)}
+    />
+  );
 }

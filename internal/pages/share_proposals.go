@@ -590,26 +590,27 @@ func (s *Service) shareOnly(ctx context.Context, tx pgx.Tx, h *sharing, w *publi
 	if _, err := tx.Exec(ctx, "DELETE FROM scheduled_publications WHERE page_id = $1 AND user_id = $2", h.pageID, h.caller.UserID); err != nil {
 		return err
 	}
-	return removeDraft(ctx, tx, w)
+	return removeDraft(ctx, tx, w.caller, w.pageID, w.Draft)
 }
 
 // endDraft ends the draft of a person who published. Proposals their publish did not share, because
 // it said nothing of them, are kept (D80): when the text published holds them all, the draft goes on
-// from it on the version just made; else the draft stays as it is, on the version it started from.
+// from it on the version just made; else the draft stays as it is, on the version it started from. So
+// does one that the text published did not start from.
 func (s *Service) endDraft(ctx context.Context, tx pgx.Tx, w *publishing, made Page) error {
 	if w.Proposals == nil {
 		stored, _, err := storedDraftDocument(ctx, tx, w.caller.UserID, w.pageID)
 		if err != nil {
 			return err
 		}
-		if !s.together() && document.HasProposals(w.working) && holdsAll(w.working, stored) {
+		if !s.together() && !w.Draft.Leave && document.HasProposals(w.working) && holdsAll(w.working, stored) {
 			return keepDraft(ctx, tx, w, made)
 		}
 		if document.HasProposals(stored) {
 			return nil
 		}
 	}
-	return removeDraft(ctx, tx, w)
+	return removeDraft(ctx, tx, w.caller, w.pageID, w.Draft)
 }
 
 // holdsAll says whether a text holds every proposal of another.

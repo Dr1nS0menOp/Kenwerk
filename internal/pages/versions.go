@@ -213,13 +213,15 @@ func (s *Service) GetDraft(ctx context.Context, c identity.Caller, id uuid.UUID,
 	return d, err
 }
 
-// DiscardDraft removes the user's draft.
-func (s *Service) DiscardDraft(ctx context.Context, c identity.Caller, id uuid.UUID) error {
+// DiscardDraft removes the user's draft, unless that holds a text the claim does not know.
+func (s *Service) DiscardDraft(ctx context.Context, c identity.Caller, id uuid.UUID, claim DraftClaim) error {
+	if err := claim.check(); err != nil {
+		return err
+	}
 	if err := s.perms.RequirePage(ctx, s.pool, c.UserID, id, permissions.ActionPageView, uuid.Nil); err != nil {
 		return err
 	}
-	_, err := s.pool.Exec(ctx, "DELETE FROM drafts WHERE page_id = $1 AND user_id = $2", id, c.UserID)
-	return err
+	return removeDraft(ctx, s.pool, c, id, claim)
 }
 
 // PublishInput is a request to publish.

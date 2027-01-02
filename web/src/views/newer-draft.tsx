@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The choice between the text of this editor and a newer draft that another window of the same person
-// saved: a person has one private draft of a page, however many windows they have open on it.
+// The choice between the text of this editor and a newer draft that the same person saved somewhere else:
+// a person has one private draft of a page, in however many windows and devices it is open.
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, type Draft } from '../api';
 import { FORMAT_LEVEL } from '../components/editor/proposals';
@@ -24,18 +25,23 @@ export function NewerDraftNote({
   onKeepThis,
 }: {
   at: string;
-  onUse: () => void;
-  onKeepThis: () => void;
+  onUse: () => Promise<void>;
+  onKeepThis: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const dates = useDates();
+  const [isChoosing, setIsChoosing] = useState(false);
+  const choose = (act: () => Promise<void>) => {
+    setIsChoosing(true);
+    void act().finally(() => setIsChoosing(false));
+  };
   return (
     <p role="status" className="note">
       {t('editor.newerDraft')} <time dateTime={at}>{dates.moment(at)}</time>{' '}
-      <button type="button" className="ghost" onClick={onUse}>
+      <button type="button" className="ghost" disabled={isChoosing} onClick={() => choose(onUse)}>
         {t('editor.newerUse')}
       </button>
-      <button type="button" className="ghost" onClick={onKeepThis}>
+      <button type="button" className="ghost" disabled={isChoosing} onClick={() => choose(onKeepThis)}>
         {t('editor.newerKeepThis')}
       </button>
     </p>

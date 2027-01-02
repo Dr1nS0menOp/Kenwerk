@@ -5489,7 +5489,7 @@ mutate "a draft shows proposals of others to someone who may no longer edit" int
 mutate "a draft brings a decided proposal into the shared draft" internal/pages/share_proposals.go \
   's.replace("return proposals.Settle(doc, c.UserID, standings), nil", "_ = standings; return doc, nil")' $app -run '^TestADraftOpenedWithTheServiceHoldsNoProposalThatWasDecidedSince$'
 mutate "a publish that says nothing of proposals drops those of the draft" internal/pages/share_proposals.go \
-  's.replace("if !s.together() \x26\x26 document.HasProposals(w.working) \x26\x26 holdsAll(w.working, stored) {", "if false {")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
+  's.replace("if !s.together() \x26\x26 !w.Draft.Leave \x26\x26 document.HasProposals(w.working) \x26\x26 holdsAll(w.working, stored) {", "if false {")' $app -run '^TestTurningThePartOffKeepsEveryProposal$'
 mutate "a draft kept after a publish names someone else" internal/pages/share_proposals.go \
   's.replace("if len(others) == 0 {\n\t\treturn n, nil", "if true {\n\t\treturn n, nil")' $app -run '^TestADraftKeptAfterAPublishHoldsNoProposalInAnothersName$'
 mutate "proposals are shared while the part is off" internal/pages/share_proposals.go \
@@ -10989,9 +10989,9 @@ mutate "a draft from before revisions can never be saved again" internal/pages/d
 mutate "a save names any number of revisions" internal/pages/draft_claim.go \
   's.replace("len(d.Replaces) \x3e maxReplaces", "len(d.Replaces) \x3c 0")' $app -run '^TestASaveNamesALimitedNumberOfRevisions$'
 mutate "a publish removes a newer draft of another window" internal/pages/draft_claim.go \
-  's.replace("revision = ANY($3)", "$3 IS NOT NULL")' $app -run '^TestAPublishDoesNotRemoveANewerDraftOfAnotherWindow$'
+  's.replace("(revision = ANY($3::uuid[])", "($3::uuid[] IS NOT NULL")' $app -run '^TestAPublishDoesNotRemoveANewerDraftOfAnotherWindow$'
 mutate "a publish goes out beside a newer draft without a word" internal/pages/draft_claim.go \
-  's.replace("if err != nil || !stays {", "if err != nil || w != nil {")' $app -run '^TestASaveThatComesDuringAPublishIsNotRemovedByIt$'
+  's.replace("if err != nil || !stays {", "if err != nil || !stays || claim.Replaces != nil {")' $app -run '^TestASaveThatComesDuringAPublishIsNotRemovedByIt$'
 mutate "a publish does not say which draft it knew" internal/httpapi/handlers_content.go \
   's.replace("if publish.Draft, err = draftClaim(r); err != nil {", "if _, err = draftClaim(r); err != nil {")' $app -run '^TestAPublishDoesNotRemoveANewerDraftOfAnotherWindow$'
 mutate "a publish with proposals writes over a newer draft" internal/pages/share_proposals.go \
@@ -11018,6 +11018,40 @@ mutate_web "an answer without a revision counts as no draft" src/views/draft-cla
   's.replace("stored.revision === undefined ? null :", "stored.revision === undefined ? [] :")' src/views/draft-claim.test.ts
 mutate_web "a text that gave way is saved again on leaving" src/views/draft-saver.ts \
   's.replace("  abandon(): void {\n    this.isChanged = false;", "  abandon(): void {")' src/views/draft-saver.test.ts
+mutate "a discard throws away a newer draft nobody saw there" internal/httpapi/handlers_content.go \
+  's.replace("c, id, claim) })", "c, id, pages.DraftClaim{Leave: claim.Leave}) })")' $app -run '^TestADiscardDoesNotRemoveANewerDraftOfAnotherWindow$'
+mutate "nobody can say that a text did not start from the draft" internal/httpapi/handlers_content.go \
+  's.replace("Leave: query.Get(\"keep_draft\") == \"true\"", "Leave: false")' $app -run '^TestAPublishThatDidNotStartFromTheDraftLeavesIt$'
+mutate "a draft without a revision goes with a publish that never saw it" internal/pages/draft_claim.go \
+  's.replace("(NOT $4 AND (", "(($4 OR true) AND (")' $app -run '^TestADraftFromBeforeRevisionsStaysBesideAPublishThatDidNotStartFromIt$'
+mutate "a draft that a publish leaves alone is a conflict" internal/pages/draft_claim.go \
+  's.replace("err != nil || claim.Leave || ", "err != nil || ")' $app -run '^TestAPublishThatDidNotStartFromTheDraftLeavesIt$'
+mutate "a publish with proposals takes the place of a draft it leaves alone" internal/pages/share_proposals.go \
+  's.replace(" \x26\x26 !w.Draft.Leave", "")' $app -run '^TestAPublishWithProposalsThatDidNotStartFromTheDraftLeavesIt$'
+mutate "a rule that adds a task throws away a draft" internal/automation/actions.go \
+  's.replace("pages.DraftClaim{Leave: true}", "pages.DraftClaim{}")' $app -run '^TestARuleThatAddsATaskLeavesTheDraftOfItsAccount$'
+mutate "a planned publish of the shared draft throws away a private one" internal/pages/schedule.go \
+  's.replace("Leave: p.CurrentVersion \x3e 0", "Leave: false")' $app -run '^TestAPlannedPublishOfTheSharedDraftLeavesAPrivateOne$'
+mutate "the draft a shared one was filled from stays after its first planned publish" internal/pages/schedule.go \
+  's.replace("Leave: p.CurrentVersion \x3e 0", "Leave: true")' $app -run '^TestTheFirstPlannedPublishOfASharedDraftEndsTheDraftItWasFilledFrom$'
+mutate "an assistant that writes a page throws away a draft" internal/mcp/catalogue_pages.go \
+  's.replace("url.Values{\"keep_draft\": {\"true\"}}", "url.Values{}")' ./internal/mcp -run '^TestCreatePageWithoutAKindStillMakesAPageFromMarkdownAndPublishesIt$'
+mutate_web "an editor asks about a draft it sent itself" src/views/draft-claim.ts \
+  's.replace(" \x26\x26 !claim.isOwn(stored)", "")' src/views/draft-claim.test.ts
+mutate_web "an editor asks about a draft with the same text" src/views/draft-claim.ts \
+  's.replace(" \x26\x26 !inTheWay.isSame(stored)", "")' src/views/draft-claim.test.ts
+mutate_web "a refused save is not sent again once the other draft is gone" src/views/draft-claim.ts \
+  's.replace("if (stored \x26\x26 ", "if (!stored || ")' src/views/draft-claim.test.ts
+mutate_web "deleting one draft asks about another" src/views/draft-claim.ts \
+  's.replace("?keep_draft=true\x26replaces=", "?replaces=")' src/views/draft-claim.test.ts
+mutate_web "a kept draft forgets the version it was made on" src/views/edit.tsx \
+  's.replace("    base: draft.base_version,\n", "")' src/views/organise.test.ts
+mutate_web "a kept draft forgets what it knew of the proposals" src/views/edit.tsx \
+  's.replace("    turn: turnOf(draft),\n", "")' src/views/organise.test.ts
+mutate_web "a kept copy is read without its version" src/views/edit.tsx \
+  's.replace("      ...(typeof value.base === \"number\" ? { base: value.base } : {}),\n".replace(chr(34), chr(39)), "")' src/views/organise.test.ts
+mutate_web "the other draft is offered as a text that was not saved" src/views/edit.tsx \
+  's.replace("      ...(value.isOtherDraft ? { isOtherDraft: true } : {}),\n", "")' src/views/organise.test.ts
 
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations

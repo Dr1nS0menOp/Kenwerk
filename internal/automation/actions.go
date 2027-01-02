@@ -327,7 +327,9 @@ func (s *Service) assignTask(ctx context.Context, r *run, a Action, page uuid.UU
 	if err != nil {
 		return "", err
 	}
-	_, err = s.Pages.Publish(ctx, r.caller, page, pages.PublishInput{Title: d.Title, Document: raw, BaseVersion: d.CurrentVersion, Summary: "Task from a rule"})
+	// The text is the published one, so a draft the account has of this page is not in it.
+	_, err = s.Pages.Publish(ctx, r.caller, page, pages.PublishInput{Title: d.Title, Document: raw, BaseVersion: d.CurrentVersion, Summary: "Task from a rule",
+		Draft: pages.DraftClaim{Leave: true}})
 	return "", err
 }
 

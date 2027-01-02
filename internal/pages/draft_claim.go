@@ -11,11 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
+	"github.com/kenwerk/kenwerk/internal/db"
 	"github.com/kenwerk/kenwerk/internal/identity"
 )
 
-// maxReplaces is how many revisions a save may name: an editor adds one only for a lost answer.
-const maxReplaces = 100
+// maxReplaces is how many revisions a request may name: an editor adds one only for a lost answer.
+// That many fit the address of a request that waits for approval (pending.MaxQuery).
+const maxReplaces = 50
 
 const codeDraftChanged = "draft_changed"
 
@@ -27,6 +29,9 @@ type DraftClaim struct {
 	// Replaces holds the revisions the caller opened or sent. Empty says that it knew of no draft with
 	// one; nil says nothing, and then the draft is replaced unasked, as it is for a script.
 	Replaces []uuid.UUID
+	// Leave is for a text that did not start from the private draft: a draft that Replaces does not name
+	// stays as it is, and that is no conflict.
+	Leave bool
 }
 
 // claimOf is the claim of someone who read a draft; nil is one from before revisions, or none.
@@ -46,7 +51,7 @@ func (d DraftClaim) check() error {
 }
 
 func errDraftChanged() error {
-	return apperr.Conflict(codeDraftChanged, "Another window saved a newer draft of this page.")
+	return apperr.Conflict(codeDraftChanged, "You saved a newer draft of this page somewhere else.")
 }
 
 // storeDraft writes a draft and fills in what the database decides. It compares the claim while it
@@ -72,16 +77,16 @@ func (s *Service) storeDraft(ctx context.Context, c identity.Caller, d *Draft, i
 	return err
 }
 
-// removeDraft takes away the draft of a person whose text was published or shared, unless it holds
-// a text their editor did not know of: that one is in neither.
-func removeDraft(ctx context.Context, tx pgx.Tx, w *publishing) error {
-	removed, err := tx.Exec(ctx, `DELETE FROM drafts WHERE page_id = $1 AND user_id = $2
-		AND ($3::uuid[] IS NULL OR revision IS NULL OR revision = ANY($3))`, w.pageID, w.caller.UserID, w.Draft.Replaces)
-	if err != nil || removed.RowsAffected() > 0 {
+// removeDraft takes away the draft of a person whose text was published, shared or thrown away, unless
+// it holds a text the claim does not know: that one is in neither.
+func removeDraft(ctx context.Context, q db.Querier, c identity.Caller, pageID uuid.UUID, claim DraftClaim) error {
+	removed, err := q.Exec(ctx, `DELETE FROM drafts WHERE page_id = $1 AND user_id = $2
+		AND (revision = ANY($3::uuid[]) OR (NOT $4 AND ($3::uuid[] IS NULL OR revision IS NULL)))`, pageID, c.UserID, claim.Replaces, claim.Leave)
+	if err != nil || claim.Leave || removed.RowsAffected() > 0 {
 		return err
 	}
 	var stays bool
-	err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM drafts WHERE page_id = $1 AND user_id = $2)", w.pageID, w.caller.UserID).Scan(&stays)
+	err = q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM drafts WHERE page_id = $1 AND user_id = $2)", pageID, c.UserID).Scan(&stays)
 	if err != nil || !stays {
 		return err
 	}
