@@ -59,7 +59,7 @@ async function fill(page: Page, personId: string): Promise<Made> {
   await post(page, `/pages/${below.id}/labels`, { label: LONG.toLowerCase() });
   const expires_at = new Date(Date.now() + 86_400_000).toISOString();
   await post(page, '/me/tokens', { name: LONG, scopes: ['content:read'], expires_at });
-  await post(page, '/admin/invitations', { email: `${unique(LONG.toLowerCase())}@example.com` });
+  await post(page, '/admin/invitations', { email: `${unique(LONG.toLowerCase())}@example.com`, type: 'member' });
   await post(page, '/admin/webhooks', {
     address: `https://example.com/${LONG}${LONG}`,
     events: ['page.published'],
