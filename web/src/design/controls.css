@@ -433,8 +433,9 @@ fieldset.matrix label {
   inset-block-start: calc(100% + var(--space-1));
   z-index: var(--layer-menu);
   min-inline-size: var(--size-menu);
-  /* An entry stays on one line: a list with a longer one than the screen holds scrolls by itself. */
-  max-inline-size: calc(100vw - var(--space-6));
+  /* An entry stays on one line: a list with a longer one than the screen holds scrolls by itself. The
+     room left over is more than a scrollbar takes of the width. */
+  max-inline-size: calc(100vw - var(--space-8));
   max-block-size: calc(100vh - 8rem);
   padding: var(--space-1-5);
   overflow-y: auto;

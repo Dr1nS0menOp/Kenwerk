@@ -132,7 +132,7 @@ function screens(made: Made): string[] {
   ];
 }
 
-/** Sets the banner and the instance's name, which stand on every screen, and gives what was there. */
+/** Sets the banner, which stands on every screen, and gives what was there. */
 async function banner(page: Page, text: string) {
   const look = await page.request.get('/api/v1/admin/settings/look');
   expect(look.ok(), await look.text()).toBeTruthy();
