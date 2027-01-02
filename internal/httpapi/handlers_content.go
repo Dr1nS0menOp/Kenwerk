@@ -594,6 +594,10 @@ func (s *Server) handlePageDelete(w http.ResponseWriter, r *http.Request) {
 func draftClaim(r *http.Request) (pages.DraftClaim, error) {
 	query := r.URL.Query()
 	claim := pages.DraftClaim{Leave: query.Get("keep_draft") == "true"}
+	if query.Has("keep_draft") && !claim.Leave && query.Get("keep_draft") != "false" {
+		// Read as false, a slip in the value would remove the draft it is there to keep.
+		return claim, apperr.Invalid("keep_draft is true or false.")
+	}
 	if query.Has("revision") {
 		revision, err := uuid.Parse(query.Get("revision"))
 		if err != nil {

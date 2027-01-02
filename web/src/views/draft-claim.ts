@@ -52,10 +52,10 @@ export class DraftClaim {
 
 /**
  * The end of the address of a request that is about this one draft: another one that is there stays, and
- * that is no conflict. A draft without a revision cannot be told from another, so nothing is said of it.
+ * that is no conflict. Naming none is about the draft without a revision, from before they existed.
  */
 export function onlyThisDraft(revision: string | null | undefined): string {
-  return revision ? `?keep_draft=true&replaces=${revision}` : '';
+  return `?keep_draft=true&replaces=${revision ?? ''}`;
 }
 
 /** Whether this person saved a draft somewhere else that the editor does not know of. */

@@ -273,7 +273,8 @@ function PageRoute({ id, screen }: { id: string; screen: PageScreen | null }) {
     case 'edit':
       return (
         <SpaceShell pageId={id} screen={screen} focus>
-          <EditView pageId={id} />
+          {/* Another page starts afresh: what was chosen in the editor of this one is no part of it. */}
+          <EditView key={id} pageId={id} />
         </SpaceShell>
       );
     case 'insights':

@@ -248,8 +248,8 @@ func sharedText(p Page, shared collab.SharedDraft) (scheduledText, error) {
 		title = p.Title
 	}
 	return scheduledText{title: title, doc: shared.Document, base: shared.Base, shared: true, snapshot: shared.Snapshot,
-		// Of a page nobody published yet, the private draft is what the shared one was filled from.
-		draft: DraftClaim{Leave: p.CurrentVersion > 0}}, nil
+		// Nobody can tell here whether the shared draft holds the private one. Offered once more it loses nothing.
+		draft: DraftClaim{Leave: true}}, nil
 }
 
 func (s *Service) publishDue(ctx context.Context, due duePublication) error {

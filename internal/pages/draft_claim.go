@@ -30,7 +30,7 @@ type DraftClaim struct {
 	// one; nil says nothing, and then the draft is replaced unasked, as it is for a script.
 	Replaces []uuid.UUID
 	// Leave is for a text that did not start from the private draft: a draft that Replaces does not name
-	// stays as it is, and that is no conflict.
+	// stays as it is, and that is no conflict. An empty Replaces then names the draft without a revision.
 	Leave bool
 }
 
@@ -81,7 +81,8 @@ func (s *Service) storeDraft(ctx context.Context, c identity.Caller, d *Draft, i
 // it holds a text the claim does not know: that one is in neither.
 func removeDraft(ctx context.Context, q db.Querier, c identity.Caller, pageID uuid.UUID, claim DraftClaim) error {
 	removed, err := q.Exec(ctx, `DELETE FROM drafts WHERE page_id = $1 AND user_id = $2
-		AND (revision = ANY($3::uuid[]) OR (NOT $4 AND ($3::uuid[] IS NULL OR revision IS NULL)))`, pageID, c.UserID, claim.Replaces, claim.Leave)
+		AND (revision = ANY($3::uuid[]) OR (NOT $4 AND $3::uuid[] IS NULL)
+			OR (revision IS NULL AND (NOT $4 OR cardinality($3::uuid[]) = 0)))`, pageID, c.UserID, claim.Replaces, claim.Leave)
 	if err != nil || claim.Leave || removed.RowsAffected() > 0 {
 		return err
 	}

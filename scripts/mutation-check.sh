@@ -11023,7 +11023,7 @@ mutate "a discard throws away a newer draft nobody saw there" internal/httpapi/h
 mutate "nobody can say that a text did not start from the draft" internal/httpapi/handlers_content.go \
   's.replace("Leave: query.Get(\"keep_draft\") == \"true\"", "Leave: false")' $app -run '^TestAPublishThatDidNotStartFromTheDraftLeavesIt$'
 mutate "a draft without a revision goes with a publish that never saw it" internal/pages/draft_claim.go \
-  's.replace("(NOT $4 AND (", "(($4 OR true) AND (")' $app -run '^TestADraftFromBeforeRevisionsStaysBesideAPublishThatDidNotStartFromIt$'
+  's.replace("(NOT $4 OR cardinality($3::uuid[]) = 0)", "true")' $app -run '^TestADraftFromBeforeRevisionsStaysBesideAPublishThatDidNotStartFromIt$'
 mutate "a draft that a publish leaves alone is a conflict" internal/pages/draft_claim.go \
   's.replace("err != nil || claim.Leave || ", "err != nil || ")' $app -run '^TestAPublishThatDidNotStartFromTheDraftLeavesIt$'
 mutate "a publish with proposals takes the place of a draft it leaves alone" internal/pages/share_proposals.go \
@@ -11031,9 +11031,13 @@ mutate "a publish with proposals takes the place of a draft it leaves alone" int
 mutate "a rule that adds a task throws away a draft" internal/automation/actions.go \
   's.replace("pages.DraftClaim{Leave: true}", "pages.DraftClaim{}")' $app -run '^TestARuleThatAddsATaskLeavesTheDraftOfItsAccount$'
 mutate "a planned publish of the shared draft throws away a private one" internal/pages/schedule.go \
-  's.replace("Leave: p.CurrentVersion \x3e 0", "Leave: false")' $app -run '^TestAPlannedPublishOfTheSharedDraftLeavesAPrivateOne$'
-mutate "the draft a shared one was filled from stays after its first planned publish" internal/pages/schedule.go \
-  's.replace("Leave: p.CurrentVersion \x3e 0", "Leave: true")' $app -run '^TestTheFirstPlannedPublishOfASharedDraftEndsTheDraftItWasFilledFrom$'
+  's.replace("Leave: true", "Leave: false")' $app -run '^TestAPlannedPublishOfTheSharedDraftLeavesAPrivateOne$'
+mutate "the first planned publish of a shared draft throws away a private one" internal/pages/schedule.go \
+  's.replace("Leave: true", "Leave: p.CurrentVersion \x3e 0")' $app -run '^TestTheFirstPlannedPublishOfASharedDraftLeavesAPrivateOne$'
+mutate "nobody can name the draft without a revision" internal/pages/draft_claim.go \
+  's.replace(" OR cardinality($3::uuid[]) = 0", "")' $app -run '^TestARequestAboutADraftWithoutARevisionLeavesANewerOne$'
+mutate "a slip in keep_draft removes the draft" internal/httpapi/handlers_content.go \
+  's.replace("query.Has(\"keep_draft\")", "false")' $app -run '^TestAKeepDraftThatIsNeitherTrueNorFalseRemovesNothing$'
 mutate "an assistant that writes a page throws away a draft" internal/mcp/catalogue_pages.go \
   's.replace("url.Values{\"keep_draft\": {\"true\"}}", "url.Values{}")' ./internal/mcp -run '^TestCreatePageWithoutAKindStillMakesAPageFromMarkdownAndPublishesIt$'
 mutate_web "an editor asks about a draft it sent itself" src/views/draft-claim.ts \
@@ -11044,6 +11048,10 @@ mutate_web "a refused save is not sent again once the other draft is gone" src/v
   's.replace("if (stored \x26\x26 ", "if (!stored || ")' src/views/draft-claim.test.ts
 mutate_web "deleting one draft asks about another" src/views/draft-claim.ts \
   's.replace("?keep_draft=true\x26replaces=", "?replaces=")' src/views/draft-claim.test.ts
+mutate_web "a request about a draft without a revision names no draft" src/views/draft-claim.ts \
+  's.replace("replaces=${revision ?? \x27\x27}", "replaces=${revision}")' src/views/draft-claim.test.ts
+mutate_web "equal words in the order of the database count as other words" src/kept-copy.ts \
+  's.replace("[title, document], inOneOrder", "[title, document]")' src/kept-copy.test.ts
 mutate_web "a kept draft forgets the version it was made on" src/views/edit.tsx \
   's.replace("    base: draft.base_version,\n", "")' src/views/organise.test.ts
 mutate_web "a kept draft forgets what it knew of the proposals" src/views/edit.tsx \
