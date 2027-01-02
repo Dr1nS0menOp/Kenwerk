@@ -159,3 +159,21 @@ test('the form of the AI model shows what to enter, also on a narrow screen', as
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('the code of the second step of the login has a field of its own, with the focus', async ({ page }) => {
+  await page.context().clearCookies();
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({ json: { mfa_required: true, mfa_token: 'invented', mfa_methods: ['code'] } }),
+  );
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('reader@example.com');
+  await page.getByLabel('Password').fill('invented password');
+  const email = await page.getByLabel('Email').elementHandle();
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  const code = page.getByLabel(/authenticator app/);
+  await expect(code).toBeFocused();
+  // A browser extension that took hold of the e-mail field must not find it again as this one.
+  expect(await email?.evaluate((element) => element.isConnected)).toBe(false);
+  await expect(code).toHaveAttribute('name', 'totp');
+  await expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+});
