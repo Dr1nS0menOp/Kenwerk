@@ -436,6 +436,8 @@ func (r *reader) worthFollowing(fn *types.Func, f *frame, at ast.Node) *ast.Func
 type members struct {
 	keys  map[string][]value
 	items []value
+	// unread is the first name of a member that is not constant.
+	unread ast.Expr
 }
 
 func (c *code) setMembers(v value) members {
@@ -452,7 +454,7 @@ func (c *code) setMembers(v value) members {
 		}
 		switch left := at.Lhs[0].(type) {
 		case *ast.IndexExpr:
-			c.keyed(obj, left, value{at.Rhs[0], v.in}, out.keys)
+			c.keyed(obj, left, value{at.Rhs[0], v.in}, &out)
 		case *ast.Ident:
 			out.items = append(out.items, c.appended(obj, left, value{at.Rhs[0], v.in})...)
 		}
@@ -462,13 +464,18 @@ func (c *code) setMembers(v value) members {
 }
 
 // keyed keeps what x[key] = member puts in the map obj.
-func (c *code) keyed(obj types.Object, left *ast.IndexExpr, member value, keys map[string][]value) {
+func (c *code) keyed(obj types.Object, left *ast.IndexExpr, member value, put *members) {
 	held, ok := left.X.(*ast.Ident)
 	if !ok || c.info.Uses[held] != obj {
 		return
 	}
-	if key, ok := c.text(value{left.Index, member.in}); ok {
-		keys[key] = append(keys[key], member)
+	names, ok := c.texts(value{left.Index, member.in})
+	if !ok {
+		put.unread = left.Index
+		return
+	}
+	for _, name := range names {
+		put.keys[name] = append(put.keys[name], member)
 	}
 }
 

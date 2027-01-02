@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/kenwerk/kenwerk/internal/httpapi"
 )
 
 // Every request that env.do answers with success is held against docs/api/openapi.json: the names
@@ -58,13 +60,10 @@ func (e *env) holdToDescription(req *http.Request, resp *http.Response, body str
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		return
 	}
-	mux := http.NewServeMux()
-	for _, r := range e.app.Routes() {
-		if strings.Contains(r.Pattern, " ") {
-			mux.Handle(r.Pattern, http.NotFoundHandler())
-		}
+	if e.routes == nil {
+		e.routes = routeMux(e.app.Routes())
 	}
-	_, pattern := mux.Handler(req)
+	_, pattern := e.routes.Handler(req)
 	method, path, found := strings.Cut(pattern, " ")
 	if !found {
 		return // the static web app
@@ -80,6 +79,17 @@ func (e *env) holdToDescription(req *http.Request, resp *http.Response, body str
 	for _, missing := range d.missing(op, req.URL.Query(), resp, body) {
 		e.t.Errorf("UNDESCRIBED %s %s", pattern, missing)
 	}
+}
+
+// routeMux tells which route a request belongs to.
+func routeMux(routes []httpapi.Route) *http.ServeMux {
+	mux := http.NewServeMux()
+	for _, r := range routes {
+		if strings.Contains(r.Pattern, " ") {
+			mux.Handle(r.Pattern, http.NotFoundHandler())
+		}
+	}
+	return mux
 }
 
 // missing names what the request sent, and the answer holds, that op does not say.

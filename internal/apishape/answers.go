@@ -72,7 +72,7 @@ func (r *reader) bare(status value) {
 // makes say nothing of its own answer.
 func (r *reader) contentType(call *ast.CallExpr, in *frame) {
 	header, ok := r.c.text(value{call.Args[0], in})
-	if !ok || header != "Content-Type" || r.ofRequest(call, in) {
+	if !ok || header != "Content-Type" || !r.setsAnswerHeader(call, in) {
 		return
 	}
 	kinds, ok := r.c.texts(value{call.Args[1], in})
@@ -86,17 +86,28 @@ func (r *reader) contentType(call *ast.CallExpr, in *frame) {
 	}
 }
 
-// ofRequest reports whether the headers a call writes to are those of a request.
-func (r *reader) ofRequest(call *ast.CallExpr, in *frame) bool {
+// setsAnswerHeader reports whether the headers a call writes to are those of the answer. Those of
+// a request say nothing of it, and headers of an unknown origin are a gap.
+func (r *reader) setsAnswerHeader(call *ast.CallExpr, in *frame) bool {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
 	headers := r.c.resolve(value{sel.X, in})
-	field, ok := headers.expr.(*ast.SelectorExpr)
-	return ok && isNamed(r.c.typeOf(value{field.X, headers.in}), "net/http", "Request")
+	switch at := headers.expr.(type) {
+	case *ast.SelectorExpr:
+		if isNamed(r.c.typeOf(value{at.X, headers.in}), "net/http", "Request") {
+			return false
+		}
+	case *ast.CallExpr:
+		if method, ok := ast.Unparen(at.Fun).(*ast.SelectorExpr); ok &&
+			isNamed(r.c.typeOf(value{method.X, headers.in}), "net/http", "ResponseWriter") {
+			return true
+		}
+	}
+	r.gap(GapAnswer, call, "a Content-Type of headers whose origin is not known")
+	return false
 }
-
 func (r *reader) media(kind string) {
 	r.answered(done)
 	if r.route.Media == nil {

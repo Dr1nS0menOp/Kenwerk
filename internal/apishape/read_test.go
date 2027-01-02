@@ -5,6 +5,7 @@ package apishape_test
 import (
 	"encoding/json"
 	"strings"
+	"slices"
 	"testing"
 
 	"github.com/kenwerk/kenwerk/internal/apishape"
@@ -149,6 +150,23 @@ func TestNoFormIsDescribedWithLessThanItHolds(t *testing.T) {
 			t.Errorf("%s is not described", route)
 		} else if got := asJSON(t, d.Routes[route]); got != want {
 			t.Errorf("%s:\n got %s\nwant %s", route, got, want)
+		}
+	}
+}
+
+// A form whose answer or parameters cannot be told is a gap, which the description refuses.
+func TestAFormThatCannotBeReadIsAGap(t *testing.T) {
+	d, err := apishape.Read(".", "./testdata/sample", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for route, want := range map[string]string{
+		"GET /api/things/{id}/keys":     apishape.GapAnswer,
+		"GET /api/things/{id}/function": apishape.GapQuery,
+		"GET /api/things/{id}/headers":  apishape.GapAnswer,
+	} {
+		if d.Routes[route] == nil || !slices.Equal(d.Routes[route].Gaps, []string{want}) {
+			t.Errorf("%s: want the gap %s, got %+v", route, want, d.Routes[route])
 		}
 	}
 }

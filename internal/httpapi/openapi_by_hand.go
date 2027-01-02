@@ -29,6 +29,7 @@ func shapesByHand() map[string]routeShape {
 		// The app's request, as RFC 6749 and RFC 7636 write it, is handed to another package whole.
 		"GET /api/v1/oauth/consent": {Query: textParameters("client_id", "redirect_uri", "response_type", "scope", "state",
 			"code_challenge", "code_challenge_method", "resource", "prompt", "response_mode")},
+		// The web app opens the socket with page, level and person; the handler shows the first two.
 		"GET /collab":              {Answers: map[string]map[string]any{"101": nil}, Query: []queryShape{{personParameter, textOf("uuid")}}},
 		"POST " + aiWritePath:      answerOf("200", "text/event-stream"),
 		"GET " + mcpPath:           {Failure: "Not used: send each message with POST."},

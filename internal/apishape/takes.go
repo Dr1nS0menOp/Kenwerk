@@ -42,23 +42,35 @@ func (r *reader) handedOn(call *ast.CallExpr, in *frame) {
 		if r.isBody(value{arg, in}) {
 			r.reads(calleeName(call), arg)
 		}
-		r.hidesNames(fn, value{arg, in})
+		r.hidesNames(call, fn, value{arg, in})
 	}
 }
 
-// hidesNames notes an argument by which code outside the package reads parameters.
-func (r *reader) hidesNames(fn *types.Func, arg value) {
+// hidesNames notes an argument by which code that is not followed reads parameters.
+func (r *reader) hidesNames(call *ast.CallExpr, fn *types.Func, arg value) {
 	if sel, ok := ast.Unparen(arg.expr).(*ast.SelectorExpr); ok && sel.Sel.Name == "RawQuery" {
 		r.gap(GapQuery, arg.expr, "the raw query is handed on")
 		return
 	}
-	if fn == nil || fn.Pkg() == r.c.pkg || slices.Contains(requestTakers, fn.FullName()) {
-		return
-	}
 	t := r.c.typeOf(arg)
-	if isNamed(t, "net/url", "Values") || isNamed(t, "net/http", "Request") {
-		r.gap(GapQuery, arg.expr, "handed to "+fn.FullName())
+	values := isNamed(t, "net/url", "Values")
+	if (values || isNamed(t, "net/http", "Request")) && r.unfollowed(call, fn, values) {
+		r.gap(GapQuery, arg.expr, "handed to "+calleeName(call))
 	}
+}
+
+// unfollowed reports whether a call goes to code whose reading of parameters is not seen. A
+// request handed to a function value is not one: such a value is a handler, which is followed
+// where it is named.
+func (r *reader) unfollowed(call *ast.CallExpr, fn *types.Func, values bool) bool {
+	if fn == nil {
+		_, literal := ast.Unparen(call.Fun).(*ast.FuncLit)
+		return values && !literal && r.c.info.Types[call.Fun].IsValue()
+	}
+	if fn.Pkg() == r.c.pkg {
+		return r.c.funcs[fn.Origin()] == nil
+	}
+	return !slices.Contains(requestTakers, fn.FullName())
 }
 
 // calleeName is the last name of what is called, also when it is a field that holds a function.

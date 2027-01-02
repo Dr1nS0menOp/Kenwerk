@@ -10993,49 +10993,49 @@ mutate "a member of the state of the system that is not described is seen" inter
 mutate "a type named by hand for what a handler shows is refused" internal/apishape/named.go \
   's.replace("ok \x26\x26 !saysNothing(had) \x26\x26 ", "ok \x26\x26 had == nil \x26\x26 ")' ./internal/apishape -run '^TestATypeIsNamedWhereTheHandlerDoesNotShowIt$'
 mutate "a field of a type goes before one of a type embedded in it" internal/apishape/schema.go \
-  's.replace("; !taken {", "; !taken || true {")' ./internal/apishape -run '^(TestATypeIsDescribedAsItIsWritten|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("; !taken {", "; !taken || true {")' ./internal/apishape -run '^(TestATypeIsDescribedAsItIsWritten|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "an answer of describe_api stops at its limit" internal/mcp/describe_shapes.go \
   's.replace("if size+len(shown) \x3e limit {", "if size \x3c 0 \x26\x26 len(shown) \x3e limit {")' ./internal/mcp -run '^TestWhatDoesNotFitIsNamedAndNotCut$'
 mutate "a parameter with an unreadable name is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, key.expr, \x22a parameter whose name is not constant\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapQuery, key.expr, \x22a parameter whose name is not constant\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "values of an unknown origin are a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, values.expr, \x22values of which the origin is not known\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapQuery, values.expr, \x22values of which the origin is not known\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a loop over every parameter is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, at, \x22a loop over every parameter\x22)", "_ = at")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapQuery, at, \x22a loop over every parameter\x22)", "_ = at")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a raw query that is handed on is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, arg.expr, \x22the raw query is handed on\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapQuery, arg.expr, \x22the raw query is handed on\x22)", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a query handed to another package is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, arg.expr, \x22handed to \x22+fn.FullName())", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapQuery, arg.expr, \x22handed to \x22+fn.FullName())", "_ = r")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a value of the form or the query is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapQuery, call, \x22a value of the form or the query\x22)", "_ = call")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapQuery, call, \x22a value of the form or the query\x22)", "_ = call")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a body handed to an unknown reader is a gap" internal/apishape/takes.go \
-  's.replace("r.gap(GapBody, at, \x22the body is handed to \x22+name)", "_ = at")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapBody, at, \x22the body is handed to \x22+name)", "_ = at")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a status that is not constant is a gap" internal/apishape/answers.go \
-  's.replace("r.gap(GapAnswer, v.expr, \x22a status that is not constant\x22)", "_ = v")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapAnswer, v.expr, \x22a status that is not constant\x22)", "_ = v")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "calls too deep to follow are gaps" internal/apishape/follow.go \
-  's.replace("r.gap(part, at, \x22the calls go deeper than they are followed\x22)", "_ = part")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(part, at, \x22the calls go deeper than they are followed\x22)", "_ = part")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "members added to a map of unknown origin are a gap" internal/apishape/values.go \
-  's.replace("r.gap(GapAnswer, v.expr, \x22members are added to a map of which the origin is not known\x22)", "_ = v")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.gap(GapAnswer, v.expr, \x22members are added to a map of which the origin is not known\x22)", "_ = v")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a local function is read where it is called" internal/apishape/follow.go \
-  's.replace("r.follow(literal.Body, r.c.enterLocal(call, literal, f))", "_ = literal")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.follow(literal.Body, r.c.enterLocal(call, literal, f))", "_ = literal")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a loop over written names gives the names" internal/apishape/constants.go \
-  's.replace("set, ok := c.rangedOver(obj, in)", "set, ok := []ast.Expr(nil), false")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("set, ok := c.rangedOver(obj, in)", "set, ok := []ast.Expr(nil), false")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a form value is not a query parameter" internal/apishape/takes.go \
-  's.replace("return formValues", "return queryValues")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("return formValues", "return queryValues")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a parameter read as a count is a whole number" internal/apishape/takes.go \
-  's.replace("\x22parseCount\x22:          ", "\x22notParseCount\x22: ")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("\x22parseCount\x22:          ", "\x22notParseCount\x22: ")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a body handed on through a wrapper is still the body" internal/apishape/takes.go \
-  's.replace("return fn != nil \x26\x26 slices.Contains(wrappers, fn.FullName()) \x26\x26", "return fn != nil \x26\x26 false \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("return fn != nil \x26\x26 slices.Contains(wrappers, fn.FullName()) \x26\x26", "return fn != nil \x26\x26 false \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a header of a request says nothing of the answer" internal/apishape/answers.go \
-  's.replace(" || r.ofRequest(call, in)", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace(" || !r.setsAnswerHeader(call, in)", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a computed kind of answer is any kind" internal/apishape/answers.go \
-  's.replace("kinds = []string{anyMedia}", "return")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("kinds = []string{anyMedia}", "return")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a served file can be of any kind" internal/apishape/routes.go \
-  's.replace("r.sniffed \x26\x26", "false \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("r.sniffed \x26\x26", "false \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a map from a call with several results is followed" internal/apishape/values.go \
-  's.replace("return r.ofReturned(call, result, made.in, depth)", "if result \x3e 0 {\n\t\treturn nil, false, nil\n\t}\n\treturn r.ofReturned(call, result, made.in, depth)")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("return r.ofReturned(call, result, made.in, depth)", "if result \x3e 0 {\n\t\treturn nil, false, nil\n\t}\n\treturn r.ofReturned(call, result, made.in, depth)")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "an any declared empty can be null" internal/apishape/values.go \
-  's.replace("out := Schema{\x22type\x22: \x22null\x22}", "var out Schema")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers)$'
+  's.replace("out := Schema{\x22type\x22: \x22null\x22}", "var out Schema")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a route with a gap is refused" internal/httpapi/openapi.go \
   's.replace("len(shape.Gaps) \x3e 0 {", "len(shape.Gaps) \x3c 0 {")' ./internal/httpapi -run '^(TestAPartThatCannotBeReadIsFilledByHandOrRefused|TestNoRouteLeavesOpenWhatItTakesOrAnswers)$'
 mutate "an entry by hand closes only the gaps it fills" internal/httpapi/openapi_shapes.go \
@@ -11050,6 +11050,12 @@ mutate "call_api does not answer with the whole description" internal/mcp/catalo
   's.replace("method == http.MethodGet \x26\x26 p == descriptionPath {", "method == \x22-\x22 \x26\x26 p == descriptionPath {")' ./internal/mcp -run '^TestCallAPISendsAModelToDescribeAPIForTheDescription$'
 mutate "the description is parsed once" internal/mcp/describe_shapes.go \
   's.replace("if p.raw != nil \x26\x26 bytes.Equal(p.raw, raw) {", "if p.raw == nil \x26\x26 bytes.Equal(p.raw, raw) {")' ./internal/mcp -run '^TestTheDescriptionIsParsedOnceUntilItChanges$'
+mutate "a member whose name is not constant is a gap" internal/apishape/values.go \
+  's.replace("r.gap(GapAnswer, put.unread, \x22a member whose name is not constant\x22)", "_ = put")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+mutate "a query handed to a function value is a gap" internal/apishape/takes.go \
+  's.replace("return values \x26\x26 !literal \x26\x26", "return !values \x26\x26 !literal \x26\x26")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+mutate "a Content-Type of unknown headers is a gap" internal/apishape/answers.go \
+  's.replace("r.gap(GapAnswer, call, \x22a Content-Type of headers whose origin is not known\x22)", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

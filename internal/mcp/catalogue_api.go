@@ -27,7 +27,7 @@ const maxCallBody = 6 << 20
 // describeAPI lists the routes the connection may reach. It reads the description the server
 // makes from its own route table, so it is never behind the server it talks to.
 var describeAPI = toolSpec{name: "describe_api",
-	description: "List the routes of the Kenwerk API this connection may reach with call_api, with the scope and rule of each. Without a tag it lists the tags and how many routes each has; with a tag, the routes of that tag with the names of what each takes; with a path, all that the routes at that path take and answer.",
+	description: "List the routes of the Kenwerk API this connection may reach with call_api, with the scope and rule of each. Without a tag it lists the tags and how many routes each has; with a tag, the routes of that tag with the names of what each takes; with a path, all that the routes at that path take and answer. Give a tag or a path, not both; a tag that has no route is refused.",
 	routes:      []string{"GET " + descriptionPath}, run: runDescribe, plain: true,
 	args: []arg{
 		{name: "tag", kind: argText, place: inTool, about: "The first part of the path after /api/v1/, such as pages or spaces."},
@@ -71,17 +71,25 @@ func cleanAPIPath(p string) error {
 	return nil
 }
 
+var errWholeDescription = errors.New("the description of the whole API is too large to answer with: call describe_api, with a tag or a path")
+
+// callablePath refuses a path that is not one plain route address, and the one whose answer is too
+// large for a model.
+func callablePath(method, p string) error {
+	if method == http.MethodGet && p == descriptionPath {
+		return errWholeDescription
+	}
+	return cleanAPIPath(p)
+}
+
 // callRequest checks one call of call_api and builds its request.
 func callRequest(a args, methods []string) (Request, error) {
 	method, p := strings.ToUpper(a.text("method")), a.text("path")
 	if !slices.Contains(methods, method) {
 		return Request{}, fmt.Errorf("the method must be one of %s", strings.Join(methods, ", "))
 	}
-	if err := cleanAPIPath(p); err != nil {
+	if err := callablePath(method, p); err != nil {
 		return Request{}, err
-	}
-	if method == http.MethodGet && p == descriptionPath {
-		return Request{}, errors.New("the description of the whole API is too large to answer with: call describe_api, with a tag or a path")
 	}
 	if reach := Classify(method, p); reach.Class != ClassCallAPI {
 		return Request{}, errors.New(reach.Reason)

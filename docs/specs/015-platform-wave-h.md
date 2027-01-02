@@ -402,7 +402,7 @@ Migration 0012, expand only:
 | A rule with a powerful account does damage | Test run, the audit trail, and it can only do what the account may do |
 | Our outward client misses a trick | The allow-list starts empty, and each OWASP case is a test |
 | Polling for presence costs requests | Every 20 seconds, only on open pages, and it can be turned off. Phase 3 measures it |
-| The OpenAPI table drifts from the code in detail | The fields come from the types the handlers read and write (`internal/apishape`, wave FX57), and a test fails when the stored description differs from them or knows nothing of a route |
+| The OpenAPI table drifts from the code in detail | The fields come from the types the handlers read and write (`internal/apishape`, wave FX57). A test fails when the stored description differs from them, knows nothing of a route, or meets a form it knows it cannot follow. A form it does not know can still leave something out |
 | "The whole of 03" and this spec differ | Said at the top, and asked as question 1 |
 | Part 5 changes the promise of private drafts | It waits for the product owner |
 

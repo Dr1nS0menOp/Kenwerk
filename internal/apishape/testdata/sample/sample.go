@@ -80,6 +80,9 @@ func (s *server) routes(on func(http.HandlerFunc) http.HandlerFunc) {
 	r.HandleFunc("GET "+base+"/{id}/next", "any", s.next)
 	r.HandleFunc("GET "+base+"/{id}/asked", "any", s.asked)
 	r.HandleFunc("GET "+base+"/{id}/parsed", "any", s.parsed)
+	r.HandleFunc("GET "+base+"/{id}/keys", "any", s.keys)
+	r.HandleFunc("GET "+base+"/{id}/function", "any", s.function)
+	r.HandleFunc("GET "+base+"/{id}/headers", "any", s.headers)
 	r.HandleFunc("GET "+base+"/silent", "any", func(http.ResponseWriter, *http.Request) {})
 }
 
@@ -317,5 +320,25 @@ func (s *server) asked(w http.ResponseWriter, r *http.Request) {
 func (s *server) parsed(w http.ResponseWriter, _ *http.Request) {
 	q, _ := url.ParseQuery("")
 	_ = q.Get("x")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keys answers a member whose name only the request knows.
+func (s *server) keys(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{}
+	out[r.PathValue("key")] = 1
+	writeJSON(w, http.StatusOK, out)
+}
+
+var readElsewhere = func(url.Values) {}
+
+func (s *server) function(w http.ResponseWriter, r *http.Request) {
+	readElsewhere(r.URL.Query())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) headers(w http.ResponseWriter, _ *http.Request) {
+	h := http.Header{}
+	h.Set("Content-Type", "text/csv")
 	w.WriteHeader(http.StatusNoContent)
 }

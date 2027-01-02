@@ -29,7 +29,11 @@ func isLoose(t types.Type) bool {
 // ofValue is the schema of what a value holds.
 func (r *reader) ofValue(v value, depth int) (Schema, error) {
 	t := r.c.typeOf(v)
-	if !isLoose(t) || depth > maxCalls {
+	if !isLoose(t) {
+		return r.s.of(t)
+	}
+	if depth > maxCalls {
+		r.gap(GapAnswer, v.expr, "a value that is followed too far")
 		return r.s.of(t)
 	}
 	if name, ok := ast.Unparen(v.expr).(*ast.Ident); ok && r.c.declaredEmpty(r.c.info.Uses[name], v.in.body) {
@@ -71,6 +75,9 @@ func (r *reader) ofLoose(v, made value, depth int) (Schema, error) {
 	if literal, ok := made.expr.(*ast.CompositeLit); ok {
 		r.c.written(literal, made, &put)
 		known = true
+	}
+	if put.unread != nil {
+		r.gap(GapAnswer, put.unread, "a member whose name is not constant")
 	}
 	if _, list := r.c.typeOf(made).Underlying().(*types.Slice); base == nil && (list || len(put.items) > 0) {
 		return r.ofItems(put.items, depth)
@@ -149,9 +156,12 @@ func (c *code) written(literal *ast.CompositeLit, made value, put *members) {
 		if !ok {
 			continue
 		}
-		if key, ok := c.text(value{pair.Key, made.in}); ok {
-			put.keys[key] = append([]value{{pair.Value, made.in}}, put.keys[key]...)
+		key, ok := c.text(value{pair.Key, made.in})
+		if !ok {
+			put.unread = pair.Key
+			continue
 		}
+		put.keys[key] = append([]value{{pair.Value, made.in}}, put.keys[key]...)
 	}
 }
 

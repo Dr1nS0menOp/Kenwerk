@@ -107,6 +107,11 @@ func needlessAnswers(shown, hand routeShape) []string {
 			out = append(out, "status "+status)
 		}
 	}
+	return append(out, needlessKinds(shown, hand)...)
+}
+
+func needlessKinds(shown, hand routeShape) []string {
+	var out []string
 	for status, kinds := range hand.Media {
 		for _, kind := range kinds {
 			if slices.Contains(shown.Media[status], kind) {

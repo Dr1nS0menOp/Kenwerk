@@ -31,6 +31,8 @@ type env struct {
 	t   *testing.T
 	app *app.App
 	srv *httptest.Server
+	// routes tells which route a request of a test belongs to, built on the first one.
+	routes *http.ServeMux
 }
 
 func newEnv(t *testing.T) *env {
