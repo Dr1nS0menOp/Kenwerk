@@ -182,6 +182,14 @@ test('no screen scrolls sideways for a long name without a space', async ({ page
   const before = await banner(page, LONG);
   try {
     expect(await sideways(page, screens(made))).toEqual([]);
+    // An open filter lists the long names as well.
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: HEIGHT });
+      await page.goto(`/admin/users?space_id=${made.spaceId}`);
+      await page.getByRole('button', { name: /^Space:/ }).click();
+      await expect(page.locator('.menu-list')).toBeVisible();
+      expect(await page.evaluate(overflow), `the open filter at ${width}`).toBeNull();
+    }
   } finally {
     await banner(page, before);
   }
