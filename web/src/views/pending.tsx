@@ -320,11 +320,7 @@ function Decide({ page }: { page: PendingPage }) {
         needsFactor && (
           <>
             <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-              <CodeInput
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                inputMode="text"
-              />
+              <CodeInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" />
             </Field>
             {(security.data?.passkeys ?? 0) > 0 && (
               <button

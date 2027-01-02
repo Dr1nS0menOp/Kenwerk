@@ -506,11 +506,7 @@ function RestoreOver({ data }: { data: BackupOverview }) {
             <input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
           </Field>
           <Field label={t('running.restoreCode')} help={t('running.restoreCodeHelp')}>
-            <CodeInput
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              inputMode="text"
-            />
+            <CodeInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" />
           </Field>
           <ErrorNote error={ask.error} />
           <div>

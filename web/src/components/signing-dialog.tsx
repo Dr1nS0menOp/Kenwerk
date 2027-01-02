@@ -169,11 +169,7 @@ export function SigningDialog({
                     />
                   </Field>
                   <Field label={t('signing.code')} help={t('signing.codeHelp')}>
-                    <CodeInput
-                      inputMode="numeric"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                    />
+                    <CodeInput inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} />
                   </Field>
                 </form>
               )}

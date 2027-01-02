@@ -192,12 +192,7 @@ function AllowAdministration({ current, onClose }: { current: AssistantsSettings
         <p>{t('assistantsAdmin.administrationAllowText')}</p>
         <ErrorNote error={allow.error} />
         <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-          <CodeInput
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            inputMode="text"
-            autoFocus
-          />
+          <CodeInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" autoFocus />
         </Field>
         <div className="dialog-actions">
           <button type="submit" className="primary" disabled={allow.isPending}>

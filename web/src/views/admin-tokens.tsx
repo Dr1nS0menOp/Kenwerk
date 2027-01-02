@@ -164,11 +164,7 @@ function RevokeDialog({ token, onClose }: { token: ListedToken; onClose: () => v
         </Field>
         <p className="muted">{t('tokens.revokeConfirmNote')}</p>
         <Field label={t('rules.confirmCode')} help={t('rules.confirmCodeHelp')}>
-          <CodeInput
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            inputMode="text"
-          />
+          <CodeInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="text" />
         </Field>
         <div className="dialog-actions">
           <button type="submit" className="danger" disabled={revoke.isPending || reason.trim() === ''}>

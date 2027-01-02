@@ -70,14 +70,17 @@ async function fill(page: Page, personId: string): Promise<Made> {
   const allowed = await page.request.get('/api/v1/admin/outgoing-hosts');
   const { hosts } = (await allowed.json()) as { hosts: string[] };
   const also = await page.request.put('/api/v1/admin/outgoing-hosts', {
-    data: { hosts: [...hosts, 'example.com'] },
+    data: { hosts: [...hosts, 'long-names.example.com'] },
   });
   expect(also.ok(), await also.text()).toBeTruthy();
   await post(page, '/admin/webhooks', {
-    address: `https://example.com/${LONG}${LONG}`,
+    address: `https://long-names.example.com/${LONG}${LONG}`,
     events: ['page.published'],
     with_titles: false,
   });
+  // The list of allowed hosts is the instance's, and other tests expect it as they left it. The webhook
+  // stays on the screens without its host.
+  await page.request.put('/api/v1/admin/outgoing-hosts', { data: { hosts } });
   const gone = await post<{ id: string }>(page, '/spaces', { key: unique('LG'), name: LONG });
   expect((await page.request.delete(`/api/v1/spaces/${gone.id}`)).ok()).toBeTruthy();
   // Seen, so that the start screen offers to pick up where the person left off.

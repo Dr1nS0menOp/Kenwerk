@@ -213,7 +213,9 @@ export const fieldErrorId = (id: string) => `${id}-error`;
  * none takes it for another field. No numeric keyboard is forced: a recovery code holds letters.
  */
 export function CodeInput(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input name="totp" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} {...props} />;
+  return (
+    <input name="totp" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} {...props} />
+  );
 }
 
 export function Field({

@@ -2,6 +2,7 @@
 import { QueryClient, QueryObserver, type QueryObserverResult } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, isCancelled } from './api';
+import './i18n';
 import { acceptPerson, endPerson } from './request-person';
 
 /** A fetch that never answers on its own; it ends with an AbortError when its signal does. */

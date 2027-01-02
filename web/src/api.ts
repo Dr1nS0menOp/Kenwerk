@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The frontend uses only the public API, like any other client (blueprint 01).
-import i18n from './i18n';
+// The shared instance, which ./i18n fills for the app: importing that here would fill it for every test
+// that imports the client, and those read the keys of the texts.
+import i18n from 'i18next';
 import type { Condition } from './template-conditions';
 import type { FieldSpec } from './template-fields';
 import { notePersonChanged, requestPerson } from './request-person';
