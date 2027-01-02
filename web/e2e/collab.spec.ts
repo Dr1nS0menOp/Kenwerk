@@ -1093,7 +1093,7 @@ test.describe('editing together', () => {
     await typeAtEnd(page, ' Typed.');
     const drafts: string[] = [];
     page.on('request', (r) => {
-      if (r.method() === 'PUT' && r.url().endsWith(`/pages/${target}/draft`)) drafts.push(r.url());
+      if (r.method() === 'PUT' && r.url().includes(`/pages/${target}/draft`)) drafts.push(r.url());
     });
     await page.route(`**/api/v1/pages/${target}/publish`, (route) =>
       route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Something went wrong.' } } }),

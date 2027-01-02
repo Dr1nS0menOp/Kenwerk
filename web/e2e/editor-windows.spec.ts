@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// One person with the same page open for editing in two windows, which share one private draft.
+import type { Page } from '@playwright/test';
+import { editorSettled, expect, newSpace, publishedPage, publishFromEditor, test } from './helpers';
+
+const AUTOSAVE = { timeout: 10_000 };
+const body = (page: Page) => page.locator('.prose.editing');
+const status = (page: Page) => page.locator('.edit-status');
+const newer = (page: Page) => page.getByText('Another window saved a newer draft of this page');
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+async function openEditor(page: Page, id: string) {
+  await page.goto(`/pages/${id}/edit`);
+  await typeAtEnd(page, '');
+}
+
+async function typeAtEnd(page: Page, words: string) {
+  await page.bringToFront();
+  await body(page).click();
+  await editorSettled(page);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(words);
+}
+
+/** Two windows opened on the same text; the second one has saved its words. */
+async function twoWindows(page: Page) {
+  const space = await newSpace(page, 'Two windows');
+  const id = await publishedPage(page, space.id, 'Twice', 'start');
+  const other = await page.context().newPage();
+  await openEditor(page, id);
+  await openEditor(other, id);
+  await other.keyboard.type(' newer');
+  await expect(status(other)).toHaveText('Draft saved', AUTOSAVE);
+  await typeAtEnd(page, '');
+  return { id, other };
+}
+
+async function draftOf(page: Page, id: string): Promise<string> {
+  return JSON.stringify(await (await page.request.get(`/api/v1/pages/${id}/draft`)).json());
+}
+
+/** From here on this window finds no room to keep a text in the browser. */
+async function fillBrowser(page: Page) {
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.includes('.unsaved.')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  });
+}
+
+test('the window that saves last does not replace the newer words of another one', async ({ page }) => {
+  const { id } = await twoWindows(page);
+  const answered = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/${id}/draft`));
+  await page.keyboard.type(' older');
+  await answered;
+  expect(await draftOf(page, id)).toContain('start newer');
+});
+
+test('going on with the draft of another window offers the text of this one back', async ({ page }) => {
+  const { id } = await twoWindows(page);
+  await page.keyboard.type(' older');
+  await expect(newer(page)).toBeVisible(AUTOSAVE);
+  await button(page, 'Go on with that one').click();
+  await expect(body(page)).toHaveText('start newer');
+  await expect(newer(page)).toHaveCount(0);
+  await button(page, 'Put it back').click();
+  await expect(body(page)).toHaveText('start older');
+  await expect(status(page)).toHaveText('Draft saved', AUTOSAVE);
+  expect(await draftOf(page, id)).toContain('start older');
+});
+
+test('keeping this text over the draft of another window offers that one back', async ({ page }) => {
+  const { id, other } = await twoWindows(page);
+  await page.keyboard.type(' older');
+  await button(page, 'Keep this one').click(AUTOSAVE);
+  await expect(status(page)).toHaveText('Draft saved', AUTOSAVE);
+  await expect(newer(page)).toHaveCount(0);
+  expect(await draftOf(page, id)).toContain('start older');
+  await button(page, 'Put it back').click();
+  await expect(body(page)).toHaveText('start newer');
+  await expect(status(page)).toHaveText('Draft saved', AUTOSAVE);
+  // The draft is of this window now, so the other one is asked in its turn.
+  await typeAtEnd(other, ' again');
+  await expect(newer(other)).toBeVisible(AUTOSAVE);
+});
+
+test('a publish does not remove a newer draft of another window unasked', async ({ page }) => {
+  const { id } = await twoWindows(page);
+  await publishFromEditor(page);
+  await expect(newer(page)).toBeVisible(AUTOSAVE);
+  expect(await draftOf(page, id)).toContain('start newer');
+  await button(page, 'Go on with that one').click();
+  await expect(body(page)).toHaveText('start newer');
+  // This window held the published text, which the history has.
+  await expect(button(page, 'Put it back')).toHaveCount(0);
+  await publishFromEditor(page);
+  await expect(page.locator('article.page')).toContainText('start newer');
+});
+
+test('who chooses neither and leaves is offered this text at the next visit', async ({ page }) => {
+  const { id } = await twoWindows(page);
+  await page.keyboard.type(' older');
+  await expect(newer(page)).toBeVisible(AUTOSAVE);
+  await page.keyboard.type(' and more');
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: 'Your text is not saved' });
+  await expect(ask).toContainText('Another window saved a newer draft of this page');
+  await button(page, 'Close anyway').click();
+  await expect(page.locator('article.page')).toContainText('start');
+  await page.goto(`/pages/${id}/edit`);
+  await expect(body(page)).toHaveText('start newer');
+  await button(page, 'Put it back').click();
+  await expect(body(page)).toHaveText('start older and more');
+});
+
+test('the choice goes away once the other window published its draft', async ({ page }) => {
+  const { id, other } = await twoWindows(page);
+  await page.keyboard.type(' older');
+  await expect(newer(page)).toBeVisible(AUTOSAVE);
+  await other.bringToFront();
+  await publishFromEditor(other);
+  await expect(other.locator('article.page')).toContainText('start newer');
+  await typeAtEnd(page, ' and more');
+  await expect(status(page)).toHaveText('Draft saved', AUTOSAVE);
+  await expect(newer(page)).toHaveCount(0);
+  expect(await draftOf(page, id)).toContain('start older and more');
+  // The version of the other window is newer than this text, so publishing asks.
+  await publishFromEditor(page);
+  await expect(page.getByRole('dialog', { name: 'Someone else published' })).toBeVisible();
+});
+
+test('a full browser replaces no text of another window, and asks before it drops this one', async ({
+  page,
+}) => {
+  const { id } = await twoWindows(page);
+  await page.keyboard.type(' older');
+  await expect(newer(page)).toBeVisible(AUTOSAVE);
+  await fillBrowser(page);
+  await button(page, 'Keep this one').click();
+  await expect(page.getByText('This browser has no room to keep the other draft').first()).toBeVisible();
+  await expect(newer(page)).toBeVisible();
+  expect(await draftOf(page, id)).toContain('start newer');
+
+  await button(page, 'Go on with that one').click();
+  const ask = page.getByRole('dialog', { name: 'Replace your text?' });
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(body(page)).toHaveText('start older');
+  await button(page, 'Go on with that one').click();
+  await ask.getByRole('button', { name: 'Replace it' }).click();
+  await expect(body(page)).toHaveText('start newer');
+});
+
+test('an editor whose save got no answer goes on with its own draft', async ({ page }) => {
+  const space = await newSpace(page, 'Lost answer');
+  const id = await publishedPage(page, space.id, 'Lost', 'start');
+  let saves = 0;
+  await page.route(`**/api/v1/pages/${id}/draft*`, async (route) => {
+    if (route.request().method() !== 'PUT' || ++saves > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await openEditor(page, id);
+  await page.keyboard.type(' first');
+  await expect(status(page)).toHaveText('The draft could not be saved.', AUTOSAVE);
+  expect(await draftOf(page, id)).toContain('start first');
+  await page.keyboard.type(' second');
+  await expect(status(page)).toHaveText('Draft saved', AUTOSAVE);
+  await expect(newer(page)).toHaveCount(0);
+  expect(await draftOf(page, id)).toContain('start first second');
+});

@@ -228,7 +228,7 @@ export async function holdFailingPublish(page: Page, id: string) {
   const failed = new Promise<void>((resolve) => (fail = resolve));
   let noteAsked = () => {};
   const asked = new Promise<void>((resolve) => (noteAsked = resolve));
-  await page.route(`**/api/v1/pages/${id}/publish`, async (route) => {
+  await page.route(`**/api/v1/pages/${id}/publish*`, async (route) => {
     noteAsked();
     await failed;
     await route.fulfill({

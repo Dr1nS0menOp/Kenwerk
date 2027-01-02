@@ -55,6 +55,7 @@ b 11 databases.spec.ts
 b 10 dynamic-blocks.spec.ts
 b 29 editor-feedback.spec.ts
 b 36 editor-rest.spec.ts
+b - editor-windows.spec.ts
 b 9 floating-bars.spec.ts
 b 15 insert.spec.ts
 b 12 installation.spec.ts

@@ -168,7 +168,7 @@ for (const [what, publishes] of Object.entries({ draft: false, publish: true }))
     let drafts = 0;
     let published = 0;
     let answer = () => {};
-    await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+    await page.route(`**/api/v1/pages/${id}/draft*`, async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback();
       drafts += 1;
       await new Promise<void>((resolve) => {
@@ -176,7 +176,7 @@ for (const [what, publishes] of Object.entries({ draft: false, publish: true }))
       });
       await route.abort();
     });
-    await page.route(`**/api/v1/pages/${id}/publish`, (route) => {
+    await page.route(`**/api/v1/pages/${id}/publish*`, (route) => {
       published += 1;
       return route.abort();
     });

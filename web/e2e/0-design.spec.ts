@@ -511,7 +511,7 @@ test.describe('the look of every kind of screen', () => {
     const page = await newReaderPage(browser, 'light');
     // What is typed here must not reach the draft: whether the autosave fires before the
     // context closes is timing, and the next picture of this page would show the slash.
-    await page.route(`**/api/v1/pages/${pageId}/draft`, (route) =>
+    await page.route(`**/api/v1/pages/${pageId}/draft*`, (route) =>
       route.request().method() === 'PUT' ? route.fulfill({ status: 200, json: {} }) : route.fallback(),
     );
     await page.goto(`/pages/${pageId}/edit`);
@@ -539,7 +539,7 @@ test.describe('the look of every kind of screen', () => {
   test('the slash menu above a low line, and its last row', async ({ browser }) => {
     const page = await newReaderPage(browser, 'light');
     // Nothing typed here may reach the draft, as in the picture before.
-    await page.route(`**/api/v1/pages/${pageId}/draft`, (route) =>
+    await page.route(`**/api/v1/pages/${pageId}/draft*`, (route) =>
       route.request().method() === 'PUT' ? route.fulfill({ status: 200, json: {} }) : route.fallback(),
     );
     await page.setViewportSize({ width: 1280, height: 640 });
@@ -614,7 +614,7 @@ test.describe('the look of every kind of screen', () => {
     const page = await context.newPage();
     await login(page, READER.email, PASSWORD);
     // The row folds Insert away on a phone; the slash menu's last row opens the same dialog.
-    await page.route(`**/api/v1/pages/${pageId}/draft`, (route) =>
+    await page.route(`**/api/v1/pages/${pageId}/draft*`, (route) =>
       route.request().method() === 'PUT' ? route.fulfill({ status: 200, json: {} }) : route.fallback(),
     );
     await page.goto(`/pages/${pageId}/edit`);

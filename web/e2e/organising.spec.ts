@@ -575,13 +575,13 @@ test('text survives a failed save, and Close waits or asks', async ({ page }) =>
   const id = await publishedPage(page, space.id, 'Fragile', 'x', space.home_page_id);
   await page.goto(`/pages/${id}/edit`);
   await page.locator('.prose.editing').click();
-  await page.route(`**/api/v1/pages/${id}/draft`, (route) => route.abort());
+  await page.route(`**/api/v1/pages/${id}/draft*`, (route) => route.abort());
   await page.keyboard.type('Keep me ');
   await page.getByRole('link', { name: 'Close', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Your text is not saved' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing' }).click();
-  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await page.unroute(`**/api/v1/pages/${id}/draft*`);
 
   await page.reload();
   await page.getByRole('button', { name: 'Put it back' }).click();

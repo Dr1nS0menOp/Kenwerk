@@ -515,7 +515,7 @@ test('a publish that fails after leaving the editor says so, and keeps the text'
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
   await expect(page.getByRole('heading', { name: 'Elsewhere' })).toBeVisible();
   const saved = page.waitForResponse(
-    (r) => r.request().method() === 'PUT' && r.url().endsWith(`/${id}/draft`),
+    (r) => r.request().method() === 'PUT' && r.url().includes(`/${id}/draft`),
   );
   publish.fail();
   await expect(page.getByText('The page was not published. Your text is kept.')).toBeVisible();
@@ -531,12 +531,12 @@ test('a reload while a publish is under way keeps the text in the browser', asyn
   await body(page).click();
   await editorSettled(page);
   await page.keyboard.press('Control+End');
-  await page.route(`**/api/v1/pages/${id}/draft`, (route) => route.abort());
+  await page.route(`**/api/v1/pages/${id}/draft*`, (route) => route.abort());
   await page.keyboard.type(' last words');
   const publish = await holdFailingPublish(page, id);
   await publishFromEditor(page);
   await publish.asked;
-  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await page.unroute(`**/api/v1/pages/${id}/draft*`);
   await page.reload();
   await page.getByRole('button', { name: 'Put it back' }).click();
   await expect(body(page)).toContainText('start last words');
@@ -561,7 +561,7 @@ async function withSlowFirstDraft(
   let noteAnswered = () => {};
   const answered = new Promise<void>((resolve) => (noteAnswered = resolve));
   let drafts = 0;
-  await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+  await page.route(`**/api/v1/pages/${id}/draft*`, async (route) => {
     if (route.request().method() !== 'PUT') return route.continue();
     if (++drafts > 1) return later === 'stored' ? route.continue() : route.abort();
     await held;
@@ -737,7 +737,7 @@ test('an editor opened while a publish is unanswered starts with that text when 
   await editorSettled(page);
   await page.keyboard.press('Control+End');
   // The draft that follows the refusal is slow, so an editor that does not wait for it opens first.
-  await page.route(`**/api/v1/pages/${id}/draft`, async (route) => {
+  await page.route(`**/api/v1/pages/${id}/draft*`, async (route) => {
     if (route.request().method() === 'PUT') await page.waitForTimeout(OVERTAKES_MS);
     return route.continue();
   });
@@ -761,11 +761,11 @@ test('a text offered back stays while the person types on and saves, until they 
   await body(page).click();
   await editorSettled(page);
   await page.keyboard.press('Control+End');
-  await page.route(`**/api/v1/pages/${id}/draft`, (route) => route.abort());
+  await page.route(`**/api/v1/pages/${id}/draft*`, (route) => route.abort());
   await page.keyboard.type(' not saved');
   await elsewhere.click();
   await expect(page.getByRole('button', { name: 'Back to the editor' })).toBeVisible();
-  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await page.unroute(`**/api/v1/pages/${id}/draft*`);
 
   await page.goto(`/pages/${id}/edit`);
   await expect(page.getByRole('button', { name: 'Put it back' })).toBeVisible();
@@ -821,7 +821,7 @@ test('a text put back while the present one is being saved leaves a way back to 
   let noteAsked = () => {};
   const asked = new Promise<void>((resolve) => (noteAsked = resolve));
   await page.route(
-    `**/api/v1/pages/${id}/draft`,
+    `**/api/v1/pages/${id}/draft*`,
     async (route) => {
       noteAsked();
       await held;
@@ -847,7 +847,7 @@ test('a full browser asks before a text put back replaces one that it cannot kee
   const { id } = await withSlowFirstDraft(page, { first: 'refused', later: 'refused' });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Put it back' })).toBeVisible();
-  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await page.unroute(`**/api/v1/pages/${id}/draft*`);
   await body(page).click();
   await editorSettled(page);
   await page.keyboard.press('Control+End');
@@ -906,7 +906,7 @@ test('Close asks when the words typed after it could not be saved', async ({ pag
 
 test('a draft that could not be discarded is saved again', async ({ page }) => {
   const { id, arrive } = await withSlowFirstDraft(page, { first: 'refused' });
-  await page.route(`**/api/v1/pages/${id}/draft`, (route) =>
+  await page.route(`**/api/v1/pages/${id}/draft*`, (route) =>
     route.request().method() === 'DELETE' ? route.abort() : route.fallback(),
   );
   await page.locator('.edit-bar').getByRole('button', { name: 'Publish' }).click();
@@ -954,7 +954,7 @@ test('words typed while a publish is slow are kept as a draft of the new version
   const id = await publishedPage(page, space.id, 'Slow', 'start');
   let letGo = () => {};
   const held = new Promise<void>((resolve) => (letGo = resolve));
-  await page.route(`**/api/v1/pages/${id}/publish`, async (route) => {
+  await page.route(`**/api/v1/pages/${id}/publish*`, async (route) => {
     await held;
     await route.continue();
   });
@@ -984,13 +984,13 @@ test('when saving fails on leaving, the text can still be brought back', async (
   await body(page).click();
   await editorSettled(page);
   await page.keyboard.press('Control+End');
-  await page.route(`**/api/v1/pages/${id}/draft`, (route) => route.abort());
+  await page.route(`**/api/v1/pages/${id}/draft*`, (route) => route.abort());
   await page.keyboard.type(' not saved');
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Elsewhere' }).click();
 
   const back = page.getByRole('button', { name: 'Back to the editor' });
   await expect(back).toBeVisible();
-  await page.unroute(`**/api/v1/pages/${id}/draft`);
+  await page.unroute(`**/api/v1/pages/${id}/draft*`);
   await back.click();
   await page.getByRole('button', { name: 'Put it back' }).click();
   await expect(body(page)).toContainText('not saved');
