@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // One person with the same page open for editing in two windows, which share one private draft.
 import type { Page } from '@playwright/test';
-import { editorSettled, expect, newSpace, publishedPage, publishFromEditor, test } from './helpers';
+import {
+  ADMIN,
+  editorSettled,
+  expect,
+  login,
+  newSpace,
+  publishedPage,
+  publishFromEditor,
+  test,
+} from './helpers';
 
 const AUTOSAVE = { timeout: 10_000 };
 const body = (page: Page) => page.locator('.prose.editing');
 const status = (page: Page) => page.locator('.edit-status');
 const newer = (page: Page) => page.getByText('Another window saved a newer draft of this page');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+test.beforeEach(async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+});
 
 async function openEditor(page: Page, id: string) {
   await page.goto(`/pages/${id}/edit`);
