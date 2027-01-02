@@ -30,11 +30,12 @@ func spaceLog(space string) string { return "/api/v1/spaces/" + space + "/audit"
 
 // throughRow is an event as either log answers it.
 type throughRow struct {
-	Action   string         `json:"action"`
-	ActorID  string         `json:"actor_id"`
-	ObjectID string         `json:"object_id"`
-	Via      map[string]any `json:"via"`
-	ViaName  string         `json:"via_name"`
+	Action    string         `json:"action"`
+	ActorType string         `json:"actor_type"`
+	ActorID   string         `json:"actor_id"`
+	ObjectID  string         `json:"object_id"`
+	Via       map[string]any `json:"via"`
+	ViaName   string         `json:"via_name"`
 }
 
 // throughOf reads a log as u and gives its newest event of an action by actor.
@@ -88,6 +89,10 @@ func TestBothLogsNameTheAppAChangeCameThrough(t *testing.T) {
 	inSpace := throughOf(w.auditor, spaceLog(w.space), pageLabelled, w.owner.id)
 	if inSpace.ViaName != "Test assistant" || inSpace.Via["kind"] != audit.ViaGrant || inSpace.Via["assistant"] != true {
 		t.Errorf("the log of the space: %+v", inSpace)
+	}
+	// The screen looks up only an actor that is a person.
+	if inSpace.ActorType != audit.ActorUser {
+		t.Errorf("the log of the space does not say that a person did it: %+v", inSpace)
 	}
 	if len(inSpace.Via) != 2 {
 		t.Errorf("the log of the space tells more of the connection than its kind: %v", inSpace.Via)

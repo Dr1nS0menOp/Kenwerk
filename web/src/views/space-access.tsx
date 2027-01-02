@@ -7,6 +7,7 @@ import { api, type Holder, type Space, type Via } from '../api';
 import { useDates } from '../dates';
 import { Frame, spaceByKeyQuery } from '../components/frame';
 import { PersonName } from '../components/person';
+import { AuditActor } from '../components/audit-actor';
 import { ViaNote } from '../components/via-note';
 import { ErrorNote, Loading } from '../components/ui';
 import { SpacePeople } from './space-people';
@@ -227,6 +228,7 @@ interface SpaceEvent {
   /** Zero while the event waits for the sealer (ADR-041). */
   seq: number;
   occurred_at: string;
+  actor_type: string;
   actor_id: string;
   action: string;
   object_type: string;
@@ -263,11 +265,11 @@ function SpaceAuditTable({ space }: { space: Space }) {
               <tr key={e.id}>
                 <td>{dates.moment(e.occurred_at)}</td>
                 <td>
-                  {e.actor_id ? (
-                    <PersonName id={e.actor_id} name={e.actor_id.slice(0, AUDIT_ID_LENGTH)} />
-                  ) : (
-                    ''
-                  )}{' '}
+                  <AuditActor
+                    type={e.actor_type}
+                    id={e.actor_id}
+                    name={e.actor_id.slice(0, AUDIT_ID_LENGTH)}
+                  />{' '}
                   <ViaNote via={e.via} name={e.via_name} />
                 </td>
                 <td>{e.action}</td>

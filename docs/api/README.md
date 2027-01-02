@@ -77,7 +77,7 @@ Counted on each node, per minute:
 
 Past a limit a token gets `429 too_many_requests` with `Retry-After`, and so does a session (`session.rate_limited` in the audit log, at most once a minute per person). Refusals because of a scope, a space or a limit are in the audit log (`token.refused`, `token.rate_limited`, each at most once a minute per token), and so is a token's use, at most once a minute (`token.used`). Every event caused through a token names it in its `via` field: `{"kind": "token", "token_id": "...", "assistant": false}`, and one through an app names the connection: `{"kind": "grant", "grant_id": "...", "client_id": "...", "client_name": "...", "assistant": true}`. Work that goes on in the background and a publish planned for later keep the `via` of the request that asked for them.
 
-`GET /api/v1/admin/audit-events` adds `via_name`, the name of the app or of the token as it is called now; it is left out when the token is gone. The last column of the CSV export is `via`, as JSON. `GET /api/v1/spaces/{id}/audit` gives `via` with only `kind` and `assistant` (null for the browser), and `via_name`: the name of the app for everyone who reads the log, and the name of a token for its owner only.
+`GET /api/v1/admin/audit-events` adds `via_name`, the name of the app or of the token as it is called now; it is left out when the token is gone. The last column of the CSV export is `via`, as JSON. `GET /api/v1/spaces/{id}/audit` gives `via` with only `kind` and `assistant` (null for the browser), and `via_name`: the name of the app for everyone who reads the log, and the name of a token for its owner only. Its rows carry `actor_type` too, which is `user` only for a person.
 
 ## Errors
 

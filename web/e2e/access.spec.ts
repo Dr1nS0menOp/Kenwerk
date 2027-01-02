@@ -595,3 +595,29 @@ test.describe('the policy itself', () => {
     expect(ran).toBe(false);
   });
 });
+
+test('the audit log does not ask who a part of the system is', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password);
+  const event = (id: string, actor: string) => ({
+    id,
+    seq: 1,
+    sealed: true,
+    occurred_at: new Date().toISOString(),
+    actor_type: 'system',
+    actor_id: actor,
+    action: 'audit.checkpoint_signed',
+    result: 'success',
+  });
+  await page.route('**/api/v1/admin/audit-events?*', (route) =>
+    route.fulfill({ json: { events: [event('one', 'worker'), event('two', 'alerts')] } }),
+  );
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/people/')) asked.push(new URL(request.url()).pathname);
+  });
+  await page.goto('/admin/audit');
+  await expect(page.getByRole('cell', { name: 'worker', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'alerts', exact: true })).toBeVisible();
+  expect(asked).not.toContain('/api/v1/people/worker');
+  expect(asked).not.toContain('/api/v1/people/alerts');
+});

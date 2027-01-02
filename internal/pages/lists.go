@@ -221,8 +221,10 @@ func (s *Service) OwnTitles(ctx context.Context, c identity.Caller) ([]string, e
 type SpaceEvent struct {
 	ID uuid.UUID `json:"id"`
 	// Seq is zero while the event waits for the sealer (ADR-041).
-	Seq        int64          `json:"seq"`
-	OccurredAt time.Time      `json:"occurred_at"`
+	Seq        int64     `json:"seq"`
+	OccurredAt time.Time `json:"occurred_at"`
+	// ActorType is audit.ActorUser only for a person; a part of the system has an id too.
+	ActorType  string         `json:"actor_type"`
 	ActorID    string         `json:"actor_id"`
 	Action     string         `json:"action"`
 	ObjectType string         `json:"object_type"`
@@ -284,7 +286,7 @@ func (s *Service) SpaceAudit(ctx context.Context, c identity.Caller, spaceID uui
 	}
 	out := make([]SpaceEvent, 0, len(events))
 	for _, e := range events {
-		row := SpaceEvent{ID: e.ID, Seq: e.Seq, OccurredAt: e.OccurredAt, ActorID: e.ActorID, Action: e.Action,
+		row := SpaceEvent{ID: e.ID, Seq: e.Seq, OccurredAt: e.OccurredAt, ActorType: e.ActorType, ActorID: e.ActorID, Action: e.Action,
 			ObjectType: e.ObjectType, ObjectID: e.ObjectID, Result: e.Result, Details: e.Details,
 			Via: spaceEventVia(e.Via), ViaName: names.For(c.UserID, e.Via)}
 		if e.ObjectType == "page" && !slices.Contains(seen, e.ObjectID) {

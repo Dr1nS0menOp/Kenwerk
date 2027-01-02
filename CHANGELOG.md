@@ -4,6 +4,10 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: the audit log no longer asks for people who do not exist (wave FX61)
+- Parts of the system, such as the worker, were looked up as people, which filled the browser's console with errors. The log of a space now says in the API too whether a person did it (`actor_type`)
+- Upgrade impact: none
+
 ### Fixed: a draft that could not be saved is saved without another keystroke (wave FX61)
 - Without a network, or when the server could not answer, the editor tries again after a pause that grows to a minute, and at once when the network is back
 - Upgrade impact: none

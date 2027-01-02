@@ -10994,6 +10994,8 @@ mutate_web "a failed save is tried again without a longer pause" src/views/draft
   's.replace("FIRST_RETRY_MS * 2 ** this.failures", "FIRST_RETRY_MS")' src/views/draft-saver.test.ts
 mutate_web "the network coming back sends a refused save" src/views/draft-saver.ts \
   's.replace("this.isWaitingToRetry \x26\x26 this.withText === 0", "this.withText === 0")' src/views/draft-saver.test.ts
+mutate_web "the audit log looks up a part of the system" src/components/audit-actor.tsx \
+  's.replace("type === \x27user\x27 \x26\x26 id", "id")' src/components/audit-actor.test.tsx
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

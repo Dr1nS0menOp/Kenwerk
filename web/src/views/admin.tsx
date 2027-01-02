@@ -17,7 +17,7 @@ import {
   type UserDetail,
 } from '../api';
 import { Link, navigate } from '../router';
-import { PersonName } from '../components/person';
+import { AuditActor } from '../components/audit-actor';
 import { ViaNote } from '../components/via-note';
 import { SubjectPicker } from '../components/picker';
 import { ConfirmButton, Dialog, ErrorNote, Field, Loading } from '../components/ui';
@@ -1052,7 +1052,7 @@ function AuditTab() {
                   </button>
                 </td>
                 <td>
-                  {e.actor_id ? <PersonName id={e.actor_id} name={e.actor_id} /> : e.actor_type}{' '}
+                  <AuditActor type={e.actor_type} id={e.actor_id} name={e.actor_id || e.actor_type} />{' '}
                   <ViaNote via={e.via} name={e.via_name} />
                 </td>
                 <td>{e.action}</td>
