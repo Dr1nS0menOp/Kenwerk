@@ -75,6 +75,7 @@ internal/keys/         envelope encryption, signing key
 internal/sso/          OpenID Connect login
 internal/scim/         SCIM 2.0 server
 internal/httpapi/      router with access rules, middleware, handlers
+internal/apishape/     reads from the handlers what each route takes and answers, for openapi.json; only tests use it
 internal/webui/        serves the built frontend from the binary
 internal/ids/          UUIDv7 helper
 internal/ziplist/      opens a zip and stops while its list of entries is read
