@@ -4,7 +4,10 @@ import { DraftClaim } from './draft-claim';
 
 const read = (address: string) => {
   const query = new URLSearchParams(address);
-  return { revision: query.get('revision') ?? '', replaces: query.get('replaces')?.split(',').filter(Boolean) };
+  return {
+    revision: query.get('revision') ?? '',
+    replaces: query.get('replaces')?.split(',').filter(Boolean),
+  };
 };
 
 describe('what an editor says of the draft it saves', () => {

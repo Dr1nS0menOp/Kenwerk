@@ -670,8 +670,10 @@ function Form({
           // A version leaves open proposals out, so it does not hold every word then.
           const isWhole = !sharedEditor.current || countProposals(sharedEditor.current.state.doc) === 0;
           const putInVersion = isWhole ? putText.current : null;
+          // Editing together, the shared draft is published and no private one is known of.
+          const known = together ? '' : claim.next();
           const version = await publishDraft(together, base.current, over, (basis) =>
-            api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish${together ? '' : claim.next()}`, {
+            api.post<PageDetail & { published: boolean }>(`/pages/${page.id}/publish${known}`, {
               // The title of this moment, as the text is: the basis says the draft of now holds both.
               title: titleRef.current,
               document: doc.current,

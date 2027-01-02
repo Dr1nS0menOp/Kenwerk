@@ -65,7 +65,9 @@ async function fillBrowser(page: Page) {
 
 test('the window that saves last does not replace the newer words of another one', async ({ page }) => {
   const { id } = await twoWindows(page);
-  const answered = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/${id}/draft`));
+  const answered = page.waitForResponse(
+    (r) => r.request().method() === 'PUT' && r.url().includes(`/${id}/draft`),
+  );
   await page.keyboard.type(' older');
   await answered;
   expect(await draftOf(page, id)).toContain('start newer');
