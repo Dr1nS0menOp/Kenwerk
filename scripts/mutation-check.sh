@@ -10983,7 +10983,7 @@ mutate "a page with a very long history is read to its end" internal/exchange/co
 
 # The API description says what every route takes and answers (wave FX57).
 mutate "a route without a description is refused" internal/httpapi/openapi.go \
-  's.replace("unknown = append(unknown, ", "_ = append(unknown, ")' ./internal/httpapi -run '^TestARouteWithoutADescriptionIsRefused$'
+  's.replace("if !shape.described() {", "if false {")' ./internal/httpapi -run '^TestARouteWithoutADescriptionIsRefused$'
 mutate "an entry by hand for no route is refused" internal/httpapi/openapi_by_hand.go \
   's.replace("/access.csv\x22", "/access.cvs\x22")' ./internal/httpapi -run '^(TestOnlyWhatAHandlerDoesNotShowIsDescribedByHand|TestNoRouteLeavesOpenWhatItTakesOrAnswers)$'
 mutate "an answer left open is refused" internal/httpapi/openapi_by_hand.go \
@@ -11033,7 +11033,7 @@ mutate "a computed kind of answer is any kind" internal/apishape/answers.go \
 mutate "a served file can be of any kind" internal/apishape/routes.go \
   's.replace("if r.sniffed {", "if r.route == nil {")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a map from a call with several results is followed" internal/apishape/values.go \
-  's.replace("return r.ofReturned(call, result, made.in, depth)", "if result \x3e 0 {\n\t\treturn nil, false, nil\n\t}\n\treturn r.ofReturned(call, result, made.in, depth)")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+  's.replace("return call, result, call != nil", "return call, result, false")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "an any declared empty can be null" internal/apishape/values.go \
   's.replace("out := Schema{\x22type\x22: \x22null\x22}", "var out Schema")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a route with a gap is refused" internal/httpapi/openapi.go \

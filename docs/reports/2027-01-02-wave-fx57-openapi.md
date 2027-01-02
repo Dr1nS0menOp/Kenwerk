@@ -8,7 +8,7 @@
 - Both tables fail on an entry for no route or one that says what the handler shows. A test fails for a route without an answer, and for a body or answer that leaves the whole value open.
 - `describe_api` answers in three steps: the tags, the routes of a tag with the names of what each takes, and with `path` all of it. The parts referred to stop at 150 KiB and are named under `left_out`. An unknown tag, or a tag with a path, is an error. `call_api` does not fetch `openapi.json` and points to `describe_api`.
 - The server builds the description once, and `describe_api` parses it again only when it changes.
-- The tests of `internal/app` that use the shared request helper hold every successful request against `openapi.json`: its query names, status, kind of answer and the members of its JSON (`described_test.go`).
+- The tests of `internal/app` that use the shared request helper hold every successful request against `openapi.json`: its query names, status, kind of answer and the members of its JSON (`described_test.go`). Four things the tests do on purpose are named there and left out.
 
 ## After a change of a handler
 
@@ -19,6 +19,8 @@
 - The generator reads code; it does not run it. The gaps above are the forms it is known to miss. Another form can still give a description with less in it and no failure.
 - The check in `internal/app` sees only the requests the tests send through the shared helper. Tests that build their own requests, refused requests and request bodies are not checked.
 - An answer that a helper builds as a list takes the first item put in it.
+- A parameter the generator cannot type is described as text, also where the server wants a number or a date.
+- A served file can answer 304 to a conditional request, which is described only where the handler writes it.
 - The description names no required fields and no limits.
 - Settings sections are "one of" all sections, not the one of the path.
 - The report of a browser is described as `application/csp-report` only, though the route also takes the newer form.
