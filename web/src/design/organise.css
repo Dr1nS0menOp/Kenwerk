@@ -49,12 +49,15 @@
 
 .label-list li {
   display: inline-flex;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--space-0-5);
 }
 
 /* A label on a page is a plain link, without a box (ADR-034). */
 .label {
+  min-inline-size: 0;
   color: var(--color-brand);
   font-size: var(--text-small);
   text-decoration: none;
@@ -251,6 +254,13 @@
 }
 
 /* A result's first line: the mark of its kind, the title, its space and its marks. */
+/* A title, a space or a way down in a result may be one long word. */
+.result-head > *,
+.result-crumbs > * {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .result-head {
   display: flex;
   flex-wrap: wrap;

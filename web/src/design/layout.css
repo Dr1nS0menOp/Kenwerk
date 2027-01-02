@@ -1845,6 +1845,12 @@ a.byline-part:hover {
   background: var(--color-brand-tint);
 }
 
+/* A banner may hold one long word, such as an address. */
+.site-note > .spread {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .site-note.danger-note {
   background: var(--color-danger-tint);
 }
