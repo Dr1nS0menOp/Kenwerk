@@ -59,15 +59,15 @@ function ScopeList() {
   );
 }
 
-function ConnectForm({ onConnected }: { onConnected: (c: SiteConnection) => void }) {
+function ConnectForm({ onConnected }: { onConnected: (c: SiteConnection, email: string) => void }) {
   const { t } = useTranslation();
   const [form, setForm] = useState<SiteRequest>(EMPTY_FORM);
   const connect = useMutation({
     mutationFn: (request: SiteRequest) => api.post<SiteConnection>('/admin/confluence-connections', request),
-    onSuccess: (connection) => {
+    onSuccess: (connection, sent) => {
       // The token leaves the form as soon as it has been sent.
       setForm(EMPTY_FORM);
-      onConnected(connection);
+      onConnected(connection, sent.email);
     },
   });
   const hostError =
@@ -214,9 +214,12 @@ export function SiteWrite({
   importId,
   goesOn,
   mayChooseVersions,
+  firstEmail = '',
   onStarted,
 }: {
   importId: string;
+  /** The address typed in the form before, while that page is still open. */
+  firstEmail?: string;
   /** The import stopped and goes on where it was. */
   goesOn: boolean;
   /** No page is written yet, so the older versions of files can still be chosen. */
@@ -224,7 +227,7 @@ export function SiteWrite({
   onStarted: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(firstEmail);
   const [token, setToken] = useState('');
   const [pace, setPace] = useState(0);
   // What was chosen before stays chosen: the box starts from it, and is sent only once it shows it.
@@ -327,11 +330,14 @@ function UnfinishedImports({ onOpen }: { onOpen: (importId: string) => void }) {
  * The import from a site. The steps of a run are the same as for a backup, so the page passes them
  * in.
  */
-export function SiteImport({ steps }: { steps: (importId: string) => ReactNode }) {
+export function SiteImport({ steps }: { steps: (importId: string, tokenEmail: string) => ReactNode }) {
   const { t } = useTranslation();
   const [connection, setConnection] = useState<SiteConnection | null>(null);
   const [started, setStarted] = useState<string | null>(null);
+  // Kept while this page is open, for the form that asks for the token again. Never the token.
+  const [tokenEmail, setTokenEmail] = useState('');
   const reset = () => {
+    setTokenEmail('');
     setConnection(null);
     setStarted(null);
   };
@@ -341,7 +347,7 @@ export function SiteImport({ steps }: { steps: (importId: string) => ReactNode }
       <p className="muted">{t('exchange.fromSiteHelp')}</p>
       {started ? (
         <>
-          {steps(started)}
+          {steps(started, tokenEmail)}
           <p>
             <button type="button" onClick={reset}>
               {t('exchange.siteAnother')}
@@ -353,7 +359,12 @@ export function SiteImport({ steps }: { steps: (importId: string) => ReactNode }
       ) : (
         <>
           <UnfinishedImports onOpen={setStarted} />
-          <ConnectForm onConnected={setConnection} />
+          <ConnectForm
+            onConnected={(made, email) => {
+              setTokenEmail(email);
+              setConnection(made);
+            }}
+          />
         </>
       )}
     </section>

@@ -10,6 +10,7 @@ package confluenceapi
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/kenwerk/kenwerk/internal/apperr"
@@ -21,8 +22,8 @@ type Class uint8
 
 // The classes of error, in the words of the spec.
 const (
-	// ClassCredential: the token was refused, or has no access: a 401, or the 404 that Confluence Cloud
-	// answers a wrong or missing credential with on the first calls. The run stops as failed; a new
+	// ClassCredential: the token was refused, or has no access: a 401, or on the first calls the 403 or
+	// the 404 that Confluence Cloud answers a wrong or missing credential with. The run stops as failed; a new
 	// token may resume it.
 	ClassCredential Class = iota + 1
 	// ClassScope: a call the scopes should allow was refused. The run stops with the scope it lacked.
@@ -82,11 +83,18 @@ var classText = map[Class]string{ //nolint:gosec // G101: sentences for the scre
 	ClassTooManyPauses:   "The site kept asking for a pause, so the read stopped. It can go on later.",
 }
 
+// forbiddenAtFirstSentence is the words for a 403 on a call that checks a connection. It claims no
+// missing scope, because the site did not say that one is missing.
+const forbiddenAtFirstSentence = "The site did not accept the e-mail address and the token together, or the account of the token has no access."
+
 // refusedSentence is what a refused call says when the module that refused it names nothing of its own.
 // The error of a refused dial holds the address it was refused, which is not for a screen or a log.
 const refusedSentence = "it is not an address this installation may call."
 
 func (e *Error) Error() string {
+	if e.Class == ClassCredential && e.Status == http.StatusForbidden {
+		return forbiddenAtFirstSentence
+	}
 	if text, ok := classText[e.Class]; ok {
 		return text
 	}

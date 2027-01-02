@@ -132,6 +132,9 @@ test('a space of a site is read, and imported once the token is given again', as
   const go = page.getByRole('button', { name: 'Import', exact: true });
   await expect(go).toBeDisabled();
   await checkAccessibility(page);
+  // The e-mail address of the form before is there again; the token is not.
+  await expect(page.getByLabel('E-mail address of the token')).toHaveValue('reader@example.com');
+  await expect(page.getByLabel('Token', { exact: true })).toHaveValue('');
   await page.getByLabel('Also bring older versions of files').check();
   await page.getByLabel('Token', { exact: true }).fill(FAKE_TOKEN);
   await go.click();

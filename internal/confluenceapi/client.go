@@ -430,12 +430,16 @@ func (c *Client) unauthorized(call Call, a answer) error {
 	return &Error{Class: ClassCredential, Call: call, Status: a.status}
 }
 
-// denied403 is a refusal. On a call that is not about one item the token lacks a scope. On an item
+// denied403 is a refusal. On a call that checks a connection it can as well be a wrong address or
+// token, so no scope is named. On another call that is not about one item the token lacks a scope. On an item
 // it is a hidden item, until the same kind of call has been refused too often to be a coincidence.
 func (c *Client) denied403(call Call) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.denied[call.Kind]++
+	if call.First {
+		return &Error{Class: ClassCredential, Call: call, Status: http.StatusForbidden}
+	}
 	if !call.Item || c.denied[call.Kind] >= deniedInARow {
 		return &Error{Class: ClassScope, Call: call, Status: http.StatusForbidden, Missing: call.Scopes}
 	}

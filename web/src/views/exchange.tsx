@@ -522,7 +522,7 @@ function useImport(id: string | null) {
 }
 
 /** One run of an import: the report, then the run, then Undo. */
-function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
+function ImportSteps({ id, spaceId, siteEmail }: { id: string; spaceId?: string; siteEmail?: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const q = useImport(id);
@@ -600,7 +600,13 @@ function ImportSteps({ id, spaceId }: { id: string; spaceId?: string }) {
       {data.kind === 'bundle' && data.state === 'ready' && <PeopleTable run={data} onDone={refresh} />}
       {mayChooseKey && <ConfluenceChoices run={data} onDone={refresh} />}
       {fromSite && (data.state === 'ready' || mayGoOn) && (
-        <SiteWrite importId={id} goesOn={mayGoOn} mayChooseVersions={!data.space_id} onStarted={refresh} />
+        <SiteWrite
+          importId={id}
+          goesOn={mayGoOn}
+          mayChooseVersions={!data.space_id}
+          firstEmail={siteEmail}
+          onStarted={refresh}
+        />
       )}
       {!fromSite && (data.state === 'ready' || mayGoOn) && (
         <p>
@@ -791,7 +797,7 @@ function ConfluenceImport() {
 
 /** The scoped token of a site: read from the site, reported, and written in a later release. */
 function SiteConfluenceImport() {
-  return <SiteImport steps={(id) => <ImportSteps id={id} />} />;
+  return <SiteImport steps={(id, email) => <ImportSteps id={id} siteEmail={email} />} />;
 }
 
 function BundleImport() {
