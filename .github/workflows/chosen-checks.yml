@@ -1,0 +1,121 @@
+name: chosen checks of a branch
+on:
+  push:
+    branches: ["run-*"]
+permissions:
+  contents: read
+jobs:
+  go:
+    name: go ${{ matrix.one.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        one: [{"n": 2, "cmd": "make fmt-check vet staticcheck lint"}, {"n": 3, "cmd": "TEST_JOB=1/3 make test-race"}, {"n": 4, "cmd": "TEST_JOB=2/3 make test-race"}, {"n": 5, "cmd": "TEST_JOB=3/3 make test-race"}, {"n": 8, "cmd": "git fetch -q --depth=1 origin 92559c1d5df215e16da4d883807bd345bbc3fce3 && git diff --name-only 92559c1d5df215e16da4d883807bd345bbc3fce3 HEAD > /tmp/changed && git show 92559c1d5df215e16da4d883807bd345bbc3fce3:scripts/mutation-check.sh > /tmp/before.sh && MUTATION_APPLY_ONLY=1 MUTATION_BUILD_CHANGED=/tmp/changed MUTATION_BUILD_BEFORE=/tmp/before.sh bash scripts/mutation-check.sh"}]
+    runs-on: ubuntu-latest
+    # Above the limit of 60 minutes that test-race.sh gives a test process, so that a hanging
+    # test is stopped by Go, which names it.
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_USER: kenwerk
+          POSTGRES_PASSWORD: kenwerk
+          POSTGRES_DB: kenwerk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kenwerk"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KENWERK_TEST_DATABASE_URL: postgres://kenwerk:kenwerk@localhost:5432/kenwerk?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A cache of its own for the build with the race detector. Under the key the other jobs
+      # use, the one that ends first saves it, and none of them builds with the race detector.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            scripts/test-race.sh
+      # The tests make and drop many databases, and this server is thrown away with the job, so
+      # it need not survive a crash; compose.dev.yaml runs them the same way. SHOW puts the
+      # settings in force into the log, and the last line fails the step if one is still on.
+      - name: the test database without crash safety
+        run: |
+          sql() { docker exec ${{ job.services.postgres.id }} psql -U kenwerk -d kenwerk -v ON_ERROR_STOP=1 -Atc "$1"; }
+          for setting in fsync synchronous_commit full_page_writes; do
+            sql "ALTER SYSTEM SET $setting = off"
+          done
+          sql "SELECT pg_reload_conf()"
+          # The reload takes a moment to reach a new session.
+          for _ in $(seq 1 20); do [ "$(sql 'SHOW fsync')" = off ] && break; sleep 0.5; done
+          for setting in fsync synchronous_commit full_page_writes; do
+            now=$(sql "SHOW $setting")
+            echo "$setting = $now"
+            test "$now" = off
+          done
+      # xmllint checks the OpenDocument export against the schema of OASIS (wave OD1); the
+      # test fails in CI without it rather than skip.
+      - name: install xmllint
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libxml2-utils
+      - name: the chosen check
+        env:
+          CHOSEN: ${{ matrix.one.cmd }}
+        run: bash -eo pipefail -c "$CHOSEN"
+  web:
+    name: web ${{ matrix.one.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        one: [{"n": 1, "cmd": "make web-check"}]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A spec file in no group of the job "e2e-shard", or in two, fails here within a minute.
+      - name: every end-to-end spec is in exactly one group
+        run: make e2e-shards
+      - name: a failed image pull is tried again only when that can help
+        run: bash scripts/pull-images-test.sh
+      - name: the image tag main moves only for the newest commit of main
+        run: bash scripts/point-main-test.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The Node that ships: the web build stage of the Dockerfile and the collab image.
+          node-version: 26
+      - name: install
+        run: npm ci --no-fund --no-audit
+        working-directory: web
+      - name: the chosen check
+        env:
+          CHOSEN: ${{ matrix.one.cmd }}
+        run: bash -eo pipefail -c "$CHOSEN"
+  e2e:
+    name: e2e ${{ matrix.one.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        one: [{"n": 6, "cmd": "bash scripts/e2e-shards.sh run a"}, {"n": 7, "cmd": "bash scripts/e2e-shards.sh run b"}]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: start the development containers
+        run: bash scripts/dev up
+      - name: install frontend packages
+        run: bash scripts/dev sh -c "cd web && npm ci --no-fund --no-audit"
+      - name: the chosen check
+        env:
+          CHOSEN: ${{ matrix.one.cmd }}
+        run: bash -eo pipefail -c "$CHOSEN"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: results-${{ matrix.one.n }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 2
