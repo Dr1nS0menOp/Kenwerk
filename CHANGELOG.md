@@ -4,6 +4,19 @@ Plain-language notes per release. Every entry has an "Upgrade impact" line.
 
 ## Unreleased
 
+### Fixed: what a random click test found (wave FX60)
+- Cancelling a comment while it was being sent placed it anyway: Cancel now waits. A picture or a Word file that arrives after you left the page is no longer put anywhere
+- Giving a role across the instance to an example person of the Welcome space now says why it cannot, instead of failing
+- A new space that is refused, for an unknown preset or a page of its template, no longer leaves a half-made space behind
+- A refusal that comes from something between the browser and Kenwerk, such as a firewall, now says so
+- In maintenance, marking comments as seen, undoing a delete and dropping a private draft no longer fail unnoticed by the screen
+- A request the browser broke off is no longer counted as a failure of the server
+- A start refused for going too fast offers "Try again", and tries once by itself
+- A menu whose entries arrive after it opened stays on the screen
+- An import from a site that refuses the first call no longer claims a missing scope, and the form that asks for the token again keeps the e-mail address while the page is open
+- The form of the AI model shows examples of what to enter
+- Upgrade impact: none
+
 ### Fixed: a timeline reads well on every page width (wave TL1)
 - The words in a Timeline block keep the size of other small text. On a wide page they grew with the block
 - Items of one lane that overlap in time, or whose words would, stand on rows of their own

@@ -11,17 +11,15 @@ import { api, type Attachment, type Json } from '../../api';
 import { keepOpenAcrossReload, useOpenAfterReload, useSaveBeforeReload } from '../../before-reload';
 import { dropDraft, keepDraft, readDraft, usePerson } from '../../personal';
 import { match, navigate } from '../../router';
-import { AttachmentImage, attachmentNode } from '../editor/attachments';
+import { AttachmentImage } from '../editor/attachments';
 import { MentionSuggestions } from '../editor/insert';
 import { Mention } from '../editor/people';
 import { IconBold, IconBullet, IconCode, IconItalic, IconPicture } from '../icons';
 import { useToast } from '../toast';
 import { ErrorNote } from '../ui';
+import { EMPTY_COMMENT, emptyComment, insertPicture } from './comment-editor';
 
 const BUTTON_ICON_SIZE = 16;
-// As an object, because an empty string would go through an HTML parser, which the
-// Content Security Policy refuses.
-const EMPTY_COMMENT: Json = { type: 'doc', content: [{ type: 'paragraph' }] };
 
 const SubmitKey = Extension.create<{ submit: () => void }>({
   name: 'submitComment',
@@ -206,7 +204,7 @@ export function CommentBox({
 
   const clear = () => {
     dropDraft(person, draftKey);
-    editor.commands.setContent(EMPTY_COMMENT, { emitUpdate: true });
+    emptyComment(editor);
   };
   const addImage = async (file: File) => {
     setFailed(null);
@@ -215,7 +213,7 @@ export function CommentBox({
         `/pages/${pageId}/attachments?filename=${encodeURIComponent(file.name)}`,
         file,
       );
-      if (attachment.inline) editor.chain().focus().insertContent(attachmentNode(attachment)).run();
+      if (attachment.inline) insertPicture(editor, attachment);
       else setFailed(new Error(t('comments.notAnImage')));
     } catch (error) {
       setFailed(error);
@@ -253,7 +251,7 @@ export function CommentBox({
           {submitLabel}
         </button>
         {onCancel && (
-          <button type="button" className="quiet" onClick={onCancel}>
+          <button type="button" className="quiet" disabled={busy} onClick={onCancel}>
             {t('common.cancel')}
           </button>
         )}

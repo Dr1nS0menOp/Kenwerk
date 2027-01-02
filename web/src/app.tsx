@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readPagePath, type PageScreen } from './addresses';
@@ -491,11 +491,44 @@ function Routes({ me }: { me: Me }) {
   );
 }
 
+/**
+ * Asks once more by itself after the wait that a refusal for going too fast names. The flag lives
+ * as long as the app, because asking again shows the loading screen in between.
+ */
+function useRetryOnce(error: unknown, again: () => unknown): void {
+  const tried = useRef(false);
+  const seconds = error instanceof ApiError && error.status === 429 ? error.retryAfter : undefined;
+  useEffect(() => {
+    if (seconds === undefined || tried.current) return;
+    const timer = window.setTimeout(() => {
+      tried.current = true;
+      again();
+    }, seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds, again]);
+}
+
+/** Nothing to show because who is signed in could not be asked: why, and a way to ask again. */
+function Unanswered({ error, again }: { error: unknown; again: () => unknown }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <ErrorNote error={error} />
+      <p>
+        <button type="button" onClick={() => again()}>
+          {t('app.tryAgain')}
+        </button>
+      </p>
+    </>
+  );
+}
+
 export function App() {
   const { pathname } = useLocation();
   const asked = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/me') });
   const session = sessionOf(asked);
   const personChanged = usePersonChanged();
+  useRetryOnce(asked.error, asked.refetch);
   useImportedFont();
   useAccent();
   const theme = asked.data?.preferences.theme;
@@ -514,7 +547,7 @@ export function App() {
     goToLogin(pathname === '/' ? '/' : pathname + window.location.search);
     return null;
   }
-  if (session.is === 'unknown') return <ErrorNote error={session.error} />;
+  if (session.is === 'unknown') return <Unanswered error={session.error} again={asked.refetch} />;
   const { me } = session;
   // In the place of every screen: what they hold is not for the next person to see.
   if (personChanged) return <PersonChanged me={me} />;

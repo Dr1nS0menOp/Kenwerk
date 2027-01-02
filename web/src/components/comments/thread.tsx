@@ -33,17 +33,19 @@ function Item({ page, comment, onReply }: { page: PageDetail; comment: Comment; 
       await refresh();
     },
   });
-  const undo = async () => {
-    await api.post(`/comments/${comment.id}/undo-delete`);
-    await refresh();
-  };
+  // From the notice after a delete; by then this comment can be gone from the screen.
+  const undo = useMutation({
+    mutationFn: () => api.post(`/comments/${comment.id}/undo-delete`),
+    onSuccess: refresh,
+    onError: (error) => toast({ message: error.message }),
+  });
   const remove = useMutation({
     mutationFn: () => api.del(`/comments/${comment.id}`),
     onSuccess: async () => {
       await refresh();
       toast({
         message: t('comments.deleted'),
-        action: { label: t('page.undo'), run: () => void undo() },
+        action: { label: t('page.undo'), run: () => undo.mutate() },
       });
     },
   });

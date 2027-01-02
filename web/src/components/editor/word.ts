@@ -19,6 +19,8 @@ export function pickWordFile(editor: Editor, pageId: string, onMessage: (text: s
     api
       .upload<DraftContent>(`/pages/${pageId}/import-word`, file)
       .then((got) => {
+        // The page can have been left while the file was read.
+        if (editor.isDestroyed) return;
         editor.chain().focus().insertContent(got.content).run();
         got.warnings.forEach(onMessage);
       })

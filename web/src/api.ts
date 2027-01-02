@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The frontend uses only the public API, like any other client (blueprint 01).
+import i18n from './i18n';
 import type { Condition } from './template-conditions';
 import type { FieldSpec } from './template-fields';
 import { notePersonChanged, requestPerson } from './request-person';
@@ -24,6 +25,9 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+
+  /** The seconds a refusal for going too fast asks to wait, from `Retry-After`. */
+  retryAfter?: number;
 }
 
 /** How a request goes out, apart from what it asks. */
@@ -62,6 +66,7 @@ function personHeaders(): Record<string, string> {
   return person === null ? {} : { [PERSON_HEADER]: person };
 }
 const NO_CONTENT = 204;
+const STOPPED_IN_BETWEEN = [403, 406];
 
 // Module state, on purpose: `api` is used outside React, and what answers a request
 // for proof is a dialog inside it. `ReauthProvider` sets this once.
@@ -123,18 +128,29 @@ async function errorOf(res: Response): Promise<ApiError> {
   let message = res.statusText;
   let fields: FieldProblem[] = [];
   let details: Record<string, unknown> = {};
+  let fromKenwerk = false;
   try {
     const e = (await res.json()) as {
       error?: { code: string; message: string; fields?: FieldProblem[]; details?: Record<string, unknown> };
     };
+    fromKenwerk = !!e.error;
     if (e.error) ({ code, message } = e.error);
     fields = e.error?.fields ?? [];
     details = e.error?.details ?? {};
   } catch {
     // not JSON: keep the status text
   }
+  // Kenwerk words every one of these refusals itself, so one without its words came from something in
+  // between, such as a firewall or a proxy.
+  if (!fromKenwerk && STOPPED_IN_BETWEEN.includes(res.status)) {
+    code = 'stopped_in_between';
+    message = i18n.t('app.stoppedInBetween');
+  }
   if (code === 'person_changed') notePersonChanged();
-  return new ApiError(res.status, code, message, fields, details);
+  const error = new ApiError(res.status, code, message, fields, details);
+  const wait = Number(res.headers.get('Retry-After'));
+  if (wait > 0) error.retryAfter = wait;
+  return error;
 }
 
 async function send(call: Call): Promise<Response> {

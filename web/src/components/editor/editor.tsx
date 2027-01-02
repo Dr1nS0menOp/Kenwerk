@@ -541,7 +541,7 @@ export function DocumentEditor({
 
   /** Selects the image just added, and offers to describe it: screen readers need that (EDT-075). */
   const offerDescription = () => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
     const { doc, selection } = editor.state;
     const at = selection.from - 1;
     if (at >= 0 && doc.nodeAt(at)?.type.name === 'image') editor.commands.setNodeSelection(at);
@@ -562,7 +562,8 @@ export function DocumentEditor({
       try {
         const attachment = await uploadAsking(pageId, file, askAboutName, watchUpload(file));
         // After the selection, never over it: the previous file is still selected.
-        if (attachment) {
+        // The page can have been left while the file went up.
+        if (attachment && !editor?.isDestroyed) {
           editor
             ?.chain()
             .focus()

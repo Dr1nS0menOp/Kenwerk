@@ -179,9 +179,16 @@ export function Menu({
   const button = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
-    if (!open || !list.current || !button.current) return;
-    if (floating) placeBeside(list.current, button.current);
-    else keepOnScreen(list.current, button.current);
+    const shown = list.current;
+    const opener = button.current;
+    if (!open || !shown || !opener) return;
+    const place = () => (floating ? placeBeside(shown, opener) : keepOnScreen(shown, opener));
+    place();
+    // Entries that arrive later, such as those asked from the server, make the list larger.
+    // Placing waits for the next frame, so that it does not resize what is being observed.
+    const grown = new ResizeObserver(() => window.requestAnimationFrame(place));
+    grown.observe(shown);
+    return () => grown.disconnect();
   }, [open, floating]);
 
   useEffect(() => {

@@ -868,7 +868,7 @@ function Form({ data, together, link }: { data: Loaded; together: Together | nul
   };
   const dropPrivateDraft = () => {
     setOfferDraft(false);
-    void requests.run(() => api.del(`/pages/${page.id}/draft`));
+    requests.run(() => api.del(`/pages/${page.id}/draft`)).catch(setError);
   };
 
   const published = page.status === 'published';
