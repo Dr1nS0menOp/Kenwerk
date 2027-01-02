@@ -11049,7 +11049,7 @@ mutate_web "a kept draft forgets the version it was made on" src/views/edit.tsx 
 mutate_web "a kept draft forgets what it knew of the proposals" src/views/edit.tsx \
   's.replace("    turn: turnOf(draft),\n", "")' src/views/organise.test.ts
 mutate_web "a kept copy is read without its version" src/views/edit.tsx \
-  's.replace("      ...(typeof value.base === \"number\" ? { base: value.base } : {}),\n".replace(chr(34), chr(39)), "")' src/views/organise.test.ts
+  's.replace("typeof value.base === \x27number\x27", "false")' src/views/organise.test.ts
 mutate_web "the other draft is offered as a text that was not saved" src/views/edit.tsx \
   's.replace("      ...(value.isOtherDraft ? { isOtherDraft: true } : {}),\n", "")' src/views/organise.test.ts
 
