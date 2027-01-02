@@ -22,9 +22,9 @@ var shapesJSON []byte
 
 // routeShape is what one route takes and answers, as internal/apishape writes it.
 type routeShape struct {
-	Body      map[string]any            `json:"body"`
-	OtherBody string                    `json:"other_body"`
-	Query     []queryShape              `json:"query"`
+	Body      map[string]any `json:"body"`
+	OtherBody string         `json:"other_body"`
+	Query     []queryShape   `json:"query"`
 	// Answers holds the JSON of each status, and nil for a status that answers no JSON.
 	Answers map[string]map[string]any `json:"answers"`
 	// Media are the kinds of answer that are no JSON, by status.
@@ -87,6 +87,7 @@ func (r routeShape) covers(gap string) bool {
 	}
 	return len(r.Answers) > 0
 }
+
 type queryShape struct {
 	Name   string         `json:"name"`
 	Schema map[string]any `json:"schema"`

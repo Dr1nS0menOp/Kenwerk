@@ -66,8 +66,8 @@ func TestDescribeAPIRefusesWhatItCannotAnswer(t *testing.T) {
 		question map[string]any
 		says     string
 	}{
-		"an unknown tag":     {map[string]any{"tag": "nowhere"}, "pages"},
-		"a path and a tag":   {map[string]any{"path": "/api/v1/pages/{id}/draft", "tag": "pages"}, "not both"},
+		"an unknown tag":   {map[string]any{"tag": "nowhere"}, "pages"},
+		"a path and a tag": {map[string]any{"path": "/api/v1/pages/{id}/draft", "tag": "pages"}, "not both"},
 	} {
 		if text, failed := described(t, c.question); !failed || !strings.Contains(text, c.says) {
 			t.Errorf("%s: failed %v: %.300s", name, failed, text)

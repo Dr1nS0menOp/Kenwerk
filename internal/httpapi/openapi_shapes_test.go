@@ -165,6 +165,7 @@ func TestAPartThatCannotBeReadIsFilledByHandOrRefused(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
 // What the generator cannot see is named by hand, never left open.
 func TestNoRouteLeavesOpenWhatItTakesOrAnswers(t *testing.T) {
 	shapes, err := readShapes()

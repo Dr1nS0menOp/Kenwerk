@@ -31,8 +31,8 @@ type wireDescription struct {
 }
 
 type wireOperation struct {
-	Parameters []struct{ Name, In string }  `json:"parameters"`
-	Responses  map[string]wireResponse `json:"responses"`
+	Parameters []struct{ Name, In string } `json:"parameters"`
+	Responses  map[string]wireResponse     `json:"responses"`
 }
 
 type wireResponse struct {

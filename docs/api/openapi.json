@@ -398,6 +398,16 @@
               "message": {
                 "type": "string"
               },
+              "pending_action": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PendingRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "scope": {
                 "type": "string"
               }
@@ -568,6 +578,22 @@
             "type": "boolean"
           },
           "status": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PendingRef": {
+        "properties": {
+          "ends_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "url": {
             "type": "string"
           }
         },
@@ -12360,6 +12386,20 @@
         },
         "type": "object"
       },
+      "settings.AccentColours": {
+        "properties": {
+          "accent": {
+            "type": "string"
+          },
+          "hover": {
+            "type": "string"
+          },
+          "tint": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "settings.Access": {
         "properties": {
           "guest_invites": {
@@ -16505,8 +16545,24 @@
           },
           {
             "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "space_id",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "format": "date-time",
               "type": "string"
             }
           }
@@ -16524,7 +16580,14 @@
                       "type": "array"
                     },
                     "next_before_seq": {
-                      "type": "integer"
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
                     }
                   },
                   "type": "object"
@@ -16607,8 +16670,24 @@
           },
           {
             "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "space_id",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "format": "date-time",
               "type": "string"
             }
           }
@@ -16806,6 +16885,7 @@
             "in": "query",
             "name": "from",
             "schema": {
+              "format": "date",
               "type": "string"
             }
           },
@@ -16813,6 +16893,7 @@
             "in": "query",
             "name": "to",
             "schema": {
+              "format": "date",
               "type": "string"
             }
           }
@@ -17335,7 +17416,14 @@
                       },
                       "type": "array"
                     },
-                    "processes": {},
+                    "processes": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {}
+                      ]
+                    },
                     "settings": {
                       "items": {
                         "$ref": "#/components/schemas/ConfigurationRow"
@@ -19442,9 +19530,10 @@
                   },
                   "type": "object"
                 }
-              }
+              },
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as JSON."
+            "description": "Done, as JSON or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -19506,9 +19595,10 @@
                   },
                   "type": "object"
                 }
-              }
+              },
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as JSON."
+            "description": "Done, as JSON or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -20381,9 +20471,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "*/*": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */*."
           },
           "default": {
             "content": {
@@ -22628,14 +22718,14 @@
             "in": "query",
             "name": "min_mib",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
             "in": "query",
             "name": "min_pages",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -22649,7 +22739,7 @@
             "in": "query",
             "name": "quiet_months",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           },
           {
@@ -23370,7 +23460,7 @@
             "in": "query",
             "name": "unused_days",
             "schema": {
-              "type": "string"
+              "type": "integer"
             }
           }
         ],
@@ -25650,7 +25740,69 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "accent": {
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/settings.AccentColours"
+                      },
+                      "type": "object"
+                    },
+                    "banner": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "build": {
+                      "type": "string"
+                    },
+                    "font": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "$ref": "#/components/schemas/FontJSON"
+                        }
+                      ]
+                    },
+                    "help_url": {
+                      "type": "string"
+                    },
+                    "login_welcome": {
+                      "type": "string"
+                    },
+                    "logo": {
+                      "type": "string"
+                    },
+                    "mail_ready": {
+                      "type": "boolean"
+                    },
+                    "maintenance": {
+                      "$ref": "#/components/schemas/settings.Maintenance"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "organisation": {
+                      "type": "string"
+                    },
                     "revision": {
+                      "type": "string"
+                    },
+                    "self_signup": {
+                      "type": "boolean"
+                    },
+                    "terms_url": {
+                      "type": "string"
+                    },
+                    "welcome_page": {
                       "type": "string"
                     }
                   },
@@ -25692,9 +25844,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "*/*": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */*."
           },
           "default": {
             "content": {
@@ -25720,9 +25872,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "*/*": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */*."
           },
           "default": {
             "content": {
@@ -26086,9 +26238,10 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {},
               "application/octet-stream": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */* or application/octet-stream."
           },
           "default": {
             "content": {
@@ -26607,9 +26760,10 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {},
               "application/octet-stream": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */* or application/octet-stream."
           },
           "default": {
             "content": {
@@ -27056,15 +27210,7 @@
     "/api/v1/auth/oidc/backchannel-logout": {
       "post": {
         "operationId": "post /api/v1/auth/oidc/backchannel-logout",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "logout_token",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "requestBody": {
           "content": {
             "application/x-www-form-urlencoded": {}
@@ -28111,6 +28257,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -28120,9 +28282,10 @@
                 "schema": {
                   "$ref": "#/components/schemas/pages.Report"
                 }
-              }
+              },
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as JSON."
+            "description": "Done, as JSON or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -31830,7 +31993,78 @@
     "/api/v1/oauth/consent": {
       "get": {
         "operationId": "get /api/v1/oauth/consent",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "redirect_uri",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "response_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code_challenge",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code_challenge_method",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resource",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prompt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "response_mode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -31968,9 +32202,10 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {},
               "application/octet-stream": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */* or application/octet-stream."
           },
           "default": {
             "content": {
@@ -36388,9 +36623,10 @@
                   },
                   "type": "object"
                 }
-              }
+              },
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as JSON."
+            "description": "Done, as JSON or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -38889,23 +39125,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "contentMediaType": "application/json",
-                      "type": "string"
-                    },
-                    {
-                      "properties": {
-                        "approved": {
-                          "items": {
-                            "$ref": "#/components/schemas/ApprovedJSON"
-                          },
-                          "type": "array"
-                        }
+                  "properties": {
+                    "approved": {
+                      "items": {
+                        "$ref": "#/components/schemas/ApprovedJSON"
                       },
-                      "type": "object"
+                      "type": "array"
                     }
-                  ]
+                  },
+                  "type": "object"
                 }
               }
             },
@@ -40525,6 +40753,14 @@
           },
           {
             "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "schema": {
               "type": "string"
@@ -40549,6 +40785,14 @@
             "in": "query",
             "name": "titles",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "format": "date-time",
               "type": "string"
             }
           }
@@ -42292,6 +42536,22 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -42337,6 +42597,7 @@
             "in": "query",
             "name": "from",
             "schema": {
+              "format": "date",
               "type": "string"
             }
           },
@@ -42344,6 +42605,7 @@
             "in": "query",
             "name": "to",
             "schema": {
+              "format": "date",
               "type": "string"
             }
           }
@@ -42539,9 +42801,48 @@
           },
           {
             "in": "query",
+            "name": "broken_links",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "changed_from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "changed_until",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "contributor_id",
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_until",
+            "schema": {
+              "format": "date",
               "type": "string"
             }
           },
@@ -42575,6 +42876,20 @@
           },
           {
             "in": "query",
+            "name": "orphaned",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "owner_disabled",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "owner_id",
             "schema": {
               "format": "uuid",
@@ -42583,7 +42898,21 @@
           },
           {
             "in": "query",
+            "name": "past_review",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "restricted",
             "schema": {
               "type": "string"
             }
@@ -42598,6 +42927,13 @@
           {
             "in": "query",
             "name": "stage",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "with_parents",
             "schema": {
               "type": "string"
             }
@@ -42780,6 +43116,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -42789,9 +43141,10 @@
                 "schema": {
                   "$ref": "#/components/schemas/pages.Report"
                 }
-              }
+              },
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as JSON."
+            "description": "Done, as JSON or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -43585,9 +43938,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "*/*": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */*."
           },
           "304": {
             "description": "Done, without a body."
@@ -43842,9 +44195,10 @@
                   },
                   "type": "object"
                 }
-              }
+              },
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as JSON."
+            "description": "Done, as JSON or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -45726,9 +46080,10 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "application/jsonl; charset=utf-8": {},
+              "text/csv; charset=utf-8": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as application/jsonl; charset=utf-8 or text/csv; charset=utf-8."
           },
           "default": {
             "content": {
@@ -49354,9 +49709,10 @@
         "responses": {
           "200": {
             "content": {
+              "*/*": {},
               "application/octet-stream": {}
             },
-            "description": "Done, as application/octet-stream."
+            "description": "Done, as */* or application/octet-stream."
           },
           "default": {
             "content": {
@@ -51580,6 +51936,14 @@
           {
             "in": "query",
             "name": "page",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "person",
             "schema": {
               "format": "uuid",
               "type": "string"

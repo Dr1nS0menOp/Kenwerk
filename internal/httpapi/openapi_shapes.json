@@ -448,10 +448,12 @@
   },
   "GET /.well-known/security.txt": {
    "answers": {
-    "200": {
-     "contentMediaType": "text/plain; charset=utf-8",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "text/plain; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/access-requests/{id}": {
@@ -577,8 +579,22 @@
      }
     },
     {
+     "name": "since",
+     "schema": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    {
      "name": "space_id",
      "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "until",
+     "schema": {
+      "format": "date-time",
       "type": "string"
      }
     }
@@ -593,7 +609,14 @@
        "type": "array"
       },
       "next_before_seq": {
-       "type": "integer"
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "integer"
+        }
+       ]
       }
      },
      "type": "object"
@@ -645,17 +668,33 @@
      }
     },
     {
+     "name": "since",
+     "schema": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    {
      "name": "space_id",
      "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "until",
+     "schema": {
+      "format": "date-time",
       "type": "string"
      }
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "text/csv; charset=utf-8",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/admin/audit-events/verify": {
@@ -689,12 +728,14 @@
     {
      "name": "from",
      "schema": {
+      "format": "date",
       "type": "string"
      }
     },
     {
      "name": "to",
      "schema": {
+      "format": "date",
       "type": "string"
      }
     }
@@ -808,7 +849,14 @@
        },
        "type": "array"
       },
-      "processes": {},
+      "processes": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {}
+       ]
+      },
       "settings": {
        "items": {
         "$ref": "#/components/schemas/ConfigurationRow"
@@ -1112,6 +1160,11 @@
      },
      "type": "object"
     }
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/admin/insights/search": {
@@ -1147,6 +1200,11 @@
      },
      "type": "object"
     }
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/admin/instance-name": {
@@ -1261,10 +1319,12 @@
   },
   "GET /api/v1/admin/monitoring/{kind}": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*"
+    ]
    }
   },
   "GET /api/v1/admin/office-editor/state": {
@@ -1580,13 +1640,13 @@
     {
      "name": "min_mib",
      "schema": {
-      "type": "string"
+      "type": "integer"
      }
     },
     {
      "name": "min_pages",
      "schema": {
-      "type": "string"
+      "type": "integer"
      }
     },
     {
@@ -1598,7 +1658,7 @@
     {
      "name": "quiet_months",
      "schema": {
-      "type": "string"
+      "type": "integer"
      }
     },
     {
@@ -1766,7 +1826,7 @@
     {
      "name": "unused_days",
      "schema": {
-      "type": "string"
+      "type": "integer"
      }
     }
    ],
@@ -2031,7 +2091,69 @@
    "answers": {
     "200": {
      "properties": {
+      "accent": {
+       "additionalProperties": {
+        "$ref": "#/components/schemas/settings.AccentColours"
+       },
+       "type": "object"
+      },
+      "banner": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        }
+       ]
+      },
+      "build": {
+       "type": "string"
+      },
+      "font": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/components/schemas/FontJSON"
+        }
+       ]
+      },
+      "help_url": {
+       "type": "string"
+      },
+      "login_welcome": {
+       "type": "string"
+      },
+      "logo": {
+       "type": "string"
+      },
+      "mail_ready": {
+       "type": "boolean"
+      },
+      "maintenance": {
+       "$ref": "#/components/schemas/settings.Maintenance"
+      },
+      "name": {
+       "type": "string"
+      },
+      "organisation": {
+       "type": "string"
+      },
       "revision": {
+       "type": "string"
+      },
+      "self_signup": {
+       "type": "boolean"
+      },
+      "terms_url": {
+       "type": "string"
+      },
+      "welcome_page": {
        "type": "string"
       }
      },
@@ -2049,18 +2171,22 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*"
+    ]
    }
   },
   "GET /api/v1/appearance/logo": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*"
+    ]
    }
   },
   "GET /api/v1/approvals/{id}": {
@@ -2080,19 +2206,24 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*",
+     "application/octet-stream"
+    ]
    }
   },
   "GET /api/v1/attachments/{id}/preview.pdf": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    },
+    "200": null,
     "304": null
+   },
+   "media": {
+    "200": [
+     "application/octet-stream"
+    ]
    }
   },
   "GET /api/v1/attachments/{id}/text": {
@@ -2119,10 +2250,13 @@
   },
   "GET /api/v1/attachments/{id}/versions/{number}/content": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*",
+     "application/octet-stream"
+    ]
    }
   },
   "GET /api/v1/auth/invitation": {
@@ -2275,12 +2409,31 @@
      "schema": {
       "type": "string"
      }
+    },
+    {
+     "name": "from",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    {
+     "name": "to",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
     }
    ],
    "answers": {
     "200": {
      "$ref": "#/components/schemas/pages.Report"
     }
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/directory": {
@@ -2337,10 +2490,12 @@
   },
   "GET /api/v1/exports/{id}/file": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "application/octet-stream"
+    ]
    }
   },
   "GET /api/v1/feed": {
@@ -2969,7 +3124,10 @@
     "200": {
      "$ref": "#/components/schemas/ConsentAnswer"
     }
-   }
+   },
+   "gaps": [
+    "query"
+   ]
   },
   "GET /api/v1/office/items/{id}": {
    "answers": {
@@ -2988,10 +3146,13 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*",
+     "application/octet-stream"
+    ]
    }
   },
   "GET /api/v1/office/items/{id}/text": {
@@ -3026,10 +3187,12 @@
   },
   "GET /api/v1/openapi.json": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/json",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "application/json"
+    ]
    }
   },
   "GET /api/v1/pages/{id}": {
@@ -3255,10 +3418,12 @@
   },
   "GET /api/v1/pages/{id}/export.md": {
    "answers": {
-    "200": {
-     "contentMediaType": "text/markdown; charset=utf-8",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "text/markdown; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/pages/{id}/export.zip": {
@@ -3425,10 +3590,12 @@
   },
   "GET /api/v1/pages/{id}/preview/picture": {
    "answers": {
-    "200": {
-     "contentMediaType": "image/png",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "image/png"
+    ]
    }
   },
   "GET /api/v1/pages/{id}/proposals": {
@@ -3557,6 +3724,11 @@
      },
      "type": "object"
     }
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/pages/{id}/release": {
@@ -3896,10 +4068,12 @@
   },
   "GET /api/v1/people/{id}/picture": {
    "answers": {
-    "200": {
-     "contentMediaType": "image/png",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "image/png"
+    ]
    }
   },
   "GET /api/v1/posts": {
@@ -4207,6 +4381,13 @@
      }
     },
     {
+     "name": "since",
+     "schema": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    {
      "name": "sort",
      "schema": {
       "type": "string"
@@ -4228,6 +4409,13 @@
     {
      "name": "titles",
      "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "until",
+     "schema": {
+      "format": "date-time",
       "type": "string"
      }
     }
@@ -4528,13 +4716,29 @@
       "format": "uuid",
       "type": "string"
      }
+    },
+    {
+     "name": "since",
+     "schema": {
+      "format": "date-time",
+      "type": "string"
+     }
+    },
+    {
+     "name": "until",
+     "schema": {
+      "format": "date-time",
+      "type": "string"
+     }
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/x-ndjson; charset=utf-8",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "application/x-ndjson; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/spaces/{id}/automation/usage": {
@@ -4542,12 +4746,14 @@
     {
      "name": "from",
      "schema": {
+      "format": "date",
       "type": "string"
      }
     },
     {
      "name": "to",
      "schema": {
+      "format": "date",
       "type": "string"
      }
     }
@@ -4577,9 +4783,43 @@
   "GET /api/v1/spaces/{id}/content": {
    "query": [
     {
+     "name": "broken_links",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "changed_from",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    {
+     "name": "changed_until",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    {
      "name": "contributor_id",
      "schema": {
       "format": "uuid",
+      "type": "string"
+     }
+    },
+    {
+     "name": "created_from",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    {
+     "name": "created_until",
+     "schema": {
+      "format": "date",
       "type": "string"
      }
     },
@@ -4608,6 +4848,18 @@
      }
     },
     {
+     "name": "orphaned",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "owner_disabled",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
      "name": "owner_id",
      "schema": {
       "format": "uuid",
@@ -4615,7 +4867,19 @@
      }
     },
     {
+     "name": "past_review",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
      "name": "q",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "restricted",
      "schema": {
       "type": "string"
      }
@@ -4628,6 +4892,12 @@
     },
     {
      "name": "stage",
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "with_parents",
      "schema": {
       "type": "string"
      }
@@ -4657,12 +4927,31 @@
      "schema": {
       "type": "string"
      }
+    },
+    {
+     "name": "from",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
+    },
+    {
+     "name": "to",
+     "schema": {
+      "format": "date",
+      "type": "string"
+     }
     }
    ],
    "answers": {
     "200": {
      "$ref": "#/components/schemas/pages.Report"
     }
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/spaces/{id}/export.zip": {
@@ -4768,11 +5057,13 @@
   },
   "GET /api/v1/spaces/{id}/icon": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    },
+    "200": null,
     "304": null
+   },
+   "media": {
+    "200": [
+     "*/*"
+    ]
    }
   },
   "GET /api/v1/spaces/{id}/insights": {
@@ -4835,6 +5126,11 @@
      },
      "type": "object"
     }
+   },
+   "media": {
+    "200": [
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/spaces/{id}/insights/people": {
@@ -5141,10 +5437,13 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "application/jsonl; charset=utf-8",
+     "text/csv; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/spaces/{id}/releases/history": {
@@ -5705,10 +6004,13 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "*/*",
+     "application/octet-stream"
+    ]
    }
   },
   "GET /api/v1/templates/{id}/newest": {
@@ -5818,10 +6120,12 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/xml; charset=utf-8",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "application/xml; charset=utf-8"
+    ]
    }
   },
   "GET /api/v1/whiteboards/{id}/text": {
@@ -5927,7 +6231,10 @@
      }
     }
    ],
-   "answers": {}
+   "answers": {},
+   "gaps": [
+    "query"
+   ]
   },
   "GET /collab/documents/{id}": {
    "query": [
@@ -5939,11 +6246,13 @@
     }
    ],
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    },
+    "200": null,
     "204": null
+   },
+   "media": {
+    "200": [
+     "application/octet-stream"
+    ]
    }
   },
   "GET /livez": {
@@ -5961,10 +6270,12 @@
   },
   "GET /metrics": {
    "answers": {
-    "200": {
-     "contentMediaType": "text/plain; version=0.0.4; charset=utf-8",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "text/plain; version=0.0.4; charset=utf-8"
+    ]
    }
   },
   "GET /readyz": {
@@ -6015,10 +6326,12 @@
   },
   "GET /wopi/files/{file}/contents": {
    "answers": {
-    "200": {
-     "contentMediaType": "application/octet-stream",
-     "type": "string"
-    }
+    "200": null
+   },
+   "media": {
+    "200": [
+     "application/octet-stream"
+    ]
    }
   },
   "PATCH /api/v1/admin/groups/{id}": {
@@ -6927,7 +7240,7 @@
    }
   },
   "POST /api/v1/admin/users/import": {
-   "other_body": "application/octet-stream",
+   "other_body": "text/csv",
    "query": [
     {
      "name": "preview",
@@ -7351,15 +7664,7 @@
    }
   },
   "POST /api/v1/auth/oidc/backchannel-logout": {
-   "other_body": "application/octet-stream",
-   "query": [
-    {
-     "name": "logout_token",
-     "schema": {
-      "type": "string"
-     }
-    }
-   ],
+   "other_body": "application/x-www-form-urlencoded",
    "answers": {
     "200": null
    }
@@ -7515,10 +7820,12 @@
    }
   },
   "POST /api/v1/csp-reports": {
-   "other_body": "application/octet-stream",
    "answers": {
     "204": null
-   }
+   },
+   "gaps": [
+    "body"
+   ]
   },
   "POST /api/v1/exports": {
    "body": {
@@ -8834,23 +9141,15 @@
    "other_body": "application/json",
    "answers": {
     "200": {
-     "anyOf": [
-      {
-       "contentMediaType": "application/json",
-       "type": "string"
-      },
-      {
-       "properties": {
-        "approved": {
-         "items": {
-          "$ref": "#/components/schemas/ApprovedJSON"
-         },
-         "type": "array"
-        }
+     "properties": {
+      "approved": {
+       "items": {
+        "$ref": "#/components/schemas/ApprovedJSON"
        },
-       "type": "object"
+       "type": "array"
       }
-     ]
+     },
+     "type": "object"
     }
    }
   },
@@ -9958,10 +10257,12 @@
    }
   },
   "POST /hooks/in/{address}": {
-   "other_body": "application/octet-stream",
    "answers": {
     "202": null
-   }
+   },
+   "gaps": [
+    "body"
+   ]
   },
   "POST /hooks/{token}": {
    "answers": {
@@ -9969,8 +10270,10 @@
    }
   },
   "POST /mcp": {
-   "other_body": "application/octet-stream",
-   "answers": {}
+   "answers": {},
+   "gaps": [
+    "body"
+   ]
   },
   "POST /oauth/revoke": {
    "answers": {}
@@ -12217,6 +12520,16 @@
       "message": {
        "type": "string"
       },
+      "pending_action": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/PendingRef"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
       "scope": {
        "type": "string"
       }
@@ -12387,6 +12700,22 @@
      "type": "boolean"
     },
     "status": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "PendingRef": {
+   "properties": {
+    "ends_at": {
+     "format": "date-time",
+     "type": "string"
+    },
+    "id": {
+     "format": "uuid",
+     "type": "string"
+    },
+    "url": {
      "type": "string"
     }
    },
@@ -24174,6 +24503,20 @@
     },
     "id": {
      "format": "uuid",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "settings.AccentColours": {
+   "properties": {
+    "accent": {
+     "type": "string"
+    },
+    "hover": {
+     "type": "string"
+    },
+    "tint": {
      "type": "string"
     }
    },

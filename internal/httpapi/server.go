@@ -184,12 +184,12 @@ type Deps struct {
 
 // Server is the API handler.
 type Server struct {
-	deps       Deps
+	deps Deps
 	// description builds the API description on its first reading and keeps it.
 	description func() ([]byte, error)
-	router     *Router
-	handler    http.Handler
-	cookieName string
+	router      *Router
+	handler     http.Handler
+	cookieName  string
 	// flowCookie binds a login through the identity provider to the browser that started it.
 	flowCookie, flowCookiePath string
 	// nextcloudCookie binds a round trip through Nextcloud's sign-in to the browser that started it.
