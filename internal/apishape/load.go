@@ -29,6 +29,8 @@ type code struct {
 	info  *types.Info
 	funcs map[*types.Func]*ast.FuncDecl
 	files []*ast.File
+	// fset places what is read, for the log of the gaps.
+	fset *token.FileSet
 	// imports gives the packages the checked one imports, and those asked for beside it.
 	imports types.Importer
 }
@@ -72,7 +74,7 @@ func load(dir, pattern string, beside []string) (*code, error) {
 
 func check(p listed, exports map[string]string) (*code, error) {
 	fset := token.NewFileSet()
-	c := &code{funcs: map[*types.Func]*ast.FuncDecl{}, info: &types.Info{
+	c := &code{fset: fset, funcs: map[*types.Func]*ast.FuncDecl{}, info: &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{}, Instances: map[*ast.Ident]types.Instance{}}}
 	for _, name := range p.GoFiles {

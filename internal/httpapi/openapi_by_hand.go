@@ -26,22 +26,40 @@ func shapesByHand() map[string]routeShape {
 		"GET /api/v1/spaces/{id}/export.zip":     answersFile("application/zip"),
 		"GET /api/v1/sites/{id}/download":        answersFile("application/zip"),
 		"GET /api/v1/spaces/{id}/access.csv":     answersFile("text/csv"),
-		"GET /collab":                            {Answers: map[string]map[string]any{"101": nil}},
-		"POST " + aiWritePath:                    {Answers: answerOf("200", "text/event-stream")},
+		// The app's request, as RFC 6749 and RFC 7636 write it, is handed to another package whole.
+		"GET /api/v1/oauth/consent": {Query: textParameters("client_id", "redirect_uri", "response_type", "scope", "state",
+			"code_challenge", "code_challenge_method", "resource", "prompt", "response_mode")},
+		"GET /collab": {Answers: map[string]map[string]any{"101": nil}, Query: []queryShape{{personParameter, textOf("uuid")}}},
+		"POST " + aiWritePath:                    answerOf("200", "text/event-stream"),
 		"GET " + mcpPath:                         {Failure: "Not used: send each message with POST."},
 		"DELETE " + mcpPath:                      {Failure: "Not used: send each message with POST."},
-		"POST " + mcpPath:                        {Body: messageBody(), Answers: answerOf("200", jsonMedia)},
+		"POST " + mcpPath:                        answerOf("200", jsonMedia).taking(messageBody()),
 		"GET /api/v1/admin/system":               {Answers: map[string]map[string]any{"200": systemStatus()}},
 		// The bodies these read as they are: a report of a browser, a list of people, a token.
 		"POST /api/v1/csp-reports":                  {OtherBody: "application/csp-report"},
-		"POST /api/v1/admin/users/import":           {OtherBody: "text/csv"},
+		"POST /hooks/in/{address}":                  {OtherBody: "application/octet-stream"},
 		"POST /api/v1/auth/oidc/backchannel-logout": {OtherBody: formMedia},
-		"POST " + assistants.TokenPath: {OtherBody: formMedia, Answers: answerOf("200", jsonMedia),
-			Failure: "An error, as RFC 6749 writes it."},
+		"POST " + assistants.TokenPath: answerOf("200", jsonMedia).takingOther(formMedia).failing("An error, as RFC 6749 writes it."),
 		"POST " + assistants.RevokePath: {OtherBody: formMedia, Answers: map[string]map[string]any{"200": nil},
 			Failure: "An error, as RFC 7009 writes it."},
 	}
 	maps.Copy(out, provisioningShapes())
+	return out
+}
+
+// textOf is the schema of a text, with the format it has when it has one.
+func textOf(format string) map[string]any {
+	if format == "" {
+		return map[string]any{"type": "string"}
+	}
+	return map[string]any{"type": "string", "format": format}
+}
+
+func textParameters(names ...string) []queryShape {
+	out := make([]queryShape, 0, len(names))
+	for _, name := range names {
+		out = append(out, queryShape{name, textOf("")})
+	}
 	return out
 }
 
@@ -74,11 +92,26 @@ func systemStatus() map[string]any {
 	return map[string]any{"type": "object", "properties": members}
 }
 
-func answersFile(media string) routeShape { return routeShape{Answers: answerOf("200", media)} }
+func answersFile(media string) routeShape { return answerOf("200", media) }
 
 // answerOf is one answer that another package writes, of which only the kind is said here.
-func answerOf(status, media string) map[string]map[string]any {
-	return map[string]map[string]any{status: {mediaKey: media}}
+func answerOf(status, media string) routeShape {
+	return routeShape{Answers: map[string]map[string]any{status: nil}, Media: map[string][]string{status: {media}}}
+}
+
+func (r routeShape) taking(body map[string]any) routeShape {
+	r.Body = body
+	return r
+}
+
+func (r routeShape) takingOther(media string) routeShape {
+	r.OtherBody = media
+	return r
+}
+
+func (r routeShape) failing(words string) routeShape {
+	r.Failure = words
+	return r
 }
 
 // provisioningShapes are the routes of SCIM, whose bodies and answers RFC 7643 describes.
@@ -87,7 +120,9 @@ func provisioningShapes() map[string]routeShape {
 	list := []queryShape{{"filter", text}, {"startIndex", number}, {"count", number}}
 	members := queryShape{"excludedAttributes", text}
 	answers := func(status string, query ...queryShape) routeShape {
-		return routeShape{Query: query, Answers: answerOf(status, scimMedia), Failure: scimFailure}
+		r := answerOf(status, scimMedia).failing(scimFailure)
+		r.Query = query
+		return r
 	}
 	takes := func(status string, query ...queryShape) routeShape {
 		r := answers(status, query...)

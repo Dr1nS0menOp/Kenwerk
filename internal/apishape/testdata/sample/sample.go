@@ -6,9 +6,9 @@ package sample
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -212,7 +212,7 @@ func (s *server) ranged(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) passed(w http.ResponseWriter, r *http.Request) {
-	_ = url.Values.Encode(r.URL.Query())
+	_ = fmt.Sprint(r.URL.Query())
 	w.WriteHeader(http.StatusNoContent)
 }
 

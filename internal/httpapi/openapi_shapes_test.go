@@ -37,7 +37,11 @@ func saysNothing(schema map[string]any) bool {
 		items, _ := schema["items"].(map[string]any)
 		return saysNothing(items)
 	}
-	return false
+	members, _ := schema["anyOf"].([]any)
+	return slices.ContainsFunc(members, func(member any) bool {
+		s, _ := member.(map[string]any)
+		return saysNothing(s)
+	})
 }
 
 // silences names what a route takes or answers without saying what it is.
@@ -55,8 +59,22 @@ func (r routeShape) silences() []string {
 	return out
 }
 
-// needless names what an entry written by hand says that the handler already shows.
+// needless names what an entry written by hand says that the handler already shows. Where the
+// generator could not read a part, the entry may say all of it.
 func needless(shown, hand routeShape) []string {
+	var out []string
+	if !slices.Contains(shown.Gaps, "body") {
+		out = needlessBody(shown, hand)
+	}
+	out = append(out, needlessQuery(shown, hand)...)
+	if !slices.Contains(shown.Gaps, "answer") {
+		out = append(out, needlessAnswers(shown, hand)...)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func needlessBody(shown, hand routeShape) []string {
 	var out []string
 	if hand.Body != nil && shown.Body != nil && !saysNothing(shown.Body) {
 		out = append(out, "body")
@@ -64,7 +82,7 @@ func needless(shown, hand routeShape) []string {
 	if hand.OtherBody != "" && (hand.OtherBody == shown.OtherBody || shown.Body != nil) {
 		out = append(out, "kind of body")
 	}
-	return append(append(out, needlessQuery(shown, hand)...), needlessAnswers(shown, hand)...)
+	return out
 }
 
 func needlessQuery(shown, hand routeShape) []string {
@@ -79,14 +97,25 @@ func needlessQuery(shown, hand routeShape) []string {
 
 func needlessAnswers(shown, hand routeShape) []string {
 	var out []string
-	for status := range hand.Answers {
-		if had, ok := shown.Answers[status]; ok && !saysNothing(had) {
+	for status, schema := range hand.Answers {
+		had, ok := shown.Answers[status]
+		switch {
+		case !ok:
+		case schema != nil && had != nil && !saysNothing(had):
 			out = append(out, "answer "+status)
+		case schema == nil && len(hand.Media[status]) == 0:
+			out = append(out, "status "+status)
+		}
+	}
+	for status, kinds := range hand.Media {
+		for _, kind := range kinds {
+			if slices.Contains(shown.Media[status], kind) {
+				out = append(out, kind)
+			}
 		}
 	}
 	return out
 }
-
 func TestOnlyWhatAHandlerDoesNotShowIsDescribedByHand(t *testing.T) {
 	generated := generatedShapes(t)
 	for pattern, hand := range shapesByHand() {
@@ -103,16 +132,39 @@ func TestOnlyWhatAHandlerDoesNotShowIsDescribedByHand(t *testing.T) {
 func TestAnEntryByHandThatIsNotNeededIsSeen(t *testing.T) {
 	text := map[string]any{"type": "string"}
 	shown := routeShape{Body: text, OtherBody: jsonMedia, Query: []queryShape{{"q", text}},
-		Answers: map[string]map[string]any{"200": text, "201": {}}}
-	got := needless(shown, routeShape{Body: text, Query: []queryShape{{"q", text}}, Answers: answerOf("200", "text/plain")})
-	if !slices.Equal(got, []string{"body", "parameter q", "answer 200"}) {
+		Answers: map[string]map[string]any{"200": text, "201": {}}, Media: map[string][]string{"200": {"text/csv"}}}
+	hand := answerOf("200", "text/csv").taking(text)
+	hand.Query, hand.Answers["200"] = []queryShape{{"q", text}}, text
+	if got := needless(shown, hand); !slices.Equal(got, []string{"answer 200", "body", "parameter q", "text/csv"}) {
 		t.Errorf("got %v", got)
 	}
-	if got := needless(shown, routeShape{Answers: answerOf("201", "text/plain")}); len(got) > 0 {
+	if got := needless(shown, answerOf("201", "text/plain")); len(got) > 0 {
 		t.Errorf("a silent answer may be named: %v", got)
+	}
+	shown.Gaps = []string{"answer", "body"}
+	hand.Query = nil
+	if got := needless(shown, hand); len(got) > 0 {
+		t.Errorf("a part that could not be read may be named: %v", got)
 	}
 }
 
+// A form that the generator cannot read is refused, and never described with less than it holds.
+func TestAPartThatCannotBeReadIsFilledByHandOrRefused(t *testing.T) {
+	gapped := routeShape{Gaps: []string{"answer", "body", "query"}}
+	if got := gapped.or(routeShape{}).Gaps; !slices.Equal(got, gapped.Gaps) {
+		t.Errorf("nothing was written, and %v is left", got)
+	}
+	hand := answerOf("200", "text/csv").takingOther("text/csv")
+	if got := gapped.or(hand).Gaps; !slices.Equal(got, []string{"query"}) {
+		t.Errorf("got %v", got)
+	}
+	route := Route{Pattern: "GET /api/v1/gap", Access: Authenticated()}
+	shape := routeShape{Answers: map[string]map[string]any{"204": nil}, Gaps: []string{"query"}}
+	_, err := describedPaths([]Route{route}, apiShapes{Routes: map[string]routeShape{route.Pattern: shape}})
+	if err == nil || !strings.Contains(err.Error(), "cannot tell the [query] of GET /api/v1/gap") {
+		t.Errorf("got %v", err)
+	}
+}
 // What the generator cannot see is named by hand, never left open.
 func TestNoRouteLeavesOpenWhatItTakesOrAnswers(t *testing.T) {
 	shapes, err := readShapes()
@@ -123,6 +175,9 @@ func TestNoRouteLeavesOpenWhatItTakesOrAnswers(t *testing.T) {
 		// A route that only another listener serves is not in the description, and is held here.
 		if strings.Contains(pattern, " ") && !shapes.Routes[pattern].described() {
 			t.Errorf("the API description knows nothing of the answer of %s", pattern)
+		}
+		if gaps := shapes.Routes[pattern].Gaps; len(gaps) > 0 {
+			t.Errorf("%s cannot be read as to its %v: write it in openapi_by_hand.go, or write the handler so that it can be read", pattern, gaps)
 		}
 		if silent := shapes.Routes[pattern].silences(); len(silent) > 0 {
 			t.Errorf("%s does not say its %v: name it in openapi_by_hand.go", pattern, silent)

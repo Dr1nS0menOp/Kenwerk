@@ -25,6 +25,9 @@ func TestTheShapesOfTheAPIAreThoseOfItsHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, found := range d.Log {
+		t.Log(found)
+	}
 	raw, err := json.MarshalIndent(d, "", " ")
 	if err != nil {
 		t.Fatal(err)

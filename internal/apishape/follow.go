@@ -4,9 +4,9 @@ package apishape
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 )
 
@@ -50,11 +50,10 @@ func (c *code) calleeOf(call *ast.CallExpr) (*types.Func, *ast.Ident) {
 	return fn, name
 }
 
-// enter makes the frame of a call of fn, whose source is decl.
-func (c *code) enter(call *ast.CallExpr, name *ast.Ident, decl *ast.FuncDecl, from *frame) *frame {
-	f := &frame{args: map[types.Object]value{}, types: map[*types.TypeParam]types.Type{}, body: decl.Body, depth: from.depth + 1}
+// bind puts the arguments of a call, seen from its frame, in the parameters of f.
+func (c *code) bind(f *frame, params *ast.FieldList, call *ast.CallExpr, from *frame) {
 	i := 0
-	for _, field := range decl.Type.Params.List {
+	for _, field := range params.List {
 		for _, param := range field.Names {
 			if i < len(call.Args) {
 				f.args[c.info.Defs[param]] = value{call.Args[i], from}
@@ -62,6 +61,12 @@ func (c *code) enter(call *ast.CallExpr, name *ast.Ident, decl *ast.FuncDecl, fr
 			i++
 		}
 	}
+}
+
+// enter makes the frame of a call of fn, whose source is decl.
+func (c *code) enter(call *ast.CallExpr, name *ast.Ident, decl *ast.FuncDecl, from *frame) *frame {
+	f := &frame{args: map[types.Object]value{}, types: map[*types.TypeParam]types.Type{}, body: decl.Body, depth: from.depth + 1}
+	c.bind(f, decl.Type.Params, call, from)
 	fn, _ := c.info.Uses[name].(*types.Func)
 	if instance, ok := c.info.Instances[name]; ok && fn != nil {
 		params := fn.Origin().Signature().TypeParams()
@@ -70,6 +75,59 @@ func (c *code) enter(call *ast.CallExpr, name *ast.Ident, decl *ast.FuncDecl, fr
 		}
 	}
 	return f
+}
+
+// enterLocal makes the frame of a call of a function literal that a local variable holds. It sees
+// what its surroundings see.
+func (c *code) enterLocal(call *ast.CallExpr, literal *ast.FuncLit, from *frame) *frame {
+	f := &frame{args: maps.Clone(from.args), types: from.types, body: from.body, depth: from.depth + 1}
+	if f.args == nil {
+		f.args = map[types.Object]value{}
+	}
+	c.bind(f, literal.Type.Params, call, from)
+	return f
+}
+
+// closures are the function literals that body holds in a local variable and only ever calls. Each
+// is read at its calls, where its parameters are known.
+func (c *code) closures(body ast.Node) map[types.Object]*ast.FuncLit {
+	out := map[types.Object]*ast.FuncLit{}
+	if body == nil {
+		return out
+	}
+	called := map[*ast.Ident]bool{}
+	var used []*ast.Ident
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch at := n.(type) {
+		case *ast.AssignStmt:
+			c.holds(at, out)
+		case *ast.CallExpr:
+			if name, ok := at.Fun.(*ast.Ident); ok {
+				called[name] = true
+			}
+		case *ast.Ident:
+			used = append(used, at)
+		}
+		return true
+	})
+	for _, name := range used {
+		if !called[name] {
+			delete(out, c.info.Uses[name])
+		}
+	}
+	return out
+}
+
+// holds adds the literal that a statement gives a new local variable.
+func (c *code) holds(at *ast.AssignStmt, out map[types.Object]*ast.FuncLit) {
+	if len(at.Lhs) != 1 || len(at.Rhs) != 1 {
+		return
+	}
+	name, isName := at.Lhs[0].(*ast.Ident)
+	literal, isLiteral := at.Rhs[0].(*ast.FuncLit)
+	if isName && isLiteral && c.info.Defs[name] != nil {
+		out[c.info.Defs[name]] = literal
+	}
 }
 
 // resolve follows a name to what it stands for: the argument of the call, or the one thing a local
@@ -136,6 +194,50 @@ func (c *code) declaredBy(obj types.Object, at *ast.ValueSpec) []ast.Expr {
 	return out
 }
 
+// declaredEmpty reports whether body declares the variable with var and no value.
+func (c *code) declaredEmpty(obj types.Object, body ast.Node) bool {
+	found := false
+	if obj == nil || body == nil {
+		return false
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if at, ok := n.(*ast.ValueSpec); ok && len(at.Values) == 0 {
+			found = found || slices.ContainsFunc(at.Names, func(name *ast.Ident) bool { return c.info.Defs[name] == obj })
+		}
+		return true
+	})
+	return found
+}
+
+// setByTuple reports whether a variable is set to one of several results of a call.
+func (c *code) setByTuple(obj types.Object, body ast.Node) bool {
+	call, _ := c.tupleFrom(obj, body)
+	return call != nil
+}
+
+// tupleFrom is a call that gives obj as one of its several results, and which one, if there is one.
+func (c *code) tupleFrom(obj types.Object, body ast.Node) (*ast.CallExpr, int) {
+	var out *ast.CallExpr
+	result := 0
+	if obj == nil || body == nil {
+		return nil, 0
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		at, ok := n.(*ast.AssignStmt)
+		if !ok || len(at.Lhs) < 2 || len(at.Rhs) != 1 {
+			return true
+		}
+		for i, left := range at.Lhs {
+			if name, ok := left.(*ast.Ident); ok && (c.info.Defs[name] == obj || c.info.Uses[name] == obj) {
+				out, _ = at.Rhs[0].(*ast.CallExpr)
+				result = i
+			}
+		}
+		return true
+	})
+	return out, result
+}
+
 // handedBack follows out, err := run(), where run is a function literal the caller gave, to what
 // the literal returns.
 func (c *code) handedBack(v value) (value, bool) {
@@ -143,73 +245,35 @@ func (c *code) handedBack(v value) (value, bool) {
 	if !ok {
 		return v, false
 	}
-	call := c.tupleFrom(c.info.Uses[name], v.in.body)
+	call, result := c.tupleFrom(c.info.Uses[name], v.in.body)
 	if call == nil {
 		return v, false
 	}
+	literal, given, ok := c.given(call, v.in)
+	if !ok {
+		return v, false
+	}
+	returned := results(literal.Body, result)
+	if len(returned) == 0 {
+		return v, false
+	}
+	in := &frame{body: literal.Body, args: given.args, types: given.types, depth: given.depth + 1}
+	return value{returned[len(returned)-1], in}, true
+}
+
+// given is the literal that the caller gave for the parameter a call names.
+func (c *code) given(call *ast.CallExpr, in *frame) (*ast.FuncLit, *frame, bool) {
 	fun, ok := call.Fun.(*ast.Ident)
 	if !ok {
-		return v, false
+		return nil, nil, false
 	}
-	given, ok := v.in.args[c.info.Uses[fun]]
+	arg, ok := in.args[c.info.Uses[fun]]
 	if !ok {
-		return v, false
+		return nil, nil, false
 	}
-	given = c.resolve(given)
-	literal, ok := given.expr.(*ast.FuncLit)
-	if !ok {
-		return v, false
-	}
-	last := lastReturn(literal.Body)
-	if last == nil {
-		return v, false
-	}
-	in := &frame{body: literal.Body, args: given.in.args, types: given.in.types, depth: given.in.depth + 1}
-	return value{last.Results[0], in}, true
-}
-
-// tupleFrom is the call whose first result obj is declared with, if there is one.
-func (c *code) tupleFrom(obj types.Object, body ast.Node) *ast.CallExpr {
-	var out *ast.CallExpr
-	if obj == nil || body == nil {
-		return nil
-	}
-	ast.Inspect(body, func(n ast.Node) bool {
-		at, ok := n.(*ast.AssignStmt)
-		if !ok || len(at.Lhs) < 2 || len(at.Rhs) != 1 {
-			return true
-		}
-		if name, ok := at.Lhs[0].(*ast.Ident); ok && c.info.Defs[name] == obj {
-			out, _ = at.Rhs[0].(*ast.CallExpr)
-		}
-		return true
-	})
-	return out
-}
-
-// text is the constant text a value stands for, also when it is put together from such texts.
-func (c *code) text(v value) (string, bool) {
-	v = c.resolve(v)
-	at := c.info.Types[v.expr]
-	if sum, ok := v.expr.(*ast.BinaryExpr); ok && at.Value == nil && sum.Op == token.ADD {
-		left, known := c.text(value{sum.X, v.in})
-		right, alsoKnown := c.text(value{sum.Y, v.in})
-		return left + right, known && alsoKnown
-	}
-	if at.Value == nil || at.Value.Kind() != constant.String {
-		return "", false
-	}
-	return constant.StringVal(at.Value), true
-}
-
-// number is the constant number a value stands for.
-func (c *code) number(v value) (int, bool) {
-	at := c.info.Types[c.resolve(v).expr]
-	if at.Value == nil || at.Value.Kind() != constant.Int {
-		return 0, false
-	}
-	n, exact := constant.Int64Val(at.Value)
-	return int(n), exact
+	arg = c.resolve(arg)
+	literal, ok := arg.expr.(*ast.FuncLit)
+	return literal, arg.in, ok
 }
 
 // typeOf is the type of a value, with the type parameters of its frame filled in.
@@ -296,21 +360,26 @@ var errorAnswers = []string{"writeExpected", "fail", "internalError"}
 
 // follow visits every call that serving a request can lead to, from body on, with the frame it
 // stands in.
-func (c *code) follow(body ast.Node, f *frame, visit func(ast.Node, *frame)) {
+func (r *reader) follow(body ast.Node, f *frame) {
+	local := r.c.closures(f.body)
+	skipped := map[*ast.FuncLit]bool{}
+	for _, literal := range local {
+		skipped[literal] = true
+	}
 	called := map[*ast.Ident]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
-		if n == nil {
+		if literal, ok := n.(*ast.FuncLit); n == nil || (ok && skipped[literal]) {
 			return false
 		}
-		visit(n, f)
+		r.see(n, f)
 		switch at := n.(type) {
 		case *ast.CallExpr:
-			if name := c.followCall(at, f, visit); name != nil {
+			if name := r.followCall(at, f, local); name != nil {
 				called[name] = true
 			}
 		case *ast.Ident:
 			if !called[at] {
-				c.followWrapped(at, f, visit)
+				r.followWrapped(at, f)
 			}
 		}
 		return true
@@ -318,45 +387,57 @@ func (c *code) follow(body ast.Node, f *frame, visit func(ast.Node, *frame)) {
 }
 
 // followCall follows into the function a call names, and gives that name.
-func (c *code) followCall(call *ast.CallExpr, f *frame, visit func(ast.Node, *frame)) *ast.Ident {
-	fn, name := c.calleeOf(call)
+func (r *reader) followCall(call *ast.CallExpr, f *frame, local map[types.Object]*ast.FuncLit) *ast.Ident {
+	if name, ok := call.Fun.(*ast.Ident); ok {
+		if literal := local[r.c.info.Uses[name]]; literal != nil {
+			r.follow(literal.Body, r.c.enterLocal(call, literal, f))
+			return name
+		}
+	}
+	fn, name := r.c.calleeOf(call)
 	if fn == nil {
 		return nil
 	}
-	if decl := c.worthFollowing(fn, f); decl != nil {
-		c.follow(decl.Body, c.enter(call, name, decl, f), visit)
+	if decl := r.worthFollowing(fn, f, call); decl != nil {
+		r.follow(decl.Body, r.c.enter(call, name, decl, f))
 	}
 	return name
 }
 
 // followWrapped follows into a handler given to a wrapper, which is named and not called.
-func (c *code) followWrapped(name *ast.Ident, f *frame, visit func(ast.Node, *frame)) {
-	fn, ok := c.info.Uses[name].(*types.Func)
+func (r *reader) followWrapped(name *ast.Ident, f *frame) {
+	fn, ok := r.c.info.Uses[name].(*types.Func)
 	if !ok {
 		return
 	}
-	if decl := c.worthFollowing(fn, f); decl != nil {
-		c.follow(decl.Body, &frame{body: decl.Body, depth: f.depth + 1}, visit)
+	if decl := r.worthFollowing(fn, f, name); decl != nil {
+		r.follow(decl.Body, &frame{body: decl.Body, depth: f.depth + 1})
 	}
 }
 
-// worthFollowing gives the source of a function of the package that handles requests.
-func (c *code) worthFollowing(fn *types.Func, f *frame) *ast.FuncDecl {
-	if f.depth >= maxCalls || slices.Contains(errorAnswers, fn.Name()) || !handlesRequests(fn.Origin()) {
+// worthFollowing gives the source of a function of the package that handles requests. Where the
+// way is too long to follow, the answer is a gap.
+func (r *reader) worthFollowing(fn *types.Func, f *frame, at ast.Node) *ast.FuncDecl {
+	if slices.Contains(errorAnswers, fn.Name()) || !handlesRequests(fn.Origin()) {
 		return nil
 	}
-	return c.funcs[fn.Origin()]
+	decl := r.c.funcs[fn.Origin()]
+	if decl != nil && f.depth >= maxCalls {
+		r.gap(GapAnswer, at, "the calls go deeper than they are followed")
+		return nil
+	}
+	return decl
 }
 
 // members is what is put in the map or list that a local variable holds, after it is made:
 // x["key"] = v, or x = append(x, v).
 type members struct {
-	keys  map[string]value
+	keys  map[string][]value
 	items []value
 }
 
 func (c *code) setMembers(v value) members {
-	out := members{keys: map[string]value{}}
+	out := members{keys: map[string][]value{}}
 	name, ok := ast.Unparen(v.expr).(*ast.Ident)
 	if !ok || v.in.body == nil {
 		return out
@@ -379,13 +460,13 @@ func (c *code) setMembers(v value) members {
 }
 
 // keyed keeps what x[key] = member puts in the map obj.
-func (c *code) keyed(obj types.Object, left *ast.IndexExpr, member value, keys map[string]value) {
+func (c *code) keyed(obj types.Object, left *ast.IndexExpr, member value, keys map[string][]value) {
 	held, ok := left.X.(*ast.Ident)
 	if !ok || c.info.Uses[held] != obj {
 		return
 	}
 	if key, ok := c.text(value{left.Index, member.in}); ok {
-		keys[key] = member
+		keys[key] = append(keys[key], member)
 	}
 }
 

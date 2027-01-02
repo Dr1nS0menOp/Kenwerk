@@ -4,11 +4,8 @@ package apishape
 
 import (
 	"fmt"
-	"go/ast"
 	"go/types"
-	"maps"
 	"reflect"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -257,121 +254,4 @@ func structOf(t types.Type) (*types.Struct, bool) {
 	}
 	inner, ok := t.Underlying().(*types.Struct)
 	return inner, ok
-}
-
-// isLoose reports whether a type says nothing of what is in it, so that the value has to.
-func isLoose(t types.Type) bool {
-	switch at := types.Unalias(t).Underlying().(type) {
-	case *types.Interface:
-		return true
-	case *types.Map:
-		return isLoose(at.Elem())
-	case *types.Slice:
-		return isLoose(at.Elem())
-	}
-	return false
-}
-
-// ofValue is the schema of what a handler answers. Where the type is loose, such as
-// map[string]any, it reads what the handler puts in.
-func (c *code) ofValue(s *schemas, v value, depth int) (Schema, error) {
-	t := c.typeOf(v)
-	if !isLoose(t) || depth > maxCalls {
-		return s.of(t)
-	}
-	made := c.resolve(v)
-	if back, ok := c.handedBack(made); ok {
-		return c.ofValue(s, back, depth+1)
-	}
-	if !isLoose(c.typeOf(made)) {
-		return s.of(c.typeOf(made))
-	}
-	if call, ok := made.expr.(*ast.CallExpr); ok {
-		if out, ok, err := c.ofReturned(s, call, made.in, depth); ok || err != nil {
-			return out, err
-		}
-	}
-	return c.ofContents(s, v, made, depth)
-}
-
-// ofContents is the schema of a loose map or list, by what is written in it and put in it later.
-func (c *code) ofContents(s *schemas, v, made value, depth int) (Schema, error) {
-	put := c.setMembers(v)
-	if literal, ok := made.expr.(*ast.CompositeLit); ok {
-		c.written(literal, made, &put)
-	}
-	if _, list := c.typeOf(made).Underlying().(*types.Slice); list || len(put.items) > 0 {
-		return c.ofItems(s, put.items, depth)
-	}
-	if len(put.keys) == 0 {
-		return s.of(c.typeOf(v))
-	}
-	return c.ofKeys(s, put.keys, depth)
-}
-
-// written adds what a literal of a map or a list holds.
-func (c *code) written(literal *ast.CompositeLit, made value, put *members) {
-	_, list := c.typeOf(made).Underlying().(*types.Slice)
-	for _, element := range literal.Elts {
-		if list {
-			put.items = append(put.items, value{element, made.in})
-			continue
-		}
-		pair, ok := element.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if key, ok := c.text(value{pair.Key, made.in}); ok {
-			put.keys[key] = value{pair.Value, made.in}
-		}
-	}
-}
-
-func (c *code) ofKeys(s *schemas, keys map[string]value, depth int) (Schema, error) {
-	properties := Schema{}
-	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		schema, err := c.ofValue(s, keys[key], depth+1)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", key, err)
-		}
-		properties[key] = schema
-	}
-	return Schema{"type": "object", "properties": properties}, nil
-}
-
-func (c *code) ofItems(s *schemas, items []value, depth int) (Schema, error) {
-	if len(items) == 0 {
-		return Schema{"type": "array", "items": anything()}, nil
-	}
-	item, err := c.ofValue(s, items[0], depth+1)
-	return Schema{"type": "array", "items": item}, err
-}
-
-// ofReturned is the schema of what a function of the package returns, by its last return.
-func (c *code) ofReturned(s *schemas, call *ast.CallExpr, in *frame, depth int) (Schema, bool, error) {
-	fn, name := c.calleeOf(call)
-	if fn == nil || c.funcs[fn.Origin()] == nil {
-		return nil, false, nil
-	}
-	decl := c.funcs[fn.Origin()]
-	last := lastReturn(decl.Body)
-	if last == nil {
-		return nil, false, nil
-	}
-	out, err := c.ofValue(s, value{last.Results[0], c.enter(call, name, decl, in)}, depth+1)
-	return out, true, err
-}
-
-func lastReturn(body ast.Node) *ast.ReturnStmt {
-	var last *ast.ReturnStmt
-	ast.Inspect(body, func(n ast.Node) bool {
-		if _, inner := n.(*ast.FuncLit); inner {
-			return false
-		}
-		if at, ok := n.(*ast.ReturnStmt); ok && len(at.Results) > 0 {
-			last = at
-		}
-		return true
-	})
-	return last
 }

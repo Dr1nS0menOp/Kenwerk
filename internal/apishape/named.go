@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/types"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,16 +93,22 @@ func (c *code) fill(s *schemas, n Named, route *Route) error {
 			return err
 		}
 		route.Body, route.OtherBody = body, jsonBody
+		route.closeGap(GapBody)
 	}
 	if len(n.Answer) == 0 {
 		return nil
 	}
-	status := strconv.Itoa(max(n.Status, 200))
-	if had, ok := route.Answers[status]; ok && !saysNothing(had) {
+	return c.fillAnswer(s, n, route)
+}
+
+func (c *code) fillAnswer(s *schemas, n Named, route *Route) error {
+	status := strconv.Itoa(max(n.Status, http.StatusOK))
+	if had, ok := route.Answers[status]; ok && !saysNothing(had) && !slices.Contains(route.Gaps, GapAnswer) {
 		return errShown
 	}
 	answer, err := c.oneOf(s, n.Answer)
 	route.Answers[status] = answer
+	route.closeGap(GapAnswer)
 	return err
 }
 
@@ -155,6 +162,9 @@ func saysNothing(schema Schema) bool {
 	}
 	if len(schema) == 0 {
 		return true
+	}
+	if members, ok := schema["anyOf"].([]Schema); ok {
+		return slices.ContainsFunc(members, saysNothing)
 	}
 	switch schema["type"] {
 	case "object":

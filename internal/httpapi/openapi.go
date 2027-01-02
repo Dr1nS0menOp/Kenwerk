@@ -63,6 +63,10 @@ func describedPaths(routes []Route, shapes apiShapes) (map[string]map[string]any
 			continue // the static web app has no method
 		}
 		shape := shapes.Routes[r.Pattern]
+		if len(shape.Gaps) > 0 {
+			unknown = append(unknown, fmt.Errorf("the API description cannot tell the %v of %s", shape.Gaps, r.Pattern))
+			continue
+		}
 		if !shape.described() {
 			unknown = append(unknown, fmt.Errorf("the API description knows nothing of the answer of %s", r.Pattern))
 			continue
