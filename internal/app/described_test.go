@@ -22,13 +22,13 @@ import (
 // of its query, the status, the kind of the answer and the members of its JSON. This catches what
 // the generator of that file did not see, on the routes these tests call.
 
-// sentOnPurpose is what a test does that the description rightly leaves out, by route.
+// sentOnPurpose is what a test sends or is answered that the description rightly leaves out, by route.
 var sentOnPurpose = map[string]bool{
 	// A walk over every list sends q, which this route ignores.
 	"GET /api/v1/me/tasks query q": true,
-	// This route has no limit; a test sends one and reads the newest events.
+	// This route has no limit, though a test sends one and reads the newest events.
 	"GET /api/v1/spaces/{id}/audit query limit": true,
-	// This route has no form as a file; a test sends format=csv and reads the JSON.
+	// This route has no form as a file, though a test sends format=csv and reads the JSON.
 	"GET /api/v1/spaces/{id}/insights/people query format": true,
 	// The stand-in of the collaboration service answers 202 where the service upgrades with 101.
 	"GET /collab status 202": true,
@@ -69,9 +69,7 @@ func (e *env) holdToDescription(req *http.Request, resp *http.Response, body str
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		return
 	}
-	if e.routes == nil {
-		e.routes = routeMux(e.app.Routes())
-	}
+	e.routesBuilt.Do(func() { e.routes = routeMux(e.app.Routes()) })
 	_, pattern := e.routes.Handler(req)
 	method, path, found := strings.Cut(pattern, " ")
 	if !found {

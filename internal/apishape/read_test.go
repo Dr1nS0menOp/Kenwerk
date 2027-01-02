@@ -178,6 +178,7 @@ func TestAFormThatCannotBeReadIsAGap(t *testing.T) {
 		"GET /api/things/{id}/keys":     apishape.GapAnswer,
 		"GET /api/things/{id}/function": apishape.GapQuery,
 		"GET /api/things/{id}/headers":  apishape.GapAnswer,
+		"POST /api/things/{id}/held":    apishape.GapBody,
 	} {
 		if d.Routes[route] == nil || !slices.Equal(d.Routes[route].Gaps, []string{want}) {
 			t.Errorf("%s: want the gap %s, got %+v", route, want, d.Routes[route])

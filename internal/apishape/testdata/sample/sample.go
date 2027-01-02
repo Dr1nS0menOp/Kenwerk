@@ -83,6 +83,7 @@ func (s *server) routes(on func(http.HandlerFunc) http.HandlerFunc) {
 	r.HandleFunc("GET "+base+"/{id}/keys", "any", s.keys)
 	r.HandleFunc("GET "+base+"/{id}/function", "any", s.function)
 	r.HandleFunc("GET "+base+"/{id}/headers", "any", s.headers)
+	r.HandleFunc("POST "+base+"/{id}/held", "any", s.held)
 	r.HandleFunc("GET "+base+"/silent", "any", func(http.ResponseWriter, *http.Request) {})
 }
 
@@ -340,5 +341,12 @@ func (s *server) function(w http.ResponseWriter, r *http.Request) {
 func (s *server) headers(w http.ResponseWriter, _ *http.Request) {
 	h := http.Header{}
 	h.Set("Content-Type", "text/csv")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// held hands on the body by way of a local variable.
+func (s *server) held(w http.ResponseWriter, r *http.Request) {
+	limited := http.MaxBytesReader(w, r.Body, 1)
+	keep(limited)
 	w.WriteHeader(http.StatusNoContent)
 }

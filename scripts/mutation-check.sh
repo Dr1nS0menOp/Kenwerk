@@ -11058,6 +11058,8 @@ mutate "a Content-Type of unknown headers is a gap" internal/apishape/answers.go
   's.replace("r.gap(GapAnswer, call, \x22a Content-Type of headers whose origin is not known\x22)", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 mutate "a served file can be answered in part" internal/apishape/routes.go \
   's.replace("r.answered(partial)\n\tr.route.Media[partial] = slices.Clone(r.route.Media[done])", "")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
+mutate "a body held in a variable is still the body" internal/apishape/takes.go \
+  's.replace("v = r.c.resolve(v)\n\tswitch", "switch")' ./internal/apishape -run '^(TestNoFormIsDescribedWithLessThanItHolds|TestARouteIsDescribedByItsHandler|TestTheShapesOfTheAPIAreThoseOfItsHandlers|TestAFormThatCannotBeReadIsAGap)$'
 if [ -n "${MUTATION_APPLY_ONLY:-}" ]; then
   read_changed_mutations
   check_applies

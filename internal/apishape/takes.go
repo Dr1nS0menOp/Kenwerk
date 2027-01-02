@@ -86,6 +86,8 @@ func calleeName(call *ast.CallExpr) string {
 
 // isBody reports whether a value is the body of the request, as it is or wrapped.
 func (r *reader) isBody(v value) bool {
+	// A local variable can hold the body before it is handed on.
+	v = r.c.resolve(v)
 	switch at := ast.Unparen(v.expr).(type) {
 	case *ast.SelectorExpr:
 		return at.Sel.Name == "Body" && isNamed(r.c.typeOf(value{at.X, v.in}), "net/http", "Request")
